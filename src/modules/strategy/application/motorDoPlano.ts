@@ -161,13 +161,13 @@ export const AGENTE_DO_JUIZ = 'juiz';
 
 type OrcamentoDaChamada = { readonly tokensMaximos: number; readonly tempoMaximoMs: number };
 
-const ORCAMENTO_DO_COMITE: OrcamentoDaChamada = { tokensMaximos: 5_000, tempoMaximoMs: 90_000 };
+const ORCAMENTO_DO_COMITE: OrcamentoDaChamada = { tokensMaximos: 8_000, tempoMaximoMs: 90_000 };
 
 export const ORCAMENTO_DA_IA: Readonly<Record<TarefaDeIA, OrcamentoDaChamada>> = {
   strategy_plan: { tokensMaximos: 6_500, tempoMaximoMs: 115_000 },
   comite: ORCAMENTO_DO_COMITE,
-  juiz: { tokensMaximos: 4_500, tempoMaximoMs: 60_000 },
-  gate: { tokensMaximos: 3_000, tempoMaximoMs: 60_000 },
+  juiz: { tokensMaximos: 6_500, tempoMaximoMs: 60_000 },
+  gate: { tokensMaximos: 5_000, tempoMaximoMs: 60_000 },
   diretor_de_producao: { tokensMaximos: 8_000, tempoMaximoMs: 115_000 },
   ...Object.fromEntries(COMITES.map((comite) => [comite.tarefa, ORCAMENTO_DO_COMITE])),
 };

@@ -17,8 +17,9 @@ describe('lerParecer', () => {
     assert.equal(lerParecer({ ...parecer('redator', 'aprova'), extra: 1 }).ok, false);
   });
 
-  it('recusa trecho que não é seção nem item', () => {
-    assert.equal(lerParecer(parecer('redator', 'aprova_com_ajuste', [ponto('p1', 'Campanha 1')])).ok, false);
+  it('normaliza a forma do trecho e recusa o que não é seção nem item', () => {
+    assert.equal(lerParecer(parecer('redator', 'aprova_com_ajuste', [ponto('p1', 'Campanha 1')])).ok, true);
+    assert.equal(lerParecer(parecer('redator', 'aprova_com_ajuste', [ponto('p1', '!!!')])).ok, false);
     assert.equal(lerParecer(parecer('redator', 'aprova_com_ajuste', [ponto('p1', 'a/b/c')])).ok, false);
   });
 

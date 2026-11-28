@@ -108,7 +108,7 @@ describe('motor do plano: comitês com membros e mesas (24K-134)', () => {
     assert.ok(pareceres(m).every((e) => e.agentId === e.payload.persona));
     assert.deepEqual(repetidas(m), []);
     const tokensPedidos = doComite(m).reduce((soma, pedido) => soma + pedido.orcamento.tokensMaximos, 0);
-    assert.equal(tokensPedidos, CHAMADAS_DOS_COMITES * 5_000, 'teto de saída por rodada: 69 chamadas de até 5.000 tokens');
+    assert.equal(tokensPedidos, CHAMADAS_DOS_COMITES * 8_000, 'teto de saída por rodada: 69 chamadas de até 8.000 tokens');
   });
 
   it('o parecer do comitê sai da mesa: veredito mais severo dos membros, persona igual à chave do comitê', async () => {

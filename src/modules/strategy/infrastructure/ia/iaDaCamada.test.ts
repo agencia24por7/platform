@@ -85,9 +85,9 @@ describe('iaDaCamada', () => {
 
   it('o juiz vai pela tarefa própria, sem ferramenta nem escopo de agente, e a falta de modelo vira nao_configurada', async () => {
     const { executor, vistos } = falso(ok({ saida: { a: 'x' }, uso: { tokensDeEntrada: 1, tokensDeSaida: 1, passos: 1 } }));
-    await criarIaDaCamada(executor).executar(pedido({ tarefa: 'juiz', orcamento: { tokensMaximos: 4500, tempoMaximoMs: 60_000 } }));
+    await criarIaDaCamada(executor).executar(pedido({ tarefa: 'juiz', orcamento: { tokensMaximos: 6500, tempoMaximoMs: 60_000 } }));
     assert.equal(vistos[0]!.tarefa.chave, 'juiz');
-    assert.equal(vistos[0]!.tarefa.raciocinio, 'low');
+    assert.equal(vistos[0]!.tarefa.raciocinio, 'minimal');
     assert.equal(vistos[0]!.agente, undefined);
     const semModelo = falso(err(SEM_MODELO_CONFIGURADO));
     const r = await criarIaDaCamada(semModelo.executor).executar(pedido({ tarefa: 'juiz' }));
@@ -95,10 +95,10 @@ describe('iaDaCamada', () => {
     if (!r.ok) assert.equal(r.error.codigo, 'nao_configurada');
   });
 
-  it('as quatro tarefas estão registradas para a tela /config/ia, o juiz com raciocínio low e orçamento de uma chamada', () => {
+  it('as quatro tarefas estão registradas para a tela /config/ia, o juiz com raciocínio mínimo e orçamento de uma chamada', () => {
     const chaves = TAREFAS_INTERNAS.map((t) => t.chave);
     for (const chave of ['strategy_plan', 'comite', 'juiz', 'gate']) assert.ok(chaves.includes(chave as never), chave);
-    assert.equal(JUIZ_DA_ESTRATEGIA.raciocinio, 'low');
+    assert.equal(JUIZ_DA_ESTRATEGIA.raciocinio, 'minimal');
     assert.equal(JUIZ_DA_ESTRATEGIA.orcamento.passos, 1);
     assert.equal(JUIZ_DA_ESTRATEGIA.ferramentas.length, 0);
   });
@@ -113,11 +113,11 @@ describe('iaDaCamada', () => {
       const tarefa = TAREFAS_DOS_COMITES.find((t) => t.chave === `comite_${comite.chave}`)!;
       assert.ok(tarefa, comite.chave);
       assert.equal(tarefa.classe, fortes.includes(comite.chave) ? 'raciocinio_forte' : 'rapido_e_barato', comite.chave);
-      assert.equal(tarefa.raciocinio, 'low');
-      assert.deepEqual([tarefa.orcamento.tokensDeSaida, tarefa.orcamento.tempoMs], [5_000, 90_000]);
+      assert.equal(tarefa.raciocinio, 'minimal');
+      assert.deepEqual([tarefa.orcamento.tokensDeSaida, tarefa.orcamento.tempoMs], [8_000, 90_000]);
       assert.ok(tarefa.titulo.startsWith('Comitê'));
       assert.ok(TAREFAS_REGISTRADAS.has(tarefa.chave as never));
-      assert.deepEqual(ORCAMENTO_DA_IA[tarefa.chave as never], { tokensMaximos: 5_000, tempoMaximoMs: 90_000 });
+      assert.deepEqual(ORCAMENTO_DA_IA[tarefa.chave as never], { tokensMaximos: 8_000, tempoMaximoMs: 90_000 });
       assert.equal(TAREFAS_CONFIGURAVEIS.find((t) => t.chave === tarefa.chave)?.herdaDe, 'comite');
     }
     const naoRegistrada = await criarIaDaCamada(falso(ok({ saida: { a: 'x' }, uso: { tokensDeEntrada: 1, tokensDeSaida: 1, passos: 1 } })).executor).executar(pedido({ tarefa: 'comite_inexistente' }));

@@ -14,9 +14,15 @@ const texto = (maximo: number) => z.string().min(1).max(maximo).regex(/\S/, 'Tex
 
 export const PADRAO_DO_TRECHO = /^[a-z][a-z0-9_]{0,47}(\/[a-z][a-z0-9_]{0,31})?$/;
 
+export function normalizarTrecho(bruto: unknown): unknown {
+  if (typeof bruto !== 'string') return bruto;
+  const limpo = bruto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/[^a-z0-9_/]+/g, '_').replace(/_+/g, '_').replace(/^_+|_+$/g, '');
+  return PADRAO_DO_TRECHO.test(limpo) ? limpo : bruto;
+}
+
 export const esquemaPontoDoParecer = z.strictObject({
   id: esquemaId,
-  trecho: z.string().regex(PADRAO_DO_TRECHO, 'Trecho é seção ou seção/id do item.'),
+  trecho: z.preprocess(normalizarTrecho, z.string().regex(PADRAO_DO_TRECHO, 'Trecho é seção ou seção/id do item.')),
   problema: texto(500),
   ajustePedido: texto(500),
   fontes: z

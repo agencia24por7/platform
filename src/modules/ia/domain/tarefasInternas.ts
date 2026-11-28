@@ -27,8 +27,8 @@ export const COMITE_DA_ESTRATEGIA = definirTarefa({
   classe: 'rapido_e_barato',
   instrucao: 'Dê o parecer de uma persona do Comitê sobre o plano de marketing recebido como dado, citando só fontes do pacote de leitura.',
   saida: SAIDA_ESTRUTURADA_DA_ESTRATEGIA,
-  orcamento: { passos: 1, tokensDeSaida: 5_000, tempoMs: 90_000 },
-  raciocinio: 'low',
+  orcamento: { passos: 1, tokensDeSaida: 8_000, tempoMs: 90_000 },
+  raciocinio: 'minimal',
 });
 
 export const GATE_DA_ESTRATEGIA = definirTarefa({
@@ -36,8 +36,8 @@ export const GATE_DA_ESTRATEGIA = definirTarefa({
   classe: 'raciocinio_forte',
   instrucao: 'Confira a qualidade do plano de marketing recebido como dado e bloqueie o que violar as regras do cliente.',
   saida: SAIDA_ESTRUTURADA_DA_ESTRATEGIA,
-  orcamento: { passos: 1, tokensDeSaida: 3_000, tempoMs: 60_000 },
-  raciocinio: 'low',
+  orcamento: { passos: 1, tokensDeSaida: 5_000, tempoMs: 60_000 },
+  raciocinio: 'minimal',
 });
 
 export const JUIZ_DA_ESTRATEGIA = definirTarefa({
@@ -45,8 +45,8 @@ export const JUIZ_DA_ESTRATEGIA = definirTarefa({
   classe: 'raciocinio_forte',
   instrucao: 'Julgue com neutralidade cada ponto de mudança dos comitês sobre o plano de marketing recebido como dado: aceite o concreto, provado pelo pacote de leitura e que melhora o resultado; rejeite o vago ou sem prova; não descarte ponto por ser criativo.',
   saida: SAIDA_ESTRUTURADA_DA_ESTRATEGIA,
-  orcamento: { passos: 1, tokensDeSaida: 4_500, tempoMs: 60_000 },
-  raciocinio: 'low',
+  orcamento: { passos: 1, tokensDeSaida: 6_500, tempoMs: 60_000 },
+  raciocinio: 'minimal',
 });
 
 export const DIRETOR_DE_PRODUCAO = definirTarefa({
@@ -72,8 +72,8 @@ export const TAREFAS_DOS_COMITES: readonly TarefaDeComiteInterna[] = COMITES.map
     classe: classeDoComite(comite.chave),
     instrucao: `Delibere como membro ou mesa do ${comite.nome} sobre o plano de marketing recebido como dado, citando só fontes do pacote de leitura.`,
     saida: SAIDA_ESTRUTURADA_DA_ESTRATEGIA,
-    orcamento: { passos: 1, tokensDeSaida: 5_000, tempoMs: 90_000 },
-    raciocinio: 'low',
+    orcamento: { passos: 1, tokensDeSaida: 8_000, tempoMs: 90_000 },
+    raciocinio: 'minimal',
   }),
   comite: comite.chave,
   titulo: comite.nome.startsWith('Comitê') ? comite.nome : `Comitê ${comite.nome}`,
