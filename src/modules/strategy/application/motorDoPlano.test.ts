@@ -1221,7 +1221,8 @@ describe('motor do plano: truncamento, teto elástico e telemetria', () => {
     await ate(m);
     const adiada = m.auditorias.find((a) => a.metadata?.status === 'adiada')!;
     const base = { tarefa: 'strategy_plan', duracaoMs: 0, resultado: 'falha', ...telemetria };
-    assert.deepEqual(adiada.metadata?.ia, [{ ...base, chamada: 'redigir:0:g0' }, { ...base, chamada: 'redigir:0:g0:reparo' }]);
+    const lidas = (adiada.metadata?.ia as { duracaoMs: unknown }[]).map((chamada) => ({ ...chamada, duracaoMs: typeof chamada.duracaoMs === 'number' ? 0 : chamada.duracaoMs }));
+    assert.deepEqual(lidas, [{ ...base, chamada: 'redigir:0:g0' }, { ...base, chamada: 'redigir:0:g0:reparo' }]);
     assert.ok(!JSON.stringify(adiada.metadata).includes('devolveu'));
   });
 

@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { catalogoParaModelo } from './compacto.ts';
 import { CATALOGOS_DISPONIVEIS, plataformasComCatalogo } from './disponiveis.ts';
 import { catalogoMeta } from './meta.ts';
-import { esquemaCatalogoDeCampos } from './tipos.ts';
+import { campoAceitaAConfirmar, esquemaCatalogoDeCampos } from './tipos.ts';
 
 describe('catalogo de campos da Meta', () => {
   it('respeita o formato do CatalogoDeCampos', () => {
@@ -37,5 +37,13 @@ describe('catalogo de campos da Meta', () => {
     const compacto = catalogoParaModelo(catalogoMeta);
     assert.ok(JSON.stringify(compacto).length < JSON.stringify(catalogoMeta).length / 2);
     assert.equal(Object.values(compacto.secoes).flat().length, catalogoMeta.campos.length);
+  });
+
+  it('ID de página e de Instagram aceitam a_confirmar enquanto o Brain não guarda o ID da conta, e o modelo os vê marcados', () => {
+    const ids = catalogoMeta.campos.filter((campo) => campo.evidenciaDaApi === 'id_da_conta_fora_do_brain').map((campo) => campo.chave);
+    assert.deepEqual(ids, ['creative_page_id', 'creative_instagram_user_id']);
+    assert.ok(ids.every((chave) => campoAceitaAConfirmar(catalogoMeta.campos.find((campo) => campo.chave === chave)!)));
+    const linhas = catalogoParaModelo(catalogoMeta).secoes.creative!;
+    assert.ok(linhas.find((linha) => linha.startsWith('creative_page_id:'))!.includes('~'));
   });
 });

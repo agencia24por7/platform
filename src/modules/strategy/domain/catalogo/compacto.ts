@@ -1,5 +1,5 @@
 import type { CatalogoDeCampos, CampoDoCatalogo } from './tipos.ts';
-import { campoNaoVerificado } from './tipos.ts';
+import { campoAceitaAConfirmar } from './tipos.ts';
 
 export type CatalogoCompacto = {
   readonly plataforma: string;
@@ -11,7 +11,7 @@ export type CatalogoCompacto = {
 function linhaDoCampo(campo: CampoDoCatalogo): string {
   const obrigatorio = campo.obrigatorio ? '!' : '';
   const aplicavel = campo.aplicavelA === undefined ? '' : `@${campo.aplicavelA.join(',')}`;
-  const naoVerificado = campoNaoVerificado(campo) ? '~' : '';
+  const naoVerificado = campoAceitaAConfirmar(campo) ? '~' : '';
   const papel = campo.papel === undefined ? '' : `#${campo.papel}`;
   const opcoes = campo.opcoes === undefined ? '' : `(${campo.opcoes.join('/')})`;
   return `${campo.chave}:${campo.tipoDoValor}${obrigatorio}${aplicavel}${naoVerificado}${papel}${opcoes}`;

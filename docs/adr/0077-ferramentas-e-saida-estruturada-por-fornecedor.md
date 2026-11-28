@@ -53,3 +53,8 @@ Os campos obrigatórios e verificados pela API do catálogo da Meta (`adset_camp
 - Comitês, juiz e gate seguem em `raciocinio: 'low'` e ainda não foram provados com o Gemini real; se truncarem, o mesmo critério de medição vale.
 - Fornecedor novo que não combine ferramentas com saída estruturada só será percebido pela suíte de contrato ou pela telemetria `finishReason` e `tipoDoErro`; entra na lista por PR.
 - O cache de recusa se perde ao reiniciar o processo: a primeira chamada de cada esquema recusado paga os 400 de novo.
+
+## Pendência: ID da página e do Instagram da Meta
+- O Brain do cliente não guarda o ID da página do Facebook nem o da conta do Instagram: `redes_sociais` traz só o nome e as conexões trazem só o pixel e a conta de anúncios (`integrations.connection_accounts`). Sem ferramentas (Google), o modelo também não lê o conteúdo de `redes_sociais`.
+- Decisão provisória: `creative_page_id` e `creative_instagram_user_id` do catálogo da Meta ganham `evidenciaDaApi: 'id_da_conta_fora_do_brain'`. O modelo os vê marcados com `~`, aceita `a_confirmar` e o gate registra a pendência "o ID da conta ainda não está no Brain do cliente". O plano de mídia sai com essa pendência explícita, não reprovado, e o ID é preenchido antes de publicar na Meta.
+- A resolver: guardar página, Instagram e pixel por cliente (campo de contexto ou leitura de `connection_accounts`) e entregá-los em `dados` do g4 da Meta. Quando existir, remover a marca dos dois campos.
