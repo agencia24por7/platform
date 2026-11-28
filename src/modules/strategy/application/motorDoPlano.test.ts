@@ -1212,7 +1212,19 @@ describe('motor do plano: truncamento, teto elástico e telemetria', () => {
     const m = await montar({ roteiro: roteiroQueFalhaUmaVez({ codigo: 'saida_invalida', mensagem: 'O modelo devolveu uma resposta fora do formato esperado. [esquema:json_invalido]', telemetria }) });
     await ate(m);
     const adiada = m.auditorias.find((a) => a.metadata?.status === 'adiada')!;
-    assert.deepEqual(adiada.metadata?.ia, [{ tarefa: 'strategy_plan', ...telemetria }]);
+    assert.deepEqual(adiada.metadata?.ia, [{ tarefa: 'strategy_plan', chamada: 'redigir:0:g0', duracaoMs: 0, resultado: 'falha', ...telemetria }]);
     assert.ok(!JSON.stringify(adiada.metadata).includes('devolveu'));
+  });
+
+  it('a linha de falha traz o diagnóstico (onde, porquê e como corrigir), a chamada e a duração', async () => {
+    const m = await montar({ roteiro: roteiroQueFalhaUmaVez({ codigo: 'saida_invalida', mensagem: 'fora do formato [esquema:estrategia.nao_nao_faremos.1.teste.valor:invalid_format]' }) });
+    await ate(m);
+    const adiada = m.auditorias.find((a) => a.metadata?.status === 'adiada')!;
+    const diagnostico = adiada.metadata?.diagnostico as { classe: string; onde: string; porque: string; comoCorrigir: string };
+    assert.equal(diagnostico.classe, 'saida_fora_do_esquema');
+    assert.match(diagnostico.onde, /etapa redigir .*tarefa strategy_plan/);
+    assert.ok(diagnostico.porque.length > 0 && diagnostico.comoCorrigir.length > 0);
+    assert.equal(adiada.metadata?.chamada, 'redigir:0:g0');
+    assert.equal(typeof adiada.metadata?.duracaoMs, 'number');
   });
 });

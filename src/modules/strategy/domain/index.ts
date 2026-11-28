@@ -44,3 +44,4 @@ export * from './utm.ts';
 export * from './catalogo/disponiveis.ts';
 export * from './projecaoDoPlano.ts';
 export * from './lacunas.ts';
+export * from './contratoDoMotor.ts';

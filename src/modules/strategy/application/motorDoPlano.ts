@@ -11,6 +11,9 @@ import {
   comitesConvocados,
   comitesDesligados,
   conferirMesa,
+  detalheSeguroDaMesa,
+  diagnosticoDaFalha,
+  motivoDaExcecaoDoExecutor,
   esquemaParecerDeMembro,
   esquemaRodadaDaMesa,
   personaDoComite,
@@ -284,6 +287,8 @@ class FalhaDaEtapa extends Error {
   readonly motivo: string | null;
   readonly problemas: readonly string[];
   readonly truncada: boolean;
+  tarefa: string | null = null;
+  chamada: string | null = null;
 
   constructor(codigo: CodigoDeErroDaExecucao, transitoria: boolean, perdida = false, motivo: string | null = null, problemas: readonly string[] = [], truncada = false) {
     super(codigo);
@@ -296,7 +301,7 @@ class FalhaDaEtapa extends Error {
   }
 }
 
-type ChamadaDeIaNaAuditoria = TelemetriaDeIA & { readonly tarefa: string };
+type ChamadaDeIaNaAuditoria = TelemetriaDeIA & { readonly tarefa: string; readonly chamada: string; readonly duracaoMs: number; readonly resultado: 'ok' | 'falha' };
 
 type Contexto = {
   pacote?: PacoteDeLeitura;
@@ -304,6 +309,7 @@ type Contexto = {
   corrigir?: readonly ProblemaParaCorrigir[];
   truncada?: boolean;
   telemetria?: ChamadaDeIaNaAuditoria[];
+  iniciouEmMs?: number;
   readonly ficha: number;
   readonly limiteMs?: number;
 };
@@ -333,7 +339,7 @@ const LIMITE_DO_PORQUE_NO_MOTIVO = 200;
 export const MAXIMO_DE_PROBLEMAS_PARA_CORRIGIR = 8;
 export const FATOR_ELASTICO_DE_SAIDA = 1.6;
 export const MENSAGEM_DE_TRUNCAMENTO = 'a resposta anterior foi cortada por tamanho: seja mais conciso, mantenha só o pedido';
-const MAXIMO_DE_CHAMADAS_NA_AUDITORIA = 8;
+const MAXIMO_DE_CHAMADAS_NA_AUDITORIA = 24;
 export const LIMITE_DE_CARACTERES_DO_CORRIGIR = 800;
 const LIMITE_DO_PROBLEMA = 220;
 
@@ -635,9 +641,35 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     chave: string,
     codigos?: CodigosDoPacote,
   ): Promise<T> {
+    try {
+      return await chamarIA(execucao, contexto, tarefa, instrucoes, dados, esquema, chave, codigos);
+    } catch (erro) {
+      if (erro instanceof FalhaDaEtapa && erro.tarefa === null) {
+        erro.tarefa = tarefa;
+        erro.chamada = nomeDaChamada(execucao, chave);
+      }
+      throw erro;
+    }
+  }
+
+  function nomeDaChamada(execucao: Execucao, chave: string): string {
+    return chave.startsWith(`${execucao.id}:`) ? chave.slice(execucao.id.length + 1) : chave;
+  }
+
+  async function chamarIA<T>(
+    execucao: Execucao,
+    contexto: Contexto,
+    tarefa: TarefaDeIA,
+    instrucoes: string,
+    dados: unknown,
+    esquema: z.ZodType<T>,
+    chave: string,
+    codigos?: CodigosDoPacote,
+  ): Promise<T> {
     const esquemaDaChamada = codigos === undefined ? esquema : esquemaQueAceitaCodigos(esquema, codigos);
     if ((ORCAMENTO_DA_IA[tarefa] as OrcamentoDaChamada | undefined) === undefined) throw new FalhaDaEtapa('interno', false, false, `tarefa_sem_orcamento:${tarefa}`.slice(0, 80));
     await renovarLease(execucao, contexto);
+    const inicioDaChamada = relogio.agora().getTime();
     let resposta;
     try {
       resposta = await executorDeIA.executar<T>({
@@ -651,13 +683,15 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
         execucaoId: execucao.id,
         chaveDeIdempotencia: chave,
       } satisfies PedidoDeIA<T>);
-    } catch {
+    } catch (excecao) {
       await renovarLease(execucao, contexto);
-      throw new FalhaDaEtapa('ia_falha', true);
+      throw new FalhaDaEtapa('ia_falha', true, false, motivoDaExcecaoDoExecutor(excecao instanceof Error ? excecao.name : null));
     }
     await renovarLease(execucao, contexto);
     const telemetria = resposta.ok ? resposta.value.telemetria : resposta.error.telemetria;
-    if (telemetria !== undefined && (contexto.telemetria?.length ?? 0) < MAXIMO_DE_CHAMADAS_NA_AUDITORIA) (contexto.telemetria ??= []).push({ tarefa, ...telemetria });
+    if (telemetria !== undefined && (contexto.telemetria?.length ?? 0) < MAXIMO_DE_CHAMADAS_NA_AUDITORIA) {
+      (contexto.telemetria ??= []).push({ tarefa, chamada: nomeDaChamada(execucao, chave), duracaoMs: relogio.agora().getTime() - inicioDaChamada, resultado: resposta.ok ? 'ok' : 'falha', ...telemetria });
+    }
     if (!resposta.ok) throw falhaDeIA(resposta.error.codigo, motivoDaFalhaDeIA(resposta.error));
     const lida = esquemaDaChamada.safeParse(resposta.value.saida);
     if (!lida.success) throw falhaDeIA('saida_invalida', motivoDoEsquema(lida.error));
@@ -947,7 +981,10 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
 
   function motivoDoComite(comite: Comite, falha: FalhaDaEtapa): FalhaDaEtapa {
     if (falha.perdida) return falha;
-    return new FalhaDaEtapa(falha.codigo, falha.transitoria, false, `comite:${comite.chave}:${falha.motivo ?? falha.codigo}`.slice(0, 200));
+    const nova = new FalhaDaEtapa(falha.codigo, falha.transitoria, false, `comite:${comite.chave}:${falha.motivo ?? falha.codigo}`.slice(0, 200), falha.problemas, falha.truncada);
+    nova.tarefa = falha.tarefa;
+    nova.chamada = falha.chamada;
+    return nova;
   }
 
   function lerGuardada<T>(esquema: z.ZodType<T>, deliberacao: Deliberacao): T {
@@ -990,7 +1027,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     readonly codigos: CodigosDoPacote;
     readonly guardadas: GuardadasDoComite;
     readonly limitar: <T>(trabalho: () => Promise<T>) => Promise<T>;
-    readonly contagem: { chamadas: number; reaproveitadas: number; fontesDescartadas: number };
+    readonly contagem: { chamadas: number; reaproveitadas: number; fontesDescartadas: number; pontosDeDivergenciaDescartados: number };
   };
 
   async function parecerDoMembro(entrada: EntradaDoComite, comite: Comite, membro: MembroDoComite): Promise<ParecerDeMembro> {
@@ -1028,8 +1065,25 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     return lerGuardada(esquemaParecerDeMembro, gravada);
   }
 
-  function falhaDaMesa(codigos: readonly string[]): FalhaDaEtapa {
-    return falhaDeIA('saida_invalida', `mesa_invalida:${[...new Set(codigos)].slice(0, 4).join(',')}`);
+  function falhaDaMesa(problemas: readonly { readonly codigo: string; readonly detalhe: string }[]): FalhaDaEtapa {
+    const codigos = [...new Set(problemas.map((problema) => problema.codigo))].slice(0, 4).join(',');
+    const detalhes = problemas.slice(0, MAXIMO_DE_PROBLEMAS_PARA_CORRIGIR).map((problema) => `mesa:${problema.codigo}:${detalheSeguroDaMesa(problema.detalhe)}`.slice(0, LIMITE_DO_PROBLEMA));
+    return falhaDeIA('saida_invalida', { motivo: `mesa_invalida:${codigos}`, problemas: detalhes });
+  }
+
+  function mesaSemPontoDesconhecido(mesa: RodadaDaMesa, pareceres: readonly ParecerDeMembro[]): { readonly mesa: RodadaDaMesa; readonly descartados: number } {
+    let descartados = 0;
+    const divergencias = mesa.divergencias.map((divergencia) => {
+      if (divergencia.pontoId === undefined) return divergencia;
+      const citado = pareceres
+        .filter((parecer) => divergencia.membros.includes(parecer.persona))
+        .some((parecer) => parecer.pontos.some((ponto) => ponto.id === divergencia.pontoId));
+      if (citado) return divergencia;
+      descartados += 1;
+      const { pontoId: _descartado, ...semPonto } = divergencia;
+      return semPonto;
+    });
+    return { mesa: { ...mesa, divergencias }, descartados };
   }
 
   async function rodadaDaMesa(
@@ -1059,10 +1113,12 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     );
     const instrucao = rodada === 1 ? instrucaoDaMesa1(comite) : instrucaoDaMesa2(comite);
     const chave = `${execucao.id}:deliberacao:${comite.chave}:${rodada}`;
-    const mesa = await limitar(() => executarIA(execucao, contexto, comite.tarefa as TarefaDeIA, instrucao, dados, esquemaRodadaDaMesa, chave));
+    const devolvida = await limitar(() => executarIA(execucao, contexto, comite.tarefa as TarefaDeIA, instrucao, dados, esquemaRodadaDaMesa, chave));
     contagem.chamadas += 1;
+    const { mesa, descartados } = mesaSemPontoDesconhecido(devolvida, pareceres);
+    contagem.pontosDeDivergenciaDescartados += descartados;
     const conferida = conferirMesa(comite, pareceres, [...anteriores, mesa]);
-    if (!conferida.ok) throw falhaDaMesa(conferida.error.problemas.map((problema) => problema.codigo));
+    if (!conferida.ok) throw falhaDaMesa(conferida.error.problemas);
     const textos = { posicoes: mesa.debate.map((fala) => fala.posicao), consensos: mesa.consensos, divergencias: mesa.divergencias.map((d) => d.resumo) };
     if (!planoSemDadoPessoal(textos).ok) throw falhaDeIA('saida_invalida', 'dado_pessoal_na_mesa');
     const gravada = await gravarDeliberacao(execucao, contexto, versao, comite, rodada, null, mesa);
@@ -1104,7 +1160,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
       return entrada === null ? [] : [entrada];
     });
     const sinteses = sintetizarComitesComCota(entradas);
-    if (!sinteses.ok) throw falhaDaMesa(sinteses.error.problemas.map((problema) => problema.codigo));
+    if (!sinteses.ok) throw falhaDaMesa(sinteses.error.problemas);
     let registrados = 0;
     for (const { comite } of entradas) {
       if (jaOpinaram.has(comite.chave)) continue;
@@ -1144,7 +1200,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     const jaDeliberaram = new Set(deliberacoes.filter((d) => d.rodada === 2).map((d) => d.comite));
     const fila = convocados.filter((comite) => !jaOpinaram.has(comite.chave) && !jaDeliberaram.has(comite.chave));
     const faltavamPareceres = convocados.some((comite) => !jaOpinaram.has(comite.chave));
-    const contagem = { chamadas: 0, reaproveitadas: 0, fontesDescartadas: 0 };
+    const contagem = { chamadas: 0, reaproveitadas: 0, fontesDescartadas: 0, pontosDeDivergenciaDescartados: 0 };
     const total = fila.length;
     if (fila.length > 0) {
       const pacote = await lerPacote(execucao, contexto, false);
@@ -1708,7 +1764,9 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
       : { status: 'falhou', falhas: execucao.falhas + 1, erroCodigo: falha.codigo, leaseAte: null };
     const resultado = await aplicar(execucao, mudanca, ficha);
     if ('estado' in resultado) return resultado;
-    await auditar(execucao, execucao.etapa, reintentar ? 'adiada' : 'falhou', { codigo: falha.codigo, transitoria: falha.transitoria, ...(falha.motivo === null ? {} : { motivo: falha.motivo }), ...(falha.problemas.length === 0 ? {} : { problemas: falha.problemas }), ...(falha.truncada ? { truncada: true } : {}), ...telemetriaParaAuditar(contexto) });
+    const diagnostico = diagnosticoDaFalha({ etapa: execucao.etapa, codigo: falha.codigo, motivo: falha.motivo, tarefa: falha.tarefa });
+    const duracaoMs = contexto.iniciouEmMs === undefined ? undefined : relogio.agora().getTime() - contexto.iniciouEmMs;
+    await auditar(execucao, execucao.etapa, reintentar ? 'adiada' : 'falhou', { codigo: falha.codigo, transitoria: falha.transitoria, diagnostico, ...(falha.chamada === null ? {} : { chamada: falha.chamada }), ...(duracaoMs === undefined ? {} : { duracaoMs }), ...(falha.motivo === null ? {} : { motivo: falha.motivo }), ...(falha.problemas.length === 0 ? {} : { problemas: falha.problemas }), ...(falha.truncada ? { truncada: true } : {}), ...telemetriaParaAuditar(contexto) });
     return { estado: reintentar ? 'adiado' : 'final', execucao: resultado };
   }
 
@@ -1728,6 +1786,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     contexto.corrigir = anterior?.problemas ?? [];
     contexto.truncada = anterior?.truncada ?? false;
     contexto.telemetria = [];
+    contexto.iniciouEmMs = relogio.agora().getTime();
     let efeito: Efeito;
     try {
       efeito = await executarEtapa(execucao, contexto);
