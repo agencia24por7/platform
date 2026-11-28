@@ -94,7 +94,21 @@ export type SecaoDoPlano = (typeof SECOES_DO_PLANO)[number];
 const texto = (maximo: number) => z.string().min(1).max(maximo).regex(/\S/, 'Texto não pode ser vazio.');
 const lista = <T extends z.ZodType>(item: T, maximo: number) => z.array(item).max(maximo);
 
-export const esquemaId = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/, 'Id curto em minúsculas, dígitos e _ (até 32).');
+export function normalizarId(valor: unknown): unknown {
+  if (typeof valor !== 'string') return valor;
+  const base = valor
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  if (base === '') return valor;
+  const comLetra = /^[a-z]/.test(base) ? base : `x_${base}`;
+  return comLetra.slice(0, 32).replace(/_+$/, '');
+}
+
+export const esquemaIdEstrito =z.string().regex(/^[a-z][a-z0-9_]{0,31}$/, 'Id curto em minúsculas, dígitos e _ (até 32).');
+export const esquemaId = z.preprocess(normalizarId, esquemaIdEstrito) as unknown as z.ZodType<string>;
 
 export const esquemaUrn = z
   .string()
@@ -631,10 +645,12 @@ function problemasDeIntegridade(plano: SecoesParciaisDoPlano): Problema[] {
   }
   plano.metas_e_metricas?.metas.forEach((m, i) => {
     if (m.nivel === 'negocio' && m.pai_id !== null) {
-      registrar(['metas_e_metricas', 'metas', i, 'pai_id'], 'Meta de negócio não tem pai.');
+      registrar(['metas_e_metricas', 'metas', i, 'pai_id'], 'Meta de nível negocio não tem pai: pai_id deve ser null.');
     }
     if (m.nivel === 'canal' && (m.pai_id === null || metas?.get(m.pai_id)?.nivel !== 'negocio')) {
-      registrar(['metas_e_metricas', 'metas', i, 'pai_id'], 'Meta de canal aponta para uma meta de negócio.');
+      const idsDeNegocio = [...(metas?.values() ?? [])].filter((outra) => outra.nivel === 'negocio').map((outra) => outra.id);
+      const opcoes = idsDeNegocio.length > 0 ? `use um destes: ${idsDeNegocio.slice(0, 8).join(', ')}` : 'crie antes uma meta de nível negocio';
+      registrar(['metas_e_metricas', 'metas', i, 'pai_id'], `Meta de nível canal precisa de pai_id igual ao id de uma meta de nível negocio (${opcoes}).`);
     }
   });
   plano.medicao?.itens.forEach((item, i) => {

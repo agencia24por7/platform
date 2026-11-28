@@ -7,7 +7,7 @@ ${REGRAS_COMUNS}
 - Resumo: seções curtas e executivas. Plano de mídia: instruções mínimas para outro agente executar, sem repetir o resumo.
 - "justificativa" curta em todo campo do plano de mídia; ela e a evidência são a prova da decisão.
 - Ids citados (segmento, canal, hipótese, meta) existem em "secoesJaRedigidas" ou neste grupo; "idsDisponiveis" lista os segmentos, canais e metas já criados e só esses podem ser citados. Em "estrategia.nao_faremos" com teste "publico_proibido", "valor" é um id de "idsDisponiveis.segmentos".
-- Todo "id" que você cria usa minúsculas, dígitos e "_", começa por letra e tem até 32 caracteres (ex.: segmento_adultos). Respeite os limites de tamanho de texto e de itens descritos no esquema.
+- Todo "id" que você cria usa minúsculas, dígitos e "_", começa por letra e tem até 32 caracteres (ex.: segmento_adultos). Respeite os limites de tamanho de texto e de itens descritos no esquema (afirmação: texto até 600 caracteres). Meta de nível negocio tem pai_id null; meta de nível canal tem pai_id igual ao id de uma meta de nível negocio.
 - Não remova nem afrouxe "estrategia.nao_faremos" do plano base.
 - Limite vigente sem meta que o avalie: declare medida e motivo curto em "riscos_e_regras.limites_nao_aplicaveis" ("gasto" nunca). medida_de_limite só em meta com previsto na unidade do limite.
 - "medicao.itens": um item por meta e por meta_id citado em campanha.
