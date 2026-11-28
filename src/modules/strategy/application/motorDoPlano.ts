@@ -315,6 +315,7 @@ type Contexto = {
   refsDescartados?: number;
   refsMalformadas?: Record<string, number>;
   camposRealocados?: number;
+  valoresNormalizados?: number;
   reparos?: number;
   readonly ficha: number;
   readonly limiteMs?: number;
@@ -402,7 +403,7 @@ export function motivoDaIntegridade(problemas: readonly ProblemaBruto[]): Motivo
 }
 
 const DICA_DO_TIPO_DE_PROBLEMA: Readonly<Record<string, string>> = {
-  too_big: 'valor ou texto grande demais',
+  too_big: 'valor ou texto grande demais: reescreva mais curto (campo texto de afirmação: até 600 caracteres, cerca de 100 palavras)',
   too_small: 'valor ou texto pequeno demais',
   invalid_type: 'tipo errado',
   invalid_value: 'valor fora das opções',
@@ -810,6 +811,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
   ): M {
     const alinhada = alinharSecoesAoCatalogo(midia, catalogo);
     contexto.camposRealocados = (contexto.camposRealocados ?? 0) + alinhada.realocados;
+    contexto.valoresNormalizados = (contexto.valoresNormalizados ?? 0) + alinhada.valoresNormalizados;
     return alinhada.midia;
   }
 
@@ -1839,6 +1841,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
       ...(contexto.reparos !== undefined && contexto.reparos > 0 ? { reparosNaChamada: contexto.reparos } : {}),
       ...(contexto.refsMalformadas !== undefined && Object.keys(contexto.refsMalformadas).length > 0 ? { refsMalformadas: contexto.refsMalformadas } : {}),
       ...(contexto.camposRealocados !== undefined && contexto.camposRealocados > 0 ? { camposRealocados: contexto.camposRealocados } : {}),
+      ...(contexto.valoresNormalizados !== undefined && contexto.valoresNormalizados > 0 ? { valoresNormalizados: contexto.valoresNormalizados } : {}),
     };
   }
 
@@ -1876,6 +1879,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     contexto.reparos = 0;
     contexto.refsMalformadas = {};
     contexto.camposRealocados = 0;
+    contexto.valoresNormalizados = 0;
     let efeito: Efeito;
     try {
       efeito = await executarEtapa(execucao, contexto);

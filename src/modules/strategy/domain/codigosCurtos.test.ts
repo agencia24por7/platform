@@ -76,14 +76,31 @@ describe('códigos curtos das entradas', () => {
     if (!lida.success) assert.deepEqual(lida.error.issues[0]!.path, ['evidencias']);
   });
 
-  it('só descarta código curto desconhecido: texto livre continua reprovando e URN inteira segue para a conferência do motor contra o pacote', () => {
+  it('URN inteira segue para a conferência do motor contra o pacote e texto sem ref é descartado e contado', () => {
     const contagens: number[] = [];
     const esquema = esquemaQueAceitaCodigos(z.strictObject({ evidencias: z.array(esquemaEvidencia) }), codigos, (n) => contagens.push(n));
-    assert.equal(esquema.safeParse({ evidencias: [{ urn: 'texto livre', papel: 'favor' }] }).success, false);
     const inteira = urnDeTeste('regra', 'inexistente');
-    const lida = esquema.safeParse({ evidencias: [{ urn: inteira, papel: 'favor' }] });
-    assert.ok(lida.success && lida.data.evidencias[0]!.urn === inteira);
-    assert.deepEqual(contagens, []);
+    const lida = esquema.safeParse({ evidencias: [{ urn: inteira, papel: 'favor' }, { urn: 'texto livre', papel: 'favor' }] });
+    assert.ok(lida.success);
+    assert.deepEqual(lida.data.evidencias.map((e) => e.urn), [inteira]);
+    assert.deepEqual(contagens, [1]);
+  });
+
+  it('recupera o ref citado dentro de texto e separa vários refs do mesmo campo em evidências distintas', () => {
+    const esquema = esquemaQueAceitaCodigos(z.strictObject({ evidencias: z.array(esquemaEvidencia), fontes: z.array(z.string()) }), codigos);
+    const lida = esquema.safeParse({
+      evidencias: [{ urn: 'e1 (nota do cliente)', papel: 'favor' }, { urn: 'e1, e2', papel: 'contra' }, { urn: '[E2]', papel: 'premissa' }],
+      fontes: ['veja e2', 'e1 e999'],
+    });
+    assert.ok(lida.success);
+    assert.deepEqual(lida.data.evidencias.map((e) => [e.urn, e.papel]), [[urnA, 'favor'], [urnA, 'contra'], [urnB, 'contra'], [urnB, 'premissa']]);
+    assert.deepEqual(lida.data.fontes, [urnB, urnA]);
+  });
+
+  it('quando só sobra texto sem ref e a lista exige evidência, o esquema reprova com o caminho', () => {
+    const esquema = esquemaQueAceitaCodigos(z.strictObject({ evidencias: z.array(esquemaEvidencia).min(1) }), codigos);
+    const lida = esquema.safeParse({ evidencias: [{ urn: 'sem ref nenhum', papel: 'favor' }] });
+    assert.equal(lida.success, false);
   });
 
   it('o descarte vale só para evidencias, fontes e prova: lista com campo urn em outro lugar fica intacta', () => {

@@ -78,6 +78,24 @@ function observarMalformada(texto: unknown, contador: ContadorDeRefs): void {
 
 const CHAVE_DA_LISTA_DE_EVIDENCIAS = 'evidencias';
 
+export function codigosCitadosNoTexto(texto: string): string[] {
+  const achados = [...texto.matchAll(/(?<![A-Za-z0-9])[eE]([1-9][0-9]{0,4})(?![0-9])/g)].map((achado) => `e${achado[1]}`);
+  return [...new Set(achados)];
+}
+
+function refsDoCampo(texto: string, codigos: CodigosDoPacote, contador: ContadorDeRefs): string[] {
+  if (!pareceRefMalformada(texto)) {
+    const desconhecido = ehCodigoDesconhecido(texto, codigos);
+    if (desconhecido) contador.descartados += 1;
+    return desconhecido ? [] : [texto];
+  }
+  observarMalformada(texto, contador);
+  const citados = codigosCitadosNoTexto(texto);
+  const conhecidos = citados.filter((codigo) => codigos.urnDoCodigo.has(codigo));
+  contador.descartados += citados.length === 0 ? 1 : citados.length - conhecidos.length;
+  return conhecidos;
+}
+
 function descartarRefsDesconhecidos(valor: unknown, codigos: CodigosDoPacote, contador: ContadorDeRefs, profundidade: number): unknown {
   if (profundidade > PROFUNDIDADE_MAXIMA) return valor;
   if (Array.isArray(valor)) return valor.map((item) => descartarRefsDesconhecidos(item, codigos, contador, profundidade + 1));
@@ -85,21 +103,14 @@ function descartarRefsDesconhecidos(valor: unknown, codigos: CodigosDoPacote, co
   const saida: Record<string, unknown> = {};
   for (const [chave, conteudo] of Object.entries(valor)) {
     if (chave === CHAVE_DA_LISTA_DE_EVIDENCIAS && Array.isArray(conteudo)) {
-      const mantidas = conteudo.filter((item) => {
-        const urn = item !== null && typeof item === 'object' && !Array.isArray(item) ? (item as Record<string, unknown>)['urn'] : undefined;
-        observarMalformada(urn, contador);
-        const desconhecido = typeof urn === 'string' && ehCodigoDesconhecido(urn, codigos);
-        if (desconhecido) contador.descartados += 1;
-        return !desconhecido;
+      saida[chave] = conteudo.flatMap((item) => {
+        const registro = item !== null && typeof item === 'object' && !Array.isArray(item) ? (item as Record<string, unknown>) : null;
+        const urn = registro?.['urn'];
+        if (registro === null || typeof urn !== 'string') return [descartarRefsDesconhecidos(item, codigos, contador, profundidade + 1)];
+        return refsDoCampo(urn, codigos, contador).map((ref) => descartarRefsDesconhecidos({ ...registro, urn: ref }, codigos, contador, profundidade + 1));
       });
-      saida[chave] = mantidas.map((item) => descartarRefsDesconhecidos(item, codigos, contador, profundidade + 1));
     } else if (CHAVES_COM_LISTA_DE_URN.has(chave) && Array.isArray(conteudo)) {
-      saida[chave] = conteudo.filter((item) => {
-        observarMalformada(item, contador);
-        const desconhecido = typeof item === 'string' && ehCodigoDesconhecido(item, codigos);
-        if (desconhecido) contador.descartados += 1;
-        return !desconhecido;
-      });
+      saida[chave] = conteudo.flatMap((item) => (typeof item === 'string' ? refsDoCampo(item, codigos, contador) : [item]));
     } else {
       saida[chave] = descartarRefsDesconhecidos(conteudo, codigos, contador, profundidade + 1);
     }

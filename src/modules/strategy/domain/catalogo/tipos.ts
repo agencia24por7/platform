@@ -4,7 +4,7 @@ import { PLATAFORMAS, esquemaChaveDeCampo, esquemaId, type Plataforma } from '..
 export const TIPOS_DE_VALOR_DO_CAMPO = ['texto', 'numero', 'booleano', 'lista', 'escolha'] as const;
 export type TipoDoValor = (typeof TIPOS_DE_VALOR_DO_CAMPO)[number];
 
-export const EVIDENCIAS_DA_API = ['comprovado', 'nao_verificado_pela_api', 'id_da_conta_fora_do_brain'] as const;
+export const EVIDENCIAS_DA_API = ['comprovado', 'nao_verificado_pela_api', 'dado_externo_ao_plano'] as const;
 export type EvidenciaDaApi = (typeof EVIDENCIAS_DA_API)[number];
 
 export const PAPEIS_DO_CAMPO = ['url_destino', 'utm', 'whatsapp'] as const;
@@ -84,5 +84,5 @@ export function campoNaoVerificado(campo: CampoDoCatalogo): boolean {
 }
 
 export function campoAceitaAConfirmar(campo: CampoDoCatalogo): boolean {
-  return campo.evidenciaDaApi === 'nao_verificado_pela_api' || campo.evidenciaDaApi === 'id_da_conta_fora_do_brain';
+  return campo.evidenciaDaApi === 'nao_verificado_pela_api' || campo.evidenciaDaApi === 'dado_externo_ao_plano';
 }

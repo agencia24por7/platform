@@ -61,4 +61,20 @@ describe('alinhar a seção do campo à seção do catálogo', () => {
     assert.equal(alinhada.plataformas[0]!.secoes[0]!.secao, 'livre');
     assert.equal(alinhada.plataformas[1]!.secoes[0]!.secao, 'campaign');
   });
+
+  it('normaliza o valor de campo do tipo escolha para a opção do catálogo (número, caixa e espaços) e conta quantos', () => {
+    const midia = { plataformas: [{ plataforma: 'meta', secoes: [{ secao: 'adset', campos: [
+      { campo: 'adset_attr_click_days', valor: 7, justificativa: 'j', evidencias: [] },
+      { campo: 'adset_attr_view_days', valor: ' 1 ', justificativa: 'j', evidencias: [] },
+      { campo: 'adset_bid_strategy', valor: 'cost_cap', justificativa: 'j', evidencias: [] },
+      { campo: 'adset_attr_engaged_video', valor: 'ok', justificativa: 'j', evidencias: [] },
+    ] }] }] };
+    const alinhada = alinharSecoesAoCatalogo(midia, catalogo);
+    const valores = Object.fromEntries(alinhada.midia.plataformas[0]!.secoes.flatMap((secao) => secao.campos).map((c) => [c.campo, c.valor]));
+    assert.equal(valores['adset_attr_click_days'], '7');
+    assert.equal(valores['adset_attr_view_days'], '1');
+    assert.equal(valores['adset_bid_strategy'], 'COST_CAP');
+    assert.equal(valores['adset_attr_engaged_video'], 'ok');
+    assert.equal(alinhada.valoresNormalizados, 3);
+  });
 });

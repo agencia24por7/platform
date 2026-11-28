@@ -39,9 +39,9 @@ describe('catalogo de campos da Meta', () => {
     assert.equal(Object.values(compacto.secoes).flat().length, catalogoMeta.campos.length);
   });
 
-  it('ID de página e de Instagram aceitam a_confirmar enquanto o Brain não guarda o ID da conta, e o modelo os vê marcados', () => {
-    const ids = catalogoMeta.campos.filter((campo) => campo.evidenciaDaApi === 'id_da_conta_fora_do_brain').map((campo) => campo.chave);
-    assert.deepEqual(ids, ['creative_page_id', 'creative_instagram_user_id']);
+  it('IDs e ativos da plataforma que o plano e o Brain não têm aceitam a_confirmar, e o modelo os vê marcados', () => {
+    const ids = catalogoMeta.campos.filter((campo) => campo.evidenciaDaApi === 'dado_externo_ao_plano').map((campo) => campo.chave);
+    assert.ok(['creative_page_id', 'creative_instagram_user_id', 'adset_po_pixel_id', 'creative_image_hash', 'creative_video_id', 'ad_creative'].every((chave) => ids.includes(chave)));
     assert.ok(ids.every((chave) => campoAceitaAConfirmar(catalogoMeta.campos.find((campo) => campo.chave === chave)!)));
     const linhas = catalogoParaModelo(catalogoMeta).secoes.creative!;
     assert.ok(linhas.find((linha) => linha.startsWith('creative_page_id:'))!.includes('~'));

@@ -1317,7 +1317,7 @@ describe('motor do plano: truncamento, teto elástico e telemetria', () => {
     const chamadas = m.ia.pedidos.filter((p) => p.tarefa === 'strategy_plan');
     assert.ok(chamadas[0]!.chaveDeIdempotencia.endsWith(':g0'));
     assert.ok(chamadas[1]!.chaveDeIdempotencia.endsWith(':g0:reparo'));
-    assert.deepEqual((chamadas[1]!.dados as { corrigir?: string[] }).corrigir, ['publico_alvo.segmentos.0.id (id em minúsculas, dígitos e _, começa por letra, até 32 caracteres)', 'estrategia.texto (valor ou texto grande demais)']);
+    assert.deepEqual((chamadas[1]!.dados as { corrigir?: string[] }).corrigir, ['publico_alvo.segmentos.0.id (id em minúsculas, dígitos e _, começa por letra, até 32 caracteres)', 'estrategia.texto (valor ou texto grande demais: reescreva mais curto (campo texto de afirmação: até 600 caracteres, cerca de 100 palavras))']);
     assert.match(chamadas[1]!.instrucoes, /dados\.corrigir/);
     assert.doesNotMatch(chamadas[0]!.instrucoes, /dados\.corrigir/);
     const passo = m.auditorias.find((a) => a.metadata?.etapa === 'redigir' && a.metadata?.status === 'rodando');
