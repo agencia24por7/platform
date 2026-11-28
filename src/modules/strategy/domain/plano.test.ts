@@ -194,6 +194,11 @@ describe('normalização de id', () => {
     assert.equal(normalizarId('2a-meta'), 'x_2a_meta');
     assert.equal((normalizarId('a'.repeat(40)) as string).length, 32);
     assert.equal(normalizarId('---'), '---');
+    assert.equal(normalizarId('a__b'), 'a__b');
+    const longoUm = normalizarId(`${'x'.repeat(40)}_q1`) as string;
+    const longoDois = normalizarId(`${'x'.repeat(40)}_q2`) as string;
+    assert.ok(longoUm.length <= 32 && longoDois.length <= 32 && longoUm !== longoDois);
+    assert.equal(normalizarId(`${'x'.repeat(40)}_q1`), longoUm);
     assert.equal(normalizarId(7), 7);
   });
 

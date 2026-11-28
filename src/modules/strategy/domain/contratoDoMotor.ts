@@ -115,7 +115,7 @@ const REGRAS: readonly RegraDeDiagnostico[] = [
     casa: /rascunho_fora_da_integridade|plano_fora_do_esquema|plano_ajustado_fora|plano_corrigido_fora/,
     classe: 'plano_inconsistente',
     porque: 'o plano montado viola o esquema ou a integridade entre seções',
-    comoCorrigir: 'ler os problemas com o caminho da seção e repetir só a seção citada; se citar a_confirmar em campo que a API verifica (ex.: creative_page_id), o dado falta no Brain do cliente: cadastrar página, Instagram e pixel e repetir',
+    comoCorrigir: 'ler os problemas com o caminho da seção e repetir só a seção citada; se citar a_confirmar em campo que a API verifica e que não é marcado como dado_externo_ao_plano no catálogo, o valor falta no plano: corrigir a instrução ou o catálogo',
   },
   {
     casa: /juiz_|ajuste_|respostas_do_grupo|ponto_a_aplicar/,

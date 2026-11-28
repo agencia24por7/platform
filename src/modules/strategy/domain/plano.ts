@@ -94,8 +94,28 @@ export type SecaoDoPlano = (typeof SECOES_DO_PLANO)[number];
 const texto = (maximo: number) => z.string().min(1).max(maximo).regex(/\S/, 'Texto não pode ser vazio.');
 const lista = <T extends z.ZodType>(item: T, maximo: number) => z.array(item).max(maximo);
 
+const ID_ESTRITO = /^[a-z][a-z0-9_]{0,31}$/;
+
+function sufixoEstavel(texto: string): string {
+  let hash = 2166136261;
+  for (const caractere of texto) hash = Math.imul(hash ^ caractere.charCodeAt(0), 16777619) >>> 0;
+  return hash.toString(36).padStart(4, '0').slice(-4);
+}
+
+function idsDentroDoOrcamento(ids: readonly string[]): string {
+  const escolhidos: string[] = [];
+  let usado = 0;
+  for (const id of ids) {
+    if (usado + id.length + 2 > 100 && escolhidos.length > 0) break;
+    escolhidos.push(id);
+    usado += id.length + 2;
+  }
+  return escolhidos.join(', ');
+}
+
 export function normalizarId(valor: unknown): unknown {
   if (typeof valor !== 'string') return valor;
+  if (ID_ESTRITO.test(valor)) return valor;
   const base = valor
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -104,10 +124,11 @@ export function normalizarId(valor: unknown): unknown {
     .replace(/^_+|_+$/g, '');
   if (base === '') return valor;
   const comLetra = /^[a-z]/.test(base) ? base : `x_${base}`;
-  return comLetra.slice(0, 32).replace(/_+$/, '');
+  if (comLetra.length <= 32) return comLetra;
+  return `${comLetra.slice(0, 27).replace(/_+$/, '')}_${sufixoEstavel(comLetra)}`;
 }
 
-export const esquemaIdEstrito =z.string().regex(/^[a-z][a-z0-9_]{0,31}$/, 'Id curto em minúsculas, dígitos e _ (até 32).');
+export const esquemaIdEstrito =z.string().regex(ID_ESTRITO, 'Id curto em minúsculas, dígitos e _ (até 32).');
 export const esquemaId = z.preprocess(normalizarId, esquemaIdEstrito) as unknown as z.ZodType<string>;
 
 export const esquemaUrn = z
@@ -649,7 +670,7 @@ function problemasDeIntegridade(plano: SecoesParciaisDoPlano): Problema[] {
     }
     if (m.nivel === 'canal' && (m.pai_id === null || metas?.get(m.pai_id)?.nivel !== 'negocio')) {
       const idsDeNegocio = [...(metas?.values() ?? [])].filter((outra) => outra.nivel === 'negocio').map((outra) => outra.id);
-      const opcoes = idsDeNegocio.length > 0 ? `use um destes: ${idsDeNegocio.slice(0, 8).join(', ')}` : 'crie antes uma meta de nível negocio';
+      const opcoes = idsDeNegocio.length > 0 ? `use um destes: ${idsDentroDoOrcamento(idsDeNegocio)}` : 'crie antes uma meta de nível negocio';
       registrar(['metas_e_metricas', 'metas', i, 'pai_id'], `Meta de nível canal precisa de pai_id igual ao id de uma meta de nível negocio (${opcoes}).`);
     }
   });

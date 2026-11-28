@@ -7,6 +7,8 @@ describe('normalização de data do modelo', () => {
     assert.equal(normalizarData('2026-1-5'), '2026-01-05');
     assert.equal(normalizarData('05/01/2026'), '2026-01-05');
     assert.equal(normalizarData('2026-12-31T00:00:00Z'), '2026-12-31');
+    assert.equal(normalizarData('2026-12-31 lixo'), '2026-12-31 lixo');
+    assert.equal(normalizarData('2026-12-31Tqualquer'), '2026-12-31Tqualquer');
     assert.equal(normalizarData('em breve'), 'em breve');
     assert.equal(normalizarData(5), 5);
   });

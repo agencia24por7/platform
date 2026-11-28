@@ -135,4 +135,12 @@ describe('códigos curtos das entradas', () => {
     const esquema = esquemaQueAceitaCodigos(z.strictObject({ evidencias: z.array(esquemaEvidencia) }), codigos);
     for (const io of ['input', 'output'] as const) assert.doesNotThrow(() => z.toJSONSchema(esquema, { io }));
   });
+
+  it('não tira código de dentro de uma URN inteira cercada de texto', () => {
+    const esquema = esquemaQueAceitaCodigos(z.strictObject({ evidencias: z.array(esquemaEvidencia) }), codigos);
+    const urnComUuid = 'orla:9b2e4c1a-e5d2-4f3a-8b1c-0123456789ab:regra:x.';
+    const lida = esquema.safeParse({ evidencias: [{ urn: urnComUuid, papel: 'favor' }, { urn: `[${urnComUuid}] e1`, papel: 'contra' }] });
+    assert.ok(lida.success);
+    assert.deepEqual(lida.data.evidencias.map((e) => [e.urn, e.papel]), [[urnA, 'contra']]);
+  });
 });

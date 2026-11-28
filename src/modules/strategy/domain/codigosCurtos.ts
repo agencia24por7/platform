@@ -79,7 +79,8 @@ function observarMalformada(texto: unknown, contador: ContadorDeRefs): void {
 const CHAVE_DA_LISTA_DE_EVIDENCIAS = 'evidencias';
 
 export function codigosCitadosNoTexto(texto: string): string[] {
-  const achados = [...texto.matchAll(/(?<![A-Za-z0-9])[eE]([1-9][0-9]{0,4})(?![0-9])/g)].map((achado) => `e${achado[1]}`);
+  const semUrn = texto.replace(/orla:\S*/gi, ' ');
+  const achados = [...semUrn.matchAll(/(?<![A-Za-z0-9_:-])[eE]([1-9][0-9]{0,4})(?![A-Za-z0-9_-])/g)].map((achado) => `e${achado[1]}`);
   return [...new Set(achados)];
 }
 
