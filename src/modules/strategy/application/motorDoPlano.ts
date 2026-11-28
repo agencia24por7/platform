@@ -11,6 +11,7 @@ import {
   comitesConvocados,
   comitesDesligados,
   alinharSecoesAoCatalogo,
+  mesclarCorrecaoPorCampo,
   conferirMesa,
   detalheSeguroDaMesa,
   diagnosticoDaFalha,
@@ -316,6 +317,7 @@ type Contexto = {
   refsMalformadas?: Record<string, number>;
   camposRealocados?: number;
   valoresNormalizados?: number;
+  camposPreservadosNaCorrecao?: number;
   reparos?: number;
   readonly ficha: number;
   readonly limiteMs?: number;
@@ -337,7 +339,7 @@ function falhaDeIA(codigo: CodigoDeErroDeIA, motivo: string | MotivoDaFalha | nu
 
 const MAXIMO_DE_PROBLEMAS_DEVOLVIDOS = 10;
 const AVISO_DE_CORRECAO_DA_MIDIA =
-  'A entrada traz "problemasDeIntegridade": a versão anterior desta plataforma ficou inconsistente com o catálogo ou com a intenção. Devolva a plataforma completa, corrigindo só o que os problemas citam. Em "secao" use SEMPRE uma chave de seção de "catalogosDeCampos" e coloque cada campo na seção do catálogo; nunca invente nome de seção.';
+  'A entrada traz "problemasDeIntegridade": a versão anterior desta plataforma ficou inconsistente com o catálogo ou com a intenção. "planoDeMidiaAnterior" é essa versão: devolva a plataforma completa mantendo os campos que os problemas não citam exatamente como estão, e altere, adicione ou remova só os campos citados. Em "secao" use SEMPRE uma chave de seção de "catalogosDeCampos" e coloque cada campo na seção do catálogo; nunca invente nome de seção.';
 const AVISO_DE_CORRECAO_DE_INTEGRIDADE =
   'A entrada traz "problemasDeIntegridade": a versão anterior deste grupo ficou inconsistente com as seções já redigidas ou com ela mesma. Devolva o grupo corrigido, citando só ids que existem em "secoesJaRedigidas" ou neste grupo.';
 
@@ -804,6 +806,17 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     return versao;
   }
 
+  function aplicarCorrecaoPorCampo<P extends { readonly plataforma: string; readonly secoes: readonly { readonly secao: string; readonly campos: readonly { readonly campo: string }[] }[] }>(
+    contexto: Contexto,
+    anterior: P,
+    corrigida: P,
+    mensagens: readonly string[],
+  ): P {
+    const mesclada = mesclarCorrecaoPorCampo(anterior, corrigida, mensagens);
+    contexto.camposPreservadosNaCorrecao = (contexto.camposPreservadosNaCorrecao ?? 0) + mesclada.preservados;
+    return mesclada.plataforma;
+  }
+
   function alinharMidia<M extends { readonly plataformas: readonly { readonly plataforma: string; readonly secoes: readonly { readonly secao: string; readonly campos: readonly { readonly campo: string }[] }[] }[] }>(
     midia: M,
     catalogo: CatalogoDeCampos,
@@ -909,7 +922,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     for (const [posicao, plataforma] of comCatalogo.entries()) {
       const catalogo = catalogoDaPlataforma(catalogos, plataforma)!;
       const baseDaPlataforma = entrada.planoBase?.plano_de_midia.plataformas.find((item) => item.plataforma === plataforma);
-      const chamar = (problemasAnteriores: readonly { readonly caminho: string; readonly mensagem: string }[]) => {
+      const chamar = (problemasAnteriores: readonly { readonly caminho: string; readonly mensagem: string }[], anterior?: unknown) => {
         const jaEscrito = secoesParaOPlanoDeMidia(secoes, plataforma);
         return executarIA(
           execucao,
@@ -923,6 +936,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
                 plataforma,
                 ...(entrada.instrucaoDaPessoa === null ? {} : { instrucaoDaPessoa: entrada.instrucaoDaPessoa }),
                 ...(baseDaPlataforma === undefined ? {} : { planoDeMidiaBase: baseDaPlataforma }),
+                ...(anterior === undefined ? {} : { planoDeMidiaAnterior: anterior }),
                 secoesJaRedigidas: jaEscrito,
               },
               codigos,
@@ -938,14 +952,19 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
           codigos,
         );
       };
-      const chamarAlinhado = async (problemasAnteriores: readonly { readonly caminho: string; readonly mensagem: string }[]) => {
-        const bruta = await chamar(problemasAnteriores);
+      const chamarAlinhado = async (problemasAnteriores: readonly { readonly caminho: string; readonly mensagem: string }[], anterior?: unknown) => {
+        const bruta = await chamar(problemasAnteriores, anterior);
         return { ...bruta, plano_de_midia: alinharMidia(bruta.plano_de_midia, catalogo, contexto) };
       };
       let saida = await chamarAlinhado([]);
       let problemas = problemasDaMidia(saida, catalogo, intencao, secoes, midia);
       if (problemas.length > 0) {
-        saida = await chamarAlinhado(problemas);
+        const anterior = saida.plano_de_midia.plataformas[0];
+        const corrigida = await chamarAlinhado(problemas, anterior);
+        const nova = corrigida.plano_de_midia.plataformas[0];
+        saida = anterior === undefined || nova === undefined
+          ? corrigida
+          : { ...corrigida, plano_de_midia: { ...corrigida.plano_de_midia, plataformas: [aplicarCorrecaoPorCampo(contexto, anterior, nova, problemas.map((problema) => problema.mensagem))] } };
         problemas = problemasDaMidia(saida, catalogo, intencao, secoes, midia);
       }
       if (problemas.length > 0) throw falhaDeIA('saida_invalida', motivoDaIntegridade(problemas));
@@ -1842,6 +1861,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
       ...(contexto.refsMalformadas !== undefined && Object.keys(contexto.refsMalformadas).length > 0 ? { refsMalformadas: contexto.refsMalformadas } : {}),
       ...(contexto.camposRealocados !== undefined && contexto.camposRealocados > 0 ? { camposRealocados: contexto.camposRealocados } : {}),
       ...(contexto.valoresNormalizados !== undefined && contexto.valoresNormalizados > 0 ? { valoresNormalizados: contexto.valoresNormalizados } : {}),
+      ...(contexto.camposPreservadosNaCorrecao !== undefined && contexto.camposPreservadosNaCorrecao > 0 ? { camposPreservadosNaCorrecao: contexto.camposPreservadosNaCorrecao } : {}),
     };
   }
 
@@ -1880,6 +1900,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     contexto.refsMalformadas = {};
     contexto.camposRealocados = 0;
     contexto.valoresNormalizados = 0;
+    contexto.camposPreservadosNaCorrecao = 0;
     let efeito: Efeito;
     try {
       efeito = await executarEtapa(execucao, contexto);

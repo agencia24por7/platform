@@ -1297,6 +1297,8 @@ describe('motor do plano: truncamento, teto elástico e telemetria', () => {
     const reparo = m.ia.pedidos.find((p) => p.chaveDeIdempotencia.includes(':corrigir:g') && p.instrucoes.includes('problemasDeIntegridade'));
     assert.ok(reparo, 'a chamada de correção da mídia aconteceu');
     assert.match(reparo.instrucoes, /nunca invente nome de seção/);
+    assert.ok((reparo.dados as { planoDeMidiaAnterior?: { plataforma: string } }).planoDeMidiaAnterior !== undefined, 'a correção recebe a plataforma anterior');
+    assert.match(reparo.instrucoes, /planoDeMidiaAnterior/);
     assert.doesNotMatch(reparo.instrucoes, /citando só ids que existem/);
   });
 

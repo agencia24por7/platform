@@ -46,3 +46,4 @@ export * from './projecaoDoPlano.ts';
 export * from './lacunas.ts';
 export * from './contratoDoMotor.ts';
 export * from './catalogo/alinharSecoes.ts';
+export * from './catalogo/correcaoDaMidia.ts';
