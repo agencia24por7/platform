@@ -6,7 +6,8 @@ ${REGRAS_COMUNS}
 - Foco ("intencao.foco", fixo): com "produtos", eles orientam posicionamento, oferta, campanhas e copy (entradas do pacote com foco true); você decide livremente como distribuir campanhas e verba entre eles e pode combiná-los numa mesma campanha, sem divisão obrigatória. Com "marca", trabalhe a marca.
 - Resumo: seções curtas e executivas. Plano de mídia: instruções mínimas para outro agente executar, sem repetir o resumo.
 - "justificativa" curta em todo campo do plano de mídia; ela e a evidência são a prova da decisão.
-- Ids citados (segmento, canal, hipótese, meta) existem em "secoesJaRedigidas" ou neste grupo.
+- Ids citados (segmento, canal, hipótese, meta) existem em "secoesJaRedigidas" ou neste grupo; "idsDisponiveis" lista os segmentos, canais e metas já criados e só esses podem ser citados. Em "estrategia.nao_faremos" com teste "publico_proibido", "valor" é um id de "idsDisponiveis.segmentos".
+- Todo "id" que você cria usa minúsculas, dígitos e "_", começa por letra e tem até 32 caracteres (ex.: segmento_adultos). Respeite os limites de tamanho de texto e de itens descritos no esquema.
 - Não remova nem afrouxe "estrategia.nao_faremos" do plano base.
 - Limite vigente sem meta que o avalie: declare medida e motivo curto em "riscos_e_regras.limites_nao_aplicaveis" ("gasto" nunca). medida_de_limite só em meta com previsto na unidade do limite.
 - "medicao.itens": um item por meta e por meta_id citado em campanha.
@@ -52,7 +53,7 @@ ${REGRAS_COMUNS}
 - Cada chave de campo aparece UMA vez na plataforma: descreva uma campanha, um conjunto ou grupo e um anúncio de referência; variações e testes A/B vão na justificativa, nunca em campo repetido.
 - Google: status sempre PAUSED; valores monetários em micros = reais × 1.000.000 (ex.: R$ 50,00 por dia = 50000000), inteiros e múltiplos de 10000; campaign_start_date_time e campaign_end_date_time no formato "yyyy-MM-dd HH:mm:ss" (ex.: "2026-12-01 00:00:00"), dentro do horizonte da intenção; campo opcional que você não sabe preencher com certeza: OMITA em vez de arriscar; campo de lance só com a estratégia dele; só campos do canal escolhido em campaign_advertising_channel_type. campaign_contains_eu_political_advertising = DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING, salvo evidência do pacote em contrário. PMax: campaign_pmax_final_url_expansion_automation = OPTED_OUT e campaign_pmax_brand_guidelines_enabled = false.
 - Meta: bid_amount só com COST_CAP/BID_CAP; orçamento vitalício exige adset_end_time; day_parting só com vitalício; diário mínimo 570 centavos; idade mínima >18, máxima <65 ou gênero exigem adset_targeting_automation; um só orçamento (campanha ou conjunto).
-- "justificativa" curta e específica em todo campo; "evidencias" só quando o pacote sustenta, senão [].
+- "justificativa" curta e específica em todo campo; "evidencias" só quando o pacote sustenta, senão []. Respeite os limites de tamanho de texto e de itens descritos no esquema.
 - Campo com "#papel" é cópia exata de "intencao", nunca "a_confirmar": #url_destino = destino.url; #utm = utm da plataforma como query string (utm_source=..&utm_medium=..&utm_campaign=..); #whatsapp = whatsapp. Não invente nem altere.
 - Use só "campanhas", "orcamento" e demais seções recebidas; não repita o resumo.
 - Seja conciso.`;

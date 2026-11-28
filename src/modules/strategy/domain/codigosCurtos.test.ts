@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { z } from 'zod';
-import { abreviarUrnsParaCodigos, codigosDoPacote, esquemaQueAceitaCodigos, traduzirCodigosParaUrn } from './codigosCurtos.ts';
+import { abreviarUrnsParaCodigos, codigosDoPacote, esquemaQueAceitaCodigos, formaDaRefMalformada, traduzirCodigosParaUrn } from './codigosCurtos.ts';
 import { pacoteDeTeste, urnDeTeste } from './fixturesDeTeste.ts';
 import { esquemaEvidencia } from './plano.ts';
 
@@ -57,6 +57,61 @@ describe('códigos curtos das entradas', () => {
     assert.ok(esquema.safeParse({ urn: urnB, papel: 'favor' }).success);
     assert.equal(esquema.safeParse({ urn: 'e999', papel: 'favor' }).success, false);
     assert.equal(esquema.safeParse({ urn: 'qualquer coisa', papel: 'favor' }).success, false);
+  });
+
+  it('descarta de listas o código que não existe no pacote, conta quantos e mantém só referência verificável', () => {
+    const contagens: number[] = [];
+    const esquema = esquemaQueAceitaCodigos(z.strictObject({ evidencias: z.array(esquemaEvidencia), fontes: z.array(z.string()) }), codigos, (n) => contagens.push(n));
+    const lida = esquema.safeParse({ evidencias: [{ urn: 'e1', papel: 'favor' }, { urn: 'e999', papel: 'favor' }, { urn: 'e888', papel: 'premissa' }], fontes: ['e2', 'e777'] });
+    assert.ok(lida.success);
+    assert.deepEqual(lida.data.evidencias.map((e) => e.urn), [urnA]);
+    assert.deepEqual(lida.data.fontes, [urnB]);
+    assert.deepEqual(contagens, [3]);
+  });
+
+  it('quando o descarte tira a evidência exigida, o esquema reprova com o caminho, em vez de aceitar plano sem prova', () => {
+    const esquema = esquemaQueAceitaCodigos(z.strictObject({ evidencias: z.array(esquemaEvidencia).min(1) }), codigos);
+    const lida = esquema.safeParse({ evidencias: [{ urn: 'e999', papel: 'favor' }] });
+    assert.equal(lida.success, false);
+    if (!lida.success) assert.deepEqual(lida.error.issues[0]!.path, ['evidencias']);
+  });
+
+  it('só descarta código curto desconhecido: texto livre continua reprovando e URN inteira segue para a conferência do motor contra o pacote', () => {
+    const contagens: number[] = [];
+    const esquema = esquemaQueAceitaCodigos(z.strictObject({ evidencias: z.array(esquemaEvidencia) }), codigos, (n) => contagens.push(n));
+    assert.equal(esquema.safeParse({ evidencias: [{ urn: 'texto livre', papel: 'favor' }] }).success, false);
+    const inteira = urnDeTeste('regra', 'inexistente');
+    const lida = esquema.safeParse({ evidencias: [{ urn: inteira, papel: 'favor' }] });
+    assert.ok(lida.success && lida.data.evidencias[0]!.urn === inteira);
+    assert.deepEqual(contagens, []);
+  });
+
+  it('o descarte vale só para evidencias, fontes e prova: lista com campo urn em outro lugar fica intacta', () => {
+    const esquema = esquemaQueAceitaCodigos(z.strictObject({ produtos: z.array(z.strictObject({ urn: z.string() })), evidencias: z.array(esquemaEvidencia) }), codigos);
+    const lida = esquema.safeParse({ produtos: [{ urn: 'e1' }, { urn: 'e999' }], evidencias: [{ urn: 'e999', papel: 'favor' }, { urn: 'e1', papel: 'contra' }] });
+    assert.ok(lida.success);
+    assert.deepEqual(lida.data.produtos.map((p) => p.urn), [urnA, 'e999']);
+    assert.deepEqual(lida.data.evidencias.map((e) => e.urn), [urnA]);
+  });
+
+  it('classifica a forma da referência malformada sem expor o valor', () => {
+    assert.equal(formaDaRefMalformada('e1, e3'), 'varios_refs_no_mesmo_campo');
+    assert.equal(formaDaRefMalformada('e12 e40'), 'varios_refs_no_mesmo_campo');
+    assert.equal(formaDaRefMalformada('E12'), 'ref_em_formato_diferente');
+    assert.equal(formaDaRefMalformada('[e 12]'), 'ref_em_formato_diferente');
+    assert.equal(formaDaRefMalformada('  '), 'vazia');
+    assert.equal(formaDaRefMalformada('texto livre'), 'outra');
+  });
+
+  it('o esquema informa só a contagem por forma das referências malformadas, e não conta ref válida nem URN inteira', () => {
+    const observado: Record<string, number>[] = [];
+    const esquema = esquemaQueAceitaCodigos(z.strictObject({ evidencias: z.array(esquemaEvidencia), fontes: z.array(z.string()) }), codigos, undefined, (formas) => observado.push({ ...formas }));
+    esquema.safeParse({
+      evidencias: [{ urn: 'e1', papel: 'favor' }, { urn: 'e1, e2', papel: 'favor' }, { urn: 'E2', papel: 'favor' }, { urn: urnA, papel: 'favor' }],
+      fontes: ['e2', 'qualquer coisa'],
+    });
+    assert.deepEqual(observado, [{ varios_refs_no_mesmo_campo: 1, ref_em_formato_diferente: 1, outra: 1 }]);
+    assert.equal(JSON.stringify(observado).includes('qualquer'), false);
   });
 
   it('o esquema com códigos continua gerando JSON Schema nos dois modos', () => {

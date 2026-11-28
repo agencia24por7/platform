@@ -2,7 +2,7 @@ import type { z } from 'zod';
 import { failure, type Failure } from '@/shared/result/failure';
 import { err, type Result } from '@/shared/result/result';
 import { executarFerramenta, type EscopoDoAgente, type RegistroDeFerramentas } from '../domain/ferramenta.ts';
-import { dadosDelimitados, instrucaoDoSistema, type Fornecedor, type Orcamento, type Raciocinio, type Tarefa } from '../domain/tarefa.ts';
+import { dadosDelimitados, ferramentasValemParaOFornecedor, instrucaoDoSistema, type Fornecedor, type Orcamento, type Raciocinio, type Tarefa } from '../domain/tarefa.ts';
 
 export type ModeloResolvido = {
   readonly fornecedor: Fornecedor;
@@ -47,6 +47,8 @@ export type TelemetriaDaChamada = {
   readonly tokensDeSaida: number;
   readonly tetoDeSaida: number;
   readonly recusaDoEsquema?: 'schema' | 'constraint' | 'too many states';
+  readonly statusHttp?: number;
+  readonly tipoDoErro?: 'APICallError' | 'NoOutputGeneratedError' | 'RetryError' | 'TimeoutError' | 'AbortError' | 'desconhecido';
 };
 
 export type RespostaDoModelo<S> = { readonly saida: S; readonly uso: Uso; readonly telemetria?: TelemetriaDaChamada };
@@ -111,8 +113,15 @@ export const FALHA_GENERICA_DE_FERRAMENTA = { erro: 'A ferramenta não pôde ser
 
 type Aviso = NonNullable<DependenciasDaExecucao['avisar']>;
 
-export function tokensReservados(orcamento: Orcamento): number {
-  return orcamento.tokensDeSaida * orcamento.passos;
+const CARACTERES_POR_TOKEN_DE_ENTRADA = 3;
+
+export function estimativaDeTokensDeEntrada(dadosDelimitadosDoPedido: string): number {
+  return Math.ceil(dadosDelimitadosDoPedido.length / CARACTERES_POR_TOKEN_DE_ENTRADA);
+}
+
+export function tokensReservados(orcamento: Orcamento, haFerramentas = true, tokensDeEntrada = 0): number {
+  const passos = haFerramentas ? orcamento.passos : 1;
+  return (orcamento.tokensDeSaida + tokensDeEntrada) * passos;
 }
 
 export const LIMITE_DE_CHAMADAS_DE_FERRAMENTA_POR_PEDIDO = 10;
@@ -171,12 +180,14 @@ export function createExecutor(deps: DependenciasDaExecucao): Executor {
       const { fornecedor, modelo } = escolhido.value;
       if (!deps.fornecedores.includes(fornecedor)) return err(FORNECEDOR_DESLIGADO);
 
+      const ferramentas = ferramentasValemParaOFornecedor(fornecedor) ? ferramentasDoPedido(pedido.tarefa as Tarefa<unknown>, pedido.agente, deps.registro, avisar) : [];
+      const dadosDoPedido = dadosDelimitados(pedido.dados);
       const reserva = await deps.livro.reservar({
         organizationId: pedido.organizationId,
         tarefa: pedido.tarefa.chave,
         fornecedor,
         modelo,
-        tokensReservados: tokensReservados(pedido.tarefa.orcamento),
+        tokensReservados: tokensReservados(pedido.tarefa.orcamento, ferramentas.length > 0, estimativaDeTokensDeEntrada(dadosDoPedido)),
         requestId: pedido.requestId,
       });
       if (!reserva.ok) return reserva;
@@ -195,11 +206,11 @@ export function createExecutor(deps: DependenciasDaExecucao): Executor {
       const resposta = await deps.porta.gerar<S>({
         modelo: { fornecedor, modelo, chave: chave.value },
         sistema: instrucaoDoSistema(pedido.tarefa),
-        dados: dadosDelimitados(pedido.dados),
+        dados: dadosDoPedido,
         saida: pedido.tarefa.saida,
         orcamento: pedido.tarefa.orcamento,
         raciocinio: pedido.tarefa.raciocinio,
-        ferramentas: ferramentasDoPedido(pedido.tarefa as Tarefa<unknown>, pedido.agente, deps.registro, avisar),
+        ferramentas,
       });
       await fechar(resposta.ok ? 'ok' : resposta.error.code, resposta.ok ? resposta.value.uso : SEM_USO);
       return resposta;

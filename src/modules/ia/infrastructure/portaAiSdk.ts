@@ -3,13 +3,13 @@ import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createMoonshotAI } from '@ai-sdk/moonshotai';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createXai } from '@ai-sdk/xai';
-import { APICallError, NoObjectGeneratedError, Output, generateText, isStepCount, jsonSchema, tool, type LanguageModel } from 'ai';
+import { APICallError, NoObjectGeneratedError, NoOutputGeneratedError, RetryError, Output, generateText, isStepCount, jsonSchema, tool, type LanguageModel } from 'ai';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { failure, type Failure } from '@/shared/result/failure';
 import { err, ok, type Result } from '@/shared/result/result';
 import type { FerramentaDoPedido, ModeloResolvido, PedidoAoModelo, PortaDeModelo, RespostaDoModelo, TelemetriaDaChamada } from '../application/execucao.ts';
-import type { Fornecedor } from '../domain/tarefa.ts';
+import { ferramentasValemParaOFornecedor, type Fornecedor } from '../domain/tarefa.ts';
 
 export type FabricaDeModelo = (modelo: ModeloResolvido) => LanguageModel;
 
@@ -27,7 +27,7 @@ const TENTATIVAS_EXTRAS = 1;
 
 const MENSAGEM_DE_SAIDA_INVALIDA = 'O modelo devolveu uma resposta fora do formato esperado.';
 const PROFUNDIDADE_DA_CAUSA = 5;
-const MAXIMO_DE_PROBLEMAS_NO_DETALHE = 3;
+const MAXIMO_DE_PROBLEMAS_NO_DETALHE = 8;
 
 type ProblemaDoEsquema = { readonly path?: readonly PropertyKey[]; readonly code?: unknown };
 
@@ -60,9 +60,23 @@ function saidaTruncada(telemetria: TelemetriaDaChamada): Failure {
   return failure('validation', `${MENSAGEM_DE_SAIDA_INVALIDA}${DETALHE_DE_TRUNCAMENTO}`, detalhesDaTelemetria(telemetria));
 }
 
+function statusHttpDe(erro: unknown): number | undefined {
+  const status = APICallError.isInstance(erro) ? erro.statusCode : undefined;
+  return typeof status === 'number' && Number.isInteger(status) && status >= 100 && status <= 599 ? status : undefined;
+}
+
+function tipoDoErroDe(erro: unknown): NonNullable<TelemetriaDaChamada['tipoDoErro']> {
+  if (APICallError.isInstance(erro)) return 'APICallError';
+  if (NoOutputGeneratedError.isInstance(erro)) return 'NoOutputGeneratedError';
+  if (RetryError.isInstance(erro)) return 'RetryError';
+  if (erro instanceof Error && (erro.name === 'TimeoutError' || erro.name === 'AbortError')) return erro.name;
+  return 'desconhecido';
+}
+
 function falhaDe(erro: unknown, caminho: TelemetriaDaChamada['caminho'], tetoDeSaida: number, recusa?: RecusaDoEsquema): Failure {
   const telemetriaDoErro = (finishReason: unknown, usage: { outputTokens?: number } | undefined) => telemetriaDe(caminho, finishReason, usage?.outputTokens, tetoDeSaida, recusa);
-  const detalhes = detalhesDaTelemetria(telemetriaDoErro(undefined, undefined));
+  const status = statusHttpDe(erro);
+  const detalhes = detalhesDaTelemetria({ ...telemetriaDoErro(undefined, undefined), tipoDoErro: tipoDoErroDe(erro), ...(status === undefined ? {} : { statusHttp: status }) });
   if (NoObjectGeneratedError.isInstance(erro)) {
     const telemetria = telemetriaDoErro(erro.finishReason, erro.usage);
     return erro.finishReason === FINALIZACAO_POR_TAMANHO ? saidaTruncada(telemetria) : saidaInvalida(problemasNaCausa(erro), telemetria);
@@ -103,6 +117,33 @@ const RESTRICOES_REMOVIDAS_NO_RELAXADO = new Set([
 ]);
 const TAMANHO_MAXIMO_DO_CACHE_DE_RECUSAS = 200;
 
+const TAMANHO_MAXIMO_DA_DICA = 240;
+
+const DICAS_DAS_RESTRICOES: Readonly<Record<string, (valor: string | number) => string>> = {
+  pattern: (valor) => `formato ${valor}`,
+  format: (valor) => `formato ${valor}`,
+  minLength: (valor) => `no mínimo ${valor} caracteres`,
+  maxLength: (valor) => `no máximo ${valor} caracteres`,
+  minItems: (valor) => `no mínimo ${valor} itens`,
+  maxItems: (valor) => `no máximo ${valor} itens`,
+  minimum: (valor) => `valor mínimo ${valor}`,
+  maximum: (valor) => `valor máximo ${valor}`,
+};
+
+function dicasDasRestricoes(no: Record<string, unknown>): string[] {
+  return Object.entries(DICAS_DAS_RESTRICOES).flatMap(([chave, dica]) => {
+    const valor = no[chave];
+    return typeof valor === 'string' || typeof valor === 'number' ? [dica(valor)] : [];
+  });
+}
+
+function descricaoComDicas(no: Record<string, unknown>): string | undefined {
+  const dicas = dicasDasRestricoes(no);
+  if (dicas.length === 0) return undefined;
+  const base = typeof no['description'] === 'string' ? `${no['description']} ` : '';
+  return `${base}Restrições: ${dicas.join('; ')}.`.slice(0, TAMANHO_MAXIMO_DA_DICA + base.length);
+}
+
 function relaxar(no: unknown, mapaDePropriedades = false): unknown {
   if (Array.isArray(no)) return no.map((item) => relaxar(item));
   if (typeof no !== 'object' || no === null) return no;
@@ -111,6 +152,8 @@ function relaxar(no: unknown, mapaDePropriedades = false): unknown {
     if (!mapaDePropriedades && RESTRICOES_REMOVIDAS_NO_RELAXADO.has(chave)) continue;
     resultado[chave] = relaxar(valor, !mapaDePropriedades && (chave === 'properties' || chave === '$defs' || chave === 'definitions'));
   }
+  const descricao = mapaDePropriedades ? undefined : descricaoComDicas(no as Record<string, unknown>);
+  if (descricao !== undefined) resultado['description'] = descricao;
   return resultado;
 }
 
@@ -180,6 +223,8 @@ function detalhesDaTelemetria(telemetria: TelemetriaDaChamada): Record<string, s
     tokensDeSaida: String(telemetria.tokensDeSaida),
     tetoDeSaida: String(telemetria.tetoDeSaida),
     ...(telemetria.recusaDoEsquema === undefined ? {} : { recusaDoEsquema: telemetria.recusaDoEsquema }),
+    ...(telemetria.statusHttp === undefined ? {} : { statusHttp: String(telemetria.statusHttp) }),
+    ...(telemetria.tipoDoErro === undefined ? {} : { tipoDoErro: telemetria.tipoDoErro }),
   };
 }
 
@@ -195,13 +240,18 @@ function sistemaComEsquema(sistema: string, esquema: z.ZodType<unknown>): string
   }
 }
 
+export function ferramentasParaOFornecedor<S>(pedido: Pick<PedidoAoModelo<S>, 'modelo' | 'ferramentas'>): readonly FerramentaDoPedido[] {
+  return ferramentasValemParaOFornecedor(pedido.modelo.fornecedor) ? pedido.ferramentas : [];
+}
+
 function opcoesComuns<S>(pedido: PedidoAoModelo<S>, fabricar: FabricaDeModelo) {
+  const ferramentas = ferramentasParaOFornecedor(pedido);
   return {
     model: fabricar(pedido.modelo),
     prompt: pedido.dados,
-    tools: ferramentasDoSdk(pedido.ferramentas),
+    tools: ferramentasDoSdk(ferramentas),
     stopWhen: isStepCount(pedido.orcamento.passos),
-    ...(pedido.ferramentas.length > 0 && pedido.orcamento.passos > 1
+    ...(ferramentas.length > 0 && pedido.orcamento.passos > 1
       ? { prepareStep: ({ stepNumber }: { stepNumber: number }) => (stepNumber >= pedido.orcamento.passos - 1 ? { toolChoice: 'none' as const } : undefined) }
       : {}),
     maxOutputTokens: pedido.orcamento.tokensDeSaida,
@@ -272,11 +322,12 @@ async function gerarEmJsonLivre<S>(pedido: PedidoAoModelo<S>, fabricar: FabricaD
 }
 
 export function criarPortaAiSdk(fabricar: FabricaDeModelo = modeloDoFornecedor): PortaDeModelo {
-  const completoRecusado = new Map<string, RecusaDoEsquema | undefined>();
-  const lembrarRecusa = (chave: string | null, recusa: RecusaDoEsquema | undefined) => {
+  type RecusaLembrada = { readonly recusa: RecusaDoEsquema | undefined; readonly relaxadoRecusado: boolean };
+  const recusasLembradas = new Map<string, RecusaLembrada>();
+  const lembrarRecusa = (chave: string | null, lembrada: RecusaLembrada) => {
     if (chave === null) return;
-    if (completoRecusado.size >= TAMANHO_MAXIMO_DO_CACHE_DE_RECUSAS) completoRecusado.delete(completoRecusado.keys().next().value as string);
-    completoRecusado.set(chave, recusa);
+    if (!recusasLembradas.has(chave) && recusasLembradas.size >= TAMANHO_MAXIMO_DO_CACHE_DE_RECUSAS) recusasLembradas.delete(recusasLembradas.keys().next().value as string);
+    recusasLembradas.set(chave, lembrada);
   };
 
   return {
@@ -288,25 +339,27 @@ export function criarPortaAiSdk(fabricar: FabricaDeModelo = modeloDoFornecedor):
       let recusa: RecusaDoEsquema | undefined;
       let recusado = false;
 
-      if (chave !== null && completoRecusado.has(chave)) {
+      const lembrada = chave === null ? undefined : recusasLembradas.get(chave);
+      if (lembrada !== undefined) {
         recusado = true;
-        recusa = completoRecusado.get(chave);
+        recusa = lembrada.recusa;
       } else {
         try {
           return ok(await gerarEstruturado(pedido, fabricar));
         } catch (erro) {
           if (!fornecedorRecusouOEsquema(erro)) return err(falhaDe(erro, 'estruturado', teto));
           recusa = classeDaRecusa(erro);
-          lembrarRecusa(chave, recusa);
+          lembrarRecusa(chave, { recusa, relaxadoRecusado: false });
           recusado = true;
         }
       }
 
-      if (recusado && relaxado !== null) {
+      if (recusado && relaxado !== null && lembrada?.relaxadoRecusado !== true) {
         try {
           return ok(await gerarEstruturado(pedido, fabricar, relaxado, recusa));
         } catch (erro) {
           if (!fornecedorRecusouOEsquema(erro)) return err(falhaDe(erro, 'estruturado_relaxado', teto, recusa));
+          lembrarRecusa(chave, { recusa, relaxadoRecusado: true });
         }
       }
 

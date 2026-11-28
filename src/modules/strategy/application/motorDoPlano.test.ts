@@ -866,7 +866,9 @@ describe('motor do plano: redação e ajuste por grupos de seções', () => {
         const indice = Number(/:g(\d+)$/.exec(p.chaveDeIdempotencia)![1]);
         assert.deepEqual(Object.keys(dados.secoesJaRedigidas), GRUPOS_DE_REDACAO.slice(0, indice).flat());
       }
-      assert.ok(p.orcamento.tokensMaximos <= 8000 && p.orcamento.tempoMaximoMs <= 120_000, String(i));
+      const daMidia = p.chaveDeIdempotencia.includes(`:g${midia}:`);
+      assert.equal(p.orcamento.elastico === true, daMidia, String(i));
+      assert.ok(p.orcamento.tokensMaximos <= (daMidia ? 12_000 : 8000) && p.orcamento.tempoMaximoMs <= 120_000, String(i));
     });
     assert.deepEqual(m.repositorio.estado.versoes[0]!.conteudo, planoCompleto());
   });
@@ -1171,13 +1173,15 @@ describe('motor do plano: corrigir só da tentativa imediatamente anterior', () 
   });
 });
 
+const INDICE_DA_MIDIA = GRUPOS_DE_REDACAO.findIndex((g) => g.includes('plano_de_midia'));
+
 describe('motor do plano: truncamento, teto elástico e telemetria', () => {
-  function roteiroQueFalhaUmaVez(erro: Record<string, unknown>): Roteiro {
+  function roteiroQueFalhaUmaVez(erro: Record<string, unknown>, vezes = 1): Roteiro {
     const base = roteiroPadrao();
-    let falhou = false;
+    let falhas = 0;
     return (pedido) => {
-      if (pedido.tarefa === 'strategy_plan' && !falhou) {
-        falhou = true;
+      if (pedido.tarefa === 'strategy_plan' && falhas < vezes) {
+        falhas += 1;
         return erro as never;
       }
       return base(pedido);
@@ -1201,30 +1205,136 @@ describe('motor do plano: truncamento, teto elástico e telemetria', () => {
     assert.ok(comitê.every((p) => p.orcamento.elastico === undefined));
   });
 
-  it('sem truncamento o teto não muda', async () => {
+  it('sem truncamento o teto não muda, exceto no plano de mídia, que já nasce com o teto elástico', async () => {
     const m = await montar({ roteiro: roteiroQueFalhaUmaVez({ codigo: 'saida_invalida', mensagem: 'x [esquema:a.b:custom]' }) });
     await ate(m);
-    assert.ok(m.ia.pedidos.filter((p) => p.tarefa === 'strategy_plan').every((p) => p.orcamento.elastico === undefined));
+    const chamadas = m.ia.pedidos.filter((p) => p.tarefa === 'strategy_plan');
+    const daMidia = (p: (typeof chamadas)[number]) => new RegExp(`:g${INDICE_DA_MIDIA}(:|$)`).test(p.chaveDeIdempotencia);
+    assert.ok(chamadas.filter((p) => !daMidia(p)).every((p) => p.orcamento.elastico === undefined && p.orcamento.tokensMaximos === 6_500));
+    assert.ok(chamadas.filter(daMidia).every((p) => p.orcamento.elastico === true && p.orcamento.tokensMaximos === Math.ceil(6_500 * FATOR_ELASTICO_DE_SAIDA)));
+    assert.ok(chamadas.some(daMidia));
   });
 
   it('a auditoria do passo leva a telemetria de cada chamada, sem conteúdo nem mensagem do fornecedor', async () => {
     const telemetria = { caminho: 'json_livre', finishReason: 'stop', tokensDeSaida: 321, tetoDeSaida: 6500, recusaDoEsquema: 'too many states' };
-    const m = await montar({ roteiro: roteiroQueFalhaUmaVez({ codigo: 'saida_invalida', mensagem: 'O modelo devolveu uma resposta fora do formato esperado. [esquema:json_invalido]', telemetria }) });
+    const m = await montar({ roteiro: roteiroQueFalhaUmaVez({ codigo: 'saida_invalida', mensagem: 'O modelo devolveu uma resposta fora do formato esperado. [esquema:json_invalido]', telemetria }, 2) });
     await ate(m);
     const adiada = m.auditorias.find((a) => a.metadata?.status === 'adiada')!;
-    assert.deepEqual(adiada.metadata?.ia, [{ tarefa: 'strategy_plan', chamada: 'redigir:0:g0', duracaoMs: 0, resultado: 'falha', ...telemetria }]);
+    const base = { tarefa: 'strategy_plan', duracaoMs: 0, resultado: 'falha', ...telemetria };
+    assert.deepEqual(adiada.metadata?.ia, [{ ...base, chamada: 'redigir:0:g0' }, { ...base, chamada: 'redigir:0:g0:reparo' }]);
     assert.ok(!JSON.stringify(adiada.metadata).includes('devolveu'));
   });
 
   it('a linha de falha traz o diagnóstico (onde, porquê e como corrigir), a chamada e a duração', async () => {
-    const m = await montar({ roteiro: roteiroQueFalhaUmaVez({ codigo: 'saida_invalida', mensagem: 'fora do formato [esquema:estrategia.nao_nao_faremos.1.teste.valor:invalid_format]' }) });
+    const m = await montar({ roteiro: roteiroQueFalhaUmaVez({ codigo: 'saida_invalida', mensagem: 'fora do formato [esquema:estrategia.nao_nao_faremos.1.teste.valor:invalid_format]' }, 2) });
     await ate(m);
     const adiada = m.auditorias.find((a) => a.metadata?.status === 'adiada')!;
     const diagnostico = adiada.metadata?.diagnostico as { classe: string; onde: string; porque: string; comoCorrigir: string };
     assert.equal(diagnostico.classe, 'saida_fora_do_esquema');
     assert.match(diagnostico.onde, /etapa redigir .*tarefa strategy_plan/);
     assert.ok(diagnostico.porque.length > 0 && diagnostico.comoCorrigir.length > 0);
-    assert.equal(adiada.metadata?.chamada, 'redigir:0:g0');
+    assert.equal(adiada.metadata?.chamada, 'redigir:0:g0:reparo');
     assert.equal(typeof adiada.metadata?.duracaoMs, 'number');
+  });
+
+  it('seção inventada pelo modelo no plano de mídia é realinhada ao catálogo no servidor e o plano conclui igual ao esperado', async () => {
+    const base = roteiroPadrao();
+    const m = await montar({
+      roteiro: (pedido) => {
+        const saida = base(pedido) as { plano_de_midia?: { plataformas: { secoes: { secao: string }[] }[] } };
+        if (pedido.tarefa !== 'strategy_plan' || saida.plano_de_midia === undefined || pedido.chaveDeIdempotencia.includes(':ajustar:')) return saida;
+        return { plano_de_midia: { plataformas: saida.plano_de_midia.plataformas.map((p) => ({ ...p, secoes: p.secoes.map((s) => ({ ...s, secao: 'nome_inventado' })) })) } };
+      },
+    });
+    const final = await ate(m);
+    assert.equal(final.status, 'concluida', JSON.stringify(final));
+    assert.deepEqual(m.repositorio.estado.versoes[0]!.conteudo, planoCompleto());
+    const passo = m.auditorias.find((a) => a.metadata?.etapa === 'redigir' && a.metadata?.status === 'rodando');
+    assert.ok(Number(passo?.metadata?.camposRealocados) > 0);
+  });
+
+  it('o reparo soma os problemas da tentativa anterior da etapa aos do esquema da própria chamada', async () => {
+    const base = roteiroPadrao();
+    let chamadas = 0;
+    const m = await montar({
+      roteiro: (pedido) => {
+        if (pedido.tarefa !== 'strategy_plan') return base(pedido);
+        chamadas += 1;
+        if (chamadas <= 2) return { codigo: 'saida_invalida', mensagem: 'fora do formato [esquema:a.b:custom]' } as never;
+        if (chamadas === 3) return { codigo: 'saida_invalida', mensagem: 'fora do formato [esquema:c.d:custom]' } as never;
+        return base(pedido);
+      },
+    });
+    await ate(m);
+    const pedidos = m.ia.pedidos.filter((p) => p.tarefa === 'strategy_plan');
+    assert.ok(pedidos[3]!.chaveDeIdempotencia.endsWith(':reparo'));
+    assert.deepEqual((pedidos[3]!.dados as { corrigir: string[] }).corrigir, ['c.d (viola uma regra do esquema)', 'a.b (viola uma regra do esquema)']);
+  });
+
+  it('sem tempo no orçamento do passo o reparo é pulado e a falha segue para a repetição da etapa', async () => {
+    const m = await montar({ roteiro: roteiroQueFalhaUmaVez({ codigo: 'saida_invalida', mensagem: 'fora do formato [esquema:a.b:custom]' }, 1), tempo: () => new Date('2026-11-25T12:00:00Z') });
+    await reservar(m);
+    await m.motor.avancarExecucao(ORGANIZACAO_ID, m.execucaoId, { orcamentoMs: 1, ficha: m.ficha.atual });
+    assert.equal(m.ia.pedidos.some((p) => p.chaveDeIdempotencia.endsWith(':reparo')), false);
+    assert.equal(m.auditorias.filter((a) => a.metadata?.status === 'adiada').length, 1);
+  });
+
+  it('o reparo da mídia traz o aviso próprio: usar sempre a chave de seção do catálogo, nunca inventar seção', async () => {
+    const base = roteiroPadrao();
+    let primeira = true;
+    const m = await montar({
+      roteiro: (pedido) => {
+        const saida = base(pedido) as { plano_de_midia?: { plataformas: { secoes: { campos: unknown[] }[] }[] } };
+        if (pedido.tarefa === 'strategy_plan' && saida.plano_de_midia !== undefined && primeira) {
+          primeira = false;
+          return { plano_de_midia: { plataformas: saida.plano_de_midia.plataformas.map((p) => ({ ...p, secoes: [] })) } };
+        }
+        return saida;
+      },
+    });
+    await ate(m);
+    const reparo = m.ia.pedidos.find((p) => p.chaveDeIdempotencia.includes(':corrigir:g') && p.instrucoes.includes('problemasDeIntegridade'));
+    assert.ok(reparo, 'a chamada de correção da mídia aconteceu');
+    assert.match(reparo.instrucoes, /nunca invente nome de seção/);
+    assert.doesNotMatch(reparo.instrucoes, /citando só ids que existem/);
+  });
+
+  it('o reparo traz a regra concreta do campo: urn é um único ref de refsValidos e id segue o formato', async () => {
+    const m = await montar({ roteiro: roteiroQueFalhaUmaVez({ codigo: 'saida_invalida', mensagem: 'fora do formato [esquema:metas_e_metricas.metas.2.evidencias.2.urn:custom,estrategia.hipoteses.1.id:invalid_format]' }) });
+    await ate(m);
+    const reparo = m.ia.pedidos.find((p) => p.chaveDeIdempotencia.endsWith(':reparo'))!;
+    const corrigir = (reparo.dados as { corrigir: string[] }).corrigir;
+    assert.match(corrigir[0]!, /^metas_e_metricas\.metas\.2\.evidencias\.2\.urn \(urn deve ser um único ref de "refsValidos", ex\.: e12\)$/);
+    assert.match(corrigir[1]!, /^estrategia\.hipoteses\.1\.id \(id em minúsculas/);
+  });
+
+  it('erro de esquema é reparado na própria chamada: uma repetição com os problemas, sem derrubar a etapa', async () => {
+    const m = await montar({ roteiro: roteiroQueFalhaUmaVez({ codigo: 'saida_invalida', mensagem: 'fora do formato [esquema:publico_alvo.segmentos.0.id:invalid_format,estrategia.texto:too_big]' }) });
+    const final = await ate(m);
+    assert.equal(final.status, 'concluida');
+    assert.equal(m.auditorias.some((a) => a.metadata?.status === 'adiada'), false);
+    const chamadas = m.ia.pedidos.filter((p) => p.tarefa === 'strategy_plan');
+    assert.ok(chamadas[0]!.chaveDeIdempotencia.endsWith(':g0'));
+    assert.ok(chamadas[1]!.chaveDeIdempotencia.endsWith(':g0:reparo'));
+    assert.deepEqual((chamadas[1]!.dados as { corrigir?: string[] }).corrigir, ['publico_alvo.segmentos.0.id (id em minúsculas, dígitos e _, começa por letra, até 32 caracteres)', 'estrategia.texto (valor ou texto grande demais)']);
+    assert.match(chamadas[1]!.instrucoes, /dados\.corrigir/);
+    assert.doesNotMatch(chamadas[0]!.instrucoes, /dados\.corrigir/);
+    const passo = m.auditorias.find((a) => a.metadata?.etapa === 'redigir' && a.metadata?.status === 'rodando');
+    assert.equal(passo?.metadata?.reparosNaChamada, 1);
+  });
+
+  it('saída truncada não é reparada na chamada: vai para a repetição da etapa com o teto elástico', async () => {
+    const m = await montar({ roteiro: roteiroQueFalhaUmaVez({ codigo: 'saida_invalida', mensagem: 'O modelo devolveu uma resposta fora do formato esperado. [saida:truncada]' }) });
+    await ate(m);
+    assert.equal(m.ia.pedidos.some((p) => p.chaveDeIdempotencia.endsWith(':reparo')), false);
+    assert.ok(m.auditorias.some((a) => a.metadata?.status === 'adiada' && a.metadata?.truncada === true));
+  });
+
+  it('só um reparo por chamada: se o reparo também falha, a etapa é adiada e nenhuma terceira chamada é feita', async () => {
+    const m = await montar({ roteiro: roteiroQueFalhaUmaVez({ codigo: 'saida_invalida', mensagem: 'fora do formato [esquema:a.b:custom]' }, 2) });
+    await ate(m);
+    const primeiraTentativa = m.ia.pedidos.filter((p) => p.tarefa === 'strategy_plan' && p.chaveDeIdempotencia.includes(':g0'));
+    assert.deepEqual(primeiraTentativa.slice(0, 2).map((p) => p.chaveDeIdempotencia.endsWith(':reparo')), [false, true]);
+    assert.equal(m.auditorias.filter((a) => a.metadata?.status === 'adiada').length, 1);
   });
 });

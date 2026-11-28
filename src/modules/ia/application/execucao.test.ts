@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { z } from 'zod';
 
 await import('../../brain/testes/ganchos.ts');
-const { createExecutor, SEM_MODELO_CONFIGURADO, LIMITE_DE_CHAMADAS_DE_FERRAMENTA_POR_PEDIDO } = await import('./execucao.ts');
+const { createExecutor, SEM_MODELO_CONFIGURADO, LIMITE_DE_CHAMADAS_DE_FERRAMENTA_POR_PEDIDO, estimativaDeTokensDeEntrada } = await import('./execucao.ts');
 const { definirTarefa, dadosDelimitados, fornecedoresHabilitados, TETO_DO_ORCAMENTO } = await import('../domain/tarefa.ts');
 const { criarRegistro, definirFerramenta } = await import('../domain/ferramenta.ts');
 const { ok, err } = await import('../../../shared/result/result.ts');
@@ -45,7 +45,7 @@ function montar(opcoes: { resolver?: unknown; fornecedores?: readonly string[]; 
     definirFerramenta({ nome: 'outra_ler', descricao: 'Outra.', classe: 'leitura' as const, entrada: z.object({}).strict(), executar: async () => err(failure('not_found', 'Cliente não encontrado.')) }),
   ]);
   const executor = createExecutor({
-    resolver: (typeof opcoes.resolver === 'string' ? async () => ok(escolhido(opcoes.resolver as string)) : (opcoes.resolver ?? (async () => ok(escolhido('google'))))) as never,
+    resolver: (typeof opcoes.resolver === 'string' ? async () => ok(escolhido(opcoes.resolver as string)) : (opcoes.resolver ?? (async () => ok(escolhido('anthropic'))))) as never,
     porta: {
       async gerar(pedido: Record<string, unknown>) {
         pedidos.push(pedido);
@@ -54,7 +54,7 @@ function montar(opcoes: { resolver?: unknown; fornecedores?: readonly string[]; 
       },
     } as never,
     registro,
-    fornecedores: (opcoes.fornecedores ?? ['google']) as never,
+    fornecedores: (opcoes.fornecedores ?? ['anthropic', 'google']) as never,
     livro: {
       async reservar(reserva) {
         if (opcoes.bloqueio) return err(opcoes.bloqueio);
@@ -112,7 +112,8 @@ describe('execução de tarefa de IA (ADR 0063 §1, §7 e §8)', () => {
   it('registra uso só com contagens, sem chave, sem dado e sem resposta', async () => {
     const { executor, usos, reservas } = montar();
     await executor.executar({ organizationId: ORG, tarefa: tarefa(), dados: { segredoDoCliente: 'faturamento confidencial' }, requestId: 'req-1' });
-    assert.deepEqual(reservas[0], { organizationId: ORG, tarefa: 'resumo_de_teste', fornecedor: 'google', modelo: 'modelo-x', tokensReservados: 600, requestId: 'req-1' });
+    const dadosDoPedido = dadosDelimitados({ segredoDoCliente: 'faturamento confidencial' });
+    assert.deepEqual(reservas[0], { organizationId: ORG, tarefa: 'resumo_de_teste', fornecedor: 'anthropic', modelo: 'modelo-x', tokensReservados: 200 + estimativaDeTokensDeEntrada(dadosDoPedido), requestId: 'req-1' });
     assert.deepEqual(usos[0], { organizationId: ORG, reservaId: 'reserva-1', resultado: 'ok', uso: { tokensDeEntrada: 10, tokensDeSaida: 4, passos: 1 }, duracaoMs: 0 });
     const texto = JSON.stringify([usos, reservas]);
     for (const proibido of [CHAVE_DO_FORNECEDOR, 'faturamento confidencial', 'feito']) assert.equal(texto.includes(proibido), false);
@@ -165,7 +166,35 @@ describe('execução de tarefa de IA (ADR 0063 §1, §7 e §8)', () => {
     const { executor, pedidos, aberturas } = montar();
     await executor.executar({ organizationId: ORG, tarefa: tarefa(), dados: {}, requestId: 'r1' });
     assert.equal(aberturas(), 1);
-    assert.deepEqual(pedidos[0]!.modelo, { fornecedor: 'google', modelo: 'modelo-x', chave: CHAVE_DO_FORNECEDOR });
+    assert.deepEqual(pedidos[0]!.modelo, { fornecedor: 'anthropic', modelo: 'modelo-x', chave: CHAVE_DO_FORNECEDOR });
+  });
+
+  const entradaDeDadosVazios = estimativaDeTokensDeEntrada(dadosDelimitados({}));
+
+  it('sem ferramenta no pedido só existe um passo: a reserva é de um passo (saída mais a entrada estimada), não do orçamento de passos', async () => {
+    const { executor, reservas } = montar();
+    await executor.executar({ organizationId: ORG, tarefa: tarefa(), dados: {}, requestId: 'r1' });
+    assert.equal(reservas[0]!.tokensReservados, 200 + entradaDeDadosVazios);
+  });
+
+  it('com ferramenta no pedido a reserva cobre todos os passos do orçamento, cada um com a entrada estimada', async () => {
+    const { executor, reservas } = montar();
+    await executor.executar({ organizationId: ORG, tarefa: tarefa({ ferramentas: ['catalogo_ler'] }), dados: {}, requestId: 'r1', agente: agente() });
+    assert.equal(reservas[0]!.tokensReservados, (200 + entradaDeDadosVazios) * 3);
+  });
+
+  it('no Google a ferramenta da tarefa não vai ao modelo e a reserva é de um passo', async () => {
+    const { executor, pedidos, reservas } = montar({ resolver: 'google' });
+    await executor.executar({ organizationId: ORG, tarefa: tarefa({ ferramentas: ['catalogo_ler'] }), dados: {}, requestId: 'r1', agente: agente() });
+    assert.deepEqual((pedidos[0]!.ferramentas as unknown[]).length, 0);
+    assert.equal(reservas[0]!.tokensReservados, 200 + entradaDeDadosVazios);
+  });
+
+  it('a reserva cresce com o tamanho do pacote: chamada que falha não pode registrar no teto diário só a saída', async () => {
+    const { executor, reservas } = montar();
+    const grande = { pacote: 'x'.repeat(30_000) };
+    await executor.executar({ organizationId: ORG, tarefa: tarefa(), dados: grande, requestId: 'r1' });
+    assert.ok(Number(reservas[0]!.tokensReservados) >= 200 + 10_000, String(reservas[0]!.tokensReservados));
   });
 
   it('sem agente, ou tarefa sem ferramentas, o modelo não recebe ferramenta nenhuma', async () => {

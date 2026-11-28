@@ -10,6 +10,7 @@ import {
   SCHEMA_VERSION,
   comitesConvocados,
   comitesDesligados,
+  alinharSecoesAoCatalogo,
   conferirMesa,
   detalheSeguroDaMesa,
   diagnosticoDaFalha,
@@ -46,6 +47,7 @@ import {
   type Plataforma,
   esquemaParecer,
   PADRAO_DO_TRECHO,
+  PADRAO_DO_CODIGO_CURTO,
   esquemaRespostaDoAjuste,
   gruposDaPendenciaDoGate,
   grupoDoTrecho,
@@ -310,6 +312,10 @@ type Contexto = {
   truncada?: boolean;
   telemetria?: ChamadaDeIaNaAuditoria[];
   iniciouEmMs?: number;
+  refsDescartados?: number;
+  refsMalformadas?: Record<string, number>;
+  camposRealocados?: number;
+  reparos?: number;
   readonly ficha: number;
   readonly limiteMs?: number;
 };
@@ -329,6 +335,8 @@ function falhaDeIA(codigo: CodigoDeErroDeIA, motivo: string | MotivoDaFalha | nu
 }
 
 const MAXIMO_DE_PROBLEMAS_DEVOLVIDOS = 10;
+const AVISO_DE_CORRECAO_DA_MIDIA =
+  'A entrada traz "problemasDeIntegridade": a versão anterior desta plataforma ficou inconsistente com o catálogo ou com a intenção. Devolva a plataforma completa, corrigindo só o que os problemas citam. Em "secao" use SEMPRE uma chave de seção de "catalogosDeCampos" e coloque cada campo na seção do catálogo; nunca invente nome de seção.';
 const AVISO_DE_CORRECAO_DE_INTEGRIDADE =
   'A entrada traz "problemasDeIntegridade": a versão anterior deste grupo ficou inconsistente com as seções já redigidas ou com ela mesma. Devolva o grupo corrigido, citando só ids que existem em "secoesJaRedigidas" ou neste grupo.';
 
@@ -403,9 +411,18 @@ const DICA_DO_TIPO_DE_PROBLEMA: Readonly<Record<string, string>> = {
   custom: 'viola uma regra do esquema',
 };
 
+const DICA_DO_CAMPO_URN = 'urn deve ser um único ref de "refsValidos", ex.: e12';
+const DICA_DO_CAMPO_ID = 'id em minúsculas, dígitos e _, começa por letra, até 32 caracteres';
+
+function dicaDoProblema(caminho: string, tipo: string): string {
+  if (/(^|\.)urn$/.test(caminho)) return DICA_DO_CAMPO_URN;
+  if (tipo === 'invalid_format' && /(^|\.|_)id$/.test(caminho)) return DICA_DO_CAMPO_ID;
+  return DICA_DO_TIPO_DE_PROBLEMA[tipo] ?? 'fora do esquema';
+}
+
 function problemaDoEsquema(caminho: string, tipo: string): string {
   const limpo = caminho.replace(/[^a-z0-9_.]/gi, '').slice(0, 60) || 'raiz';
-  return `${limpo} (${DICA_DO_TIPO_DE_PROBLEMA[tipo] ?? 'fora do esquema'})`;
+  return `${limpo} (${dicaDoProblema(limpo, tipo)})`;
 }
 
 function motivoDoEsquema(erro: { readonly issues: readonly { readonly path: readonly PropertyKey[]; readonly code?: string }[] }): MotivoDaFalha {
@@ -461,6 +478,26 @@ export function corrigirDaChamada(problemas: readonly ProblemaParaCorrigir[], ch
     usados += problema.texto.length;
   }
   return escolhidos;
+}
+
+const MAXIMO_DE_REFS_VALIDOS = 200;
+const REGRA_DO_REPARO = '- Em "dados.corrigir" estão os problemas da sua resposta anterior, recusada pelo esquema: gere o JSON de novo sem repeti-los, respeitando o formato dos ids, o tamanho dos textos e o limite de itens descritos no esquema.';
+
+function urnsDoPacoteDaChamada(dados: unknown): string[] {
+  if (typeof dados !== 'object' || dados === null) return [];
+  const pacote = (dados as { pacote?: unknown }).pacote;
+  const entradas = Array.isArray(pacote) ? pacote : (pacote as { entradas?: unknown } | undefined)?.entradas;
+  const catalogo = Array.isArray(pacote) ? [] : (pacote as { catalogo?: unknown } | undefined)?.catalogo;
+  return [entradas, catalogo].flatMap((lista) => (Array.isArray(lista) ? lista : [])).flatMap((item) => {
+    const urn = (item as { urn?: unknown } | null)?.urn;
+    return typeof urn === 'string' && PADRAO_DO_CODIGO_CURTO.test(urn) ? [urn] : [];
+  });
+}
+
+export function dadosComRefsValidos(dados: unknown): unknown {
+  if (typeof dados !== 'object' || dados === null || Array.isArray(dados)) return dados;
+  const refs = [...new Set(urnsDoPacoteDaChamada(dados))].slice(0, MAXIMO_DE_REFS_VALIDOS);
+  return refs.length === 0 ? dados : { ...dados, refsValidos: refs };
 }
 
 function dadosComCorrigir(dados: unknown, corrigir: readonly string[]): unknown {
@@ -624,10 +661,12 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     throw new FalhaDaEtapa('interno', true);
   }
 
-  function orcamentoDaChamada(tarefa: TarefaDeIA, contexto: Contexto): PedidoDeIA<unknown>['orcamento'] {
+  const ehChamadaDoPlanoDeMidia = (chave: string) => new RegExp(`:g${INDICE_DO_PLANO_DE_MIDIA}(:|$)`).test(chave);
+
+  function orcamentoDaChamada(tarefa: TarefaDeIA, contexto: Contexto, chave: string): PedidoDeIA<unknown>['orcamento'] {
     const base = ORCAMENTO_DA_IA[tarefa] as OrcamentoDaChamada | undefined;
     if (base === undefined) throw new FalhaDaEtapa('interno', false, false, `tarefa_sem_orcamento:${tarefa}`.slice(0, 80));
-    if (contexto.truncada !== true || tarefa !== 'strategy_plan') return base;
+    if (tarefa !== 'strategy_plan' || (contexto.truncada !== true && !ehChamadaDoPlanoDeMidia(chave))) return base;
     return { tokensMaximos: Math.ceil(base.tokensMaximos * FATOR_ELASTICO_DE_SAIDA), tempoMaximoMs: base.tempoMaximoMs, elastico: true };
   }
 
@@ -641,14 +680,29 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     chave: string,
     codigos?: CodigosDoPacote,
   ): Promise<T> {
+    const anotar = (falha: FalhaDaEtapa, chaveDaChamada: string) => {
+      if (falha.tarefa !== null) return;
+      falha.tarefa = tarefa;
+      falha.chamada = nomeDaChamada(execucao, chaveDaChamada);
+    };
     try {
       return await chamarIA(execucao, contexto, tarefa, instrucoes, dados, esquema, chave, codigos);
     } catch (erro) {
-      if (erro instanceof FalhaDaEtapa && erro.tarefa === null) {
-        erro.tarefa = tarefa;
-        erro.chamada = nomeDaChamada(execucao, chave);
+      if (!(erro instanceof FalhaDaEtapa)) throw erro;
+      const semTempoParaReparar = contexto.limiteMs !== undefined && relogio.agora().getTime() + (ORCAMENTO_DA_IA[tarefa]?.tempoMaximoMs ?? 0) > contexto.limiteMs;
+      const reparavel = erro.codigo === 'ia_saida_invalida' && !erro.perdida && !erro.truncada && erro.problemas.length > 0 && !semTempoParaReparar;
+      if (!reparavel) {
+        anotar(erro, chave);
+        throw erro;
       }
-      throw erro;
+      contexto.reparos = (contexto.reparos ?? 0) + 1;
+      const chaveDoReparo = `${chave}:reparo`;
+      try {
+        return await chamarIA(execucao, contexto, tarefa, instrucoes, dados, esquema, chaveDoReparo, codigos, erro.problemas);
+      } catch (segundo) {
+        if (segundo instanceof FalhaDaEtapa) anotar(segundo, chaveDoReparo);
+        throw segundo;
+      }
     }
   }
 
@@ -665,8 +719,12 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     esquema: z.ZodType<T>,
     chave: string,
     codigos?: CodigosDoPacote,
+    reparo?: readonly string[],
   ): Promise<T> {
-    const esquemaDaChamada = codigos === undefined ? esquema : esquemaQueAceitaCodigos(esquema, codigos);
+    const esquemaDaChamada = codigos === undefined ? esquema : esquemaQueAceitaCodigos(esquema, codigos, (quantidade) => { contexto.refsDescartados = (contexto.refsDescartados ?? 0) + quantidade; }, (formas) => {
+      const acumulado = (contexto.refsMalformadas ??= {});
+      for (const [forma, quantidade] of Object.entries(formas)) acumulado[forma] = (acumulado[forma] ?? 0) + quantidade;
+    });
     if ((ORCAMENTO_DA_IA[tarefa] as OrcamentoDaChamada | undefined) === undefined) throw new FalhaDaEtapa('interno', false, false, `tarefa_sem_orcamento:${tarefa}`.slice(0, 80));
     await renovarLease(execucao, contexto);
     const inicioDaChamada = relogio.agora().getTime();
@@ -674,10 +732,16 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     try {
       resposta = await executorDeIA.executar<T>({
         tarefa,
-        instrucoes,
-        dados: tarefa === 'strategy_plan' ? dadosComCorrigir(dados, corrigirDaChamada(contexto.corrigir ?? [], chave)) : dados,
+        instrucoes: reparo === undefined ? instrucoes : `${instrucoes}\n${REGRA_DO_REPARO}`,
+        dados: dadosComRefsValidos(
+          reparo !== undefined
+            ? dadosComCorrigir(dados, [...new Set([...reparo, ...(tarefa === 'strategy_plan' ? corrigirDaChamada(contexto.corrigir ?? [], chave.replace(/:reparo$/, '')) : [])])].slice(0, MAXIMO_DE_PROBLEMAS_PARA_CORRIGIR))
+            : tarefa === 'strategy_plan'
+              ? dadosComCorrigir(dados, corrigirDaChamada(contexto.corrigir ?? [], chave))
+              : dados,
+        ),
         esquema: esquemaDaChamada,
-        orcamento: orcamentoDaChamada(tarefa, contexto),
+        orcamento: orcamentoDaChamada(tarefa, contexto, chave),
         organizacaoId: execucao.organizationId,
         clienteId: execucao.clientId,
         execucaoId: execucao.id,
@@ -737,6 +801,16 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     const versao = await repositorio.lerVersao(execucao.organizationId, alvo);
     if (!versao || versao.status !== 'rascunho') throw new FalhaDaEtapa('interno', false);
     return versao;
+  }
+
+  function alinharMidia<M extends { readonly plataformas: readonly { readonly plataforma: string; readonly secoes: readonly { readonly secao: string; readonly campos: readonly { readonly campo: string }[] }[] }[] }>(
+    midia: M,
+    catalogo: CatalogoDeCampos,
+    contexto: Contexto,
+  ): M {
+    const alinhada = alinharSecoesAoCatalogo(midia, catalogo);
+    contexto.camposRealocados = (contexto.camposRealocados ?? 0) + alinhada.realocados;
+    return alinhada.midia;
   }
 
   function planoDe(conteudo: unknown): Plano {
@@ -839,7 +913,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
           execucao,
           contexto,
           'strategy_plan',
-          instrucaoDoPlanoDeMidia(problemasAnteriores.length === 0 ? tarefa : `${tarefa}\n${AVISO_DE_CORRECAO_DE_INTEGRIDADE}`, plataforma, posicao + 1, comCatalogo.length),
+          instrucaoDoPlanoDeMidia(problemasAnteriores.length === 0 ? tarefa : `${tarefa}\n${AVISO_DE_CORRECAO_DA_MIDIA}`, plataforma, posicao + 1, comCatalogo.length),
           {
             ...(abreviarUrnsParaCodigos(
               {
@@ -862,10 +936,14 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
           codigos,
         );
       };
-      let saida = await chamar([]);
+      const chamarAlinhado = async (problemasAnteriores: readonly { readonly caminho: string; readonly mensagem: string }[]) => {
+        const bruta = await chamar(problemasAnteriores);
+        return { ...bruta, plano_de_midia: alinharMidia(bruta.plano_de_midia, catalogo, contexto) };
+      };
+      let saida = await chamarAlinhado([]);
       let problemas = problemasDaMidia(saida, catalogo, intencao, secoes, midia);
       if (problemas.length > 0) {
-        saida = await chamar(problemas);
+        saida = await chamarAlinhado(problemas);
         problemas = problemasDaMidia(saida, catalogo, intencao, secoes, midia);
       }
       if (problemas.length > 0) throw falhaDeIA('saida_invalida', motivoDaIntegridade(problemas));
@@ -897,7 +975,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
           'strategy_plan',
           instrucaoDoGrupo(problemasAnteriores.length === 0 ? tarefa : `${tarefa}\n${AVISO_DE_CORRECAO_DE_INTEGRIDADE}`, grupo, indice + 1, GRUPOS_DE_REDACAO.length),
           {
-            ...(abreviarUrnsParaCodigos({ ...doGrupo, secoesJaRedigidas: { ...secoes } }, codigos) as Record<string, unknown>),
+            ...(abreviarUrnsParaCodigos({ ...doGrupo, secoesJaRedigidas: { ...secoes }, idsDisponiveis: idsReferenciaveis(secoes) }, codigos) as Record<string, unknown>),
             ...(problemasAnteriores.length === 0 ? {} : { problemasDeIntegridade: problemasAnteriores.slice(0, MAXIMO_DE_PROBLEMAS_DEVOLVIDOS) }),
             ...tiposDoGrupo,
             pacote: pacoteDoGrupo(pacote, perfilDoGrupo(indice), { secoes, base: doGrupo }),
@@ -1343,8 +1421,9 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
           );
           chamadas += 1;
           validarRespostas(indice, plataforma, esperadasDe(argumentos), saida.respostas);
-          const mesclado = mesclarMidiaDaPlataforma(corrente.plano_de_midia as { plataformas: { plataforma: string }[] } | undefined, saida.secoes.plano_de_midia, intencao.plataformas);
-          const problemasDaPlataformaAjustada = problemasDaPlataforma(saida.secoes.plano_de_midia.plataformas[0], catalogo, intencao);
+          const midiaAlinhada = alinharMidia(saida.secoes.plano_de_midia, catalogo, contexto);
+          const mesclado = mesclarMidiaDaPlataforma(corrente.plano_de_midia as { plataformas: { plataforma: string }[] } | undefined, midiaAlinhada, intencao.plataformas);
+          const problemasDaPlataformaAjustada = problemasDaPlataforma(midiaAlinhada.plataformas[0], catalogo, intencao);
           if (problemasDaPlataformaAjustada.length > 0) throw falhaDeIA('saida_invalida', motivoDaIntegridade(problemasDaPlataformaAjustada.map((mensagem) => ({ caminho: 'plano_de_midia', mensagem }))));
           corrente = { ...corrente, plano_de_midia: mesclado };
           respostas.push(...saida.respostas);
@@ -1754,7 +1833,13 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
   }
 
   function telemetriaParaAuditar(contexto: Contexto): Record<string, unknown> {
-    return contexto.telemetria !== undefined && contexto.telemetria.length > 0 ? { ia: contexto.telemetria } : {};
+    return {
+      ...(contexto.telemetria !== undefined && contexto.telemetria.length > 0 ? { ia: contexto.telemetria } : {}),
+      ...(contexto.refsDescartados !== undefined && contexto.refsDescartados > 0 ? { refsDescartados: contexto.refsDescartados } : {}),
+      ...(contexto.reparos !== undefined && contexto.reparos > 0 ? { reparosNaChamada: contexto.reparos } : {}),
+      ...(contexto.refsMalformadas !== undefined && Object.keys(contexto.refsMalformadas).length > 0 ? { refsMalformadas: contexto.refsMalformadas } : {}),
+      ...(contexto.camposRealocados !== undefined && contexto.camposRealocados > 0 ? { camposRealocados: contexto.camposRealocados } : {}),
+    };
   }
 
   async function falhar(execucao: Execucao, falha: FalhaDaEtapa, ficha: number, contexto: Contexto): Promise<ResultadoDoPasso> {
@@ -1787,6 +1872,10 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     contexto.truncada = anterior?.truncada ?? false;
     contexto.telemetria = [];
     contexto.iniciouEmMs = relogio.agora().getTime();
+    contexto.refsDescartados = 0;
+    contexto.reparos = 0;
+    contexto.refsMalformadas = {};
+    contexto.camposRealocados = 0;
     let efeito: Efeito;
     try {
       efeito = await executarEtapa(execucao, contexto);

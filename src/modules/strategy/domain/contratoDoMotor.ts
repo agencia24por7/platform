@@ -137,9 +137,9 @@ const REGRAS: readonly RegraDeDiagnostico[] = [
   },
   {
     casa: /^ia_limite|limite_atingido/,
-    classe: 'teto_de_chamadas',
-    porque: 'o teto diário ou de passos da organização foi atingido',
-    comoCorrigir: 'aguardar a janela do teto ou ajustar o limite na Config da IA',
+    classe: 'teto_de_uso_da_organizacao',
+    porque: 'o teto diário de tokens ou de chamadas da organização foi atingido; cada chamada reserva tokens antes de rodar e a falha também consome a reserva',
+    comoCorrigir: 'ver o uso do dia na Config da IA (tokens e chamadas), aguardar a virada do dia ou subir o limite da organização; se um só plano gastou o dia, reduzir tentativas ou o pacote por chamada',
   },
   {
     casa: /^ia_tempo|tempo_esgotado/,

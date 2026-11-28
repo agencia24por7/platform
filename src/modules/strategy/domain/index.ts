@@ -45,3 +45,4 @@ export * from './catalogo/disponiveis.ts';
 export * from './projecaoDoPlano.ts';
 export * from './lacunas.ts';
 export * from './contratoDoMotor.ts';
+export * from './catalogo/alinharSecoes.ts';

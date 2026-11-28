@@ -10,6 +10,7 @@ const { FORNECEDORES } = await import('../domain/tarefa.ts');
 
 const CHAVE = 'chave-do-fornecedor-de-teste';
 const modelo = { fornecedor: 'google' as const, modelo: 'modelo-x', chave: CHAVE };
+const modeloQueAceitaFerramentas = { ...modelo, fornecedor: 'anthropic' as const };
 const uso = { inputTokens: { total: 11, noCache: 11, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 5, text: 5, reasoning: 0 } };
 const parada = { unified: 'stop' as const, raw: 'stop' };
 const texto = (conteudo: string) => ({ content: [{ type: 'text' as const, text: conteudo }], finishReason: parada, usage: uso, warnings: [] });
@@ -276,6 +277,7 @@ describe('adaptador do AI SDK (ADR 0063 §3)', () => {
     });
     const r = await p.gerar(
       pedido({
+        modelo: modeloQueAceitaFerramentas,
         orcamento: { passos: 2, tokensDeSaida: 100, tempoMs: 5_000 },
         ferramentas: [{ nome: 'catalogo_ler', descricao: 'Lê.', entrada: z.object({ clienteId: z.string() }).strict(), executar: async () => ({ total: 1 }) }],
       }),
@@ -309,6 +311,7 @@ describe('adaptador do AI SDK (ADR 0063 §3)', () => {
     });
     const r = await p.gerar(
       pedido({
+        modelo: modeloQueAceitaFerramentas,
         ferramentas: [{
           nome: 'catalogo_ler',
           descricao: 'Lê o catálogo.',
@@ -335,6 +338,7 @@ describe('adaptador do AI SDK (ADR 0063 §3)', () => {
     });
     const r = await p.gerar(
       pedido({
+        modelo: modeloQueAceitaFerramentas,
         orcamento: { passos: 2, tokensDeSaida: 100, tempoMs: 5_000 },
         ferramentas: [{ nome: 'catalogo_ler', descricao: 'Lê.', entrada: z.object({ clienteId: z.string() }).strict(), executar: async () => ({}) }],
       }),

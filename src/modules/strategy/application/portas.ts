@@ -320,6 +320,8 @@ export type TelemetriaDeIA = {
   readonly tokensDeSaida: number;
   readonly tetoDeSaida: number;
   readonly recusaDoEsquema?: string;
+  readonly statusHttp?: number;
+  readonly tipoDoErro?: string;
 };
 
 export type ErroDeIA = { readonly codigo: CodigoDeErroDeIA; readonly mensagem: string; readonly telemetria?: TelemetriaDeIA };
