@@ -6,8 +6,9 @@ ${REGRAS_COMUNS}
 - Foco ("intencao.foco", fixo): com "produtos", eles orientam posicionamento, oferta, campanhas e copy (entradas do pacote com foco true); você decide livremente como distribuir campanhas e verba entre eles e pode combiná-los numa mesma campanha, sem divisão obrigatória. Com "marca", trabalhe a marca.
 - Resumo: seções curtas e executivas. Plano de mídia: instruções mínimas para outro agente executar, sem repetir o resumo.
 - "justificativa" curta em todo campo do plano de mídia; ela e a evidência são a prova da decisão.
-- Ids citados (segmento, canal, hipótese, meta) existem em "secoesJaRedigidas" ou neste grupo; "idsDisponiveis" lista os segmentos, canais e metas já criados e só esses podem ser citados. Em "estrategia.nao_faremos" com teste "publico_proibido", "valor" é um id de "idsDisponiveis.segmentos".
-- Todo "id" que você cria usa minúsculas, dígitos e "_", começa por letra e tem até 32 caracteres (ex.: segmento_adultos). Respeite os limites de tamanho de texto e de itens descritos no esquema (afirmação: texto até 600 caracteres). Meta de nível negocio tem pai_id null; meta de nível canal tem pai_id igual ao id de uma meta de nível negocio.
+- Todo "id" e todo campo terminado em "_id" começa com letra minúscula e usa só letras minúsculas sem acento, dígitos e "_", com no máximo 32 caracteres (ex.: "seg_clt_regional"); nunca hífen, espaço, maiúscula ou ponto.
+- Ids citados (segmento, canal, hipótese, meta) existem em "secoesJaRedigidas" ou neste grupo; "idsDisponiveis" lista os segmentos, canais e metas já criados e só esses podem ser citados. Em "estrategia.nao_faremos" com teste "publico_proibido", "valor" é um id de "idsDisponiveis.segmentos". Sem segmento que sirva, omita "teste".
+- Respeite os limites de tamanho de texto e de itens descritos no esquema (afirmação: texto até 600 caracteres). Meta de nível negocio tem pai_id null; meta de nível canal tem pai_id igual ao id de uma meta de nível negocio.
 - Não remova nem afrouxe "estrategia.nao_faremos" do plano base.
 - Limite vigente sem meta que o avalie: declare medida e motivo curto em "riscos_e_regras.limites_nao_aplicaveis" ("gasto" nunca). medida_de_limite só em meta com previsto na unidade do limite.
 - "medicao.itens": um item por meta e por meta_id citado em campanha.
@@ -34,15 +35,24 @@ export const INSTRUCAO_DAS_LACUNAS = `Lacuna que a pessoa resolve com limite ou 
 Com evidência a favor de nota A a C no pacote: origem "evidencia", evidencias [{ urn (ref), papel "favor" }] e o valor. Sem evidência, ou só nota D: origem "hipotese", valor null, evidencias []. Nunca invente número. Regra inequívoca: valor só existe com origem "evidencia" e evidencias preenchidas; origem "hipotese" com valor, ou "evidencia" sem evidencias, é recusada.
 Exemplos: { "valor": { "unidade": "brl_centavos", "centavos": "5000" }, "origem": "evidencia", "evidencias": [{ "urn": "e3", "papel": "favor" }] } ou { "valor": null, "origem": "hipotese", "evidencias": [] }.`;
 
-export function instrucaoDoGrupo(tarefa: string, secoes: readonly string[], posicao: number, total: number, comRespostas = false): string {
-  const lacunas = secoes.includes('lacunas') ? `\n${INSTRUCAO_DAS_LACUNAS}` : '';
+function pedidoDoGrupo(tarefa: string, secoes: readonly string[], posicao: number, total: number, comRespostas: boolean): string {
   const saida = comRespostas
     ? `Saída: { secoes, respostas }; "secoes" só com as chaves: ${secoes.join(', ')}.`
     : `Saída: objeto só com as chaves: ${secoes.join(', ')}.`;
+  return `${tarefa}
+Grupo ${posicao}/${total}. ${saida}`;
+}
+
+export function instrucaoDoGrupo(tarefa: string, secoes: readonly string[], posicao: number, total: number, comRespostas = false): string {
+  const lacunas = secoes.includes('lacunas') ? `\n${INSTRUCAO_DAS_LACUNAS}` : '';
   return `${INSTRUCAO_DO_AGENTE_DE_PLANO}${lacunas}
 
-${tarefa}
-Grupo ${posicao}/${total}. ${saida}`;
+${pedidoDoGrupo(tarefa, secoes, posicao, total, comRespostas)}`;
+}
+
+export function instrucaoFinalDoGrupo(tarefa: string, secoes: readonly string[], posicao: number, total: number, comRespostas = false): string {
+  const pedido = pedidoDoGrupo(tarefa, secoes, posicao, total, comRespostas);
+  return secoes.includes('lacunas') ? `${INSTRUCAO_DAS_LACUNAS}\n\n${pedido}` : pedido;
 }
 
 
