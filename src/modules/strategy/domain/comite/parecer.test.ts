@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { URN_BENCHMARK_B, urnDeTeste } from '../fixturesDeTeste.ts';
 import { parecer, ponto } from './fixturesDeParecer.ts';
-import { MAXIMO_DE_PONTOS_POR_PARECER, TAMANHO_MAXIMO_DO_PARECER_BYTES, lerParecer, tamanhoDoParecer } from './parecer.ts';
+import { MAXIMO_DE_PONTOS_POR_PARECER, TAMANHO_MAXIMO_DO_PARECER_BYTES, lerParecer, normalizarTrecho, tamanhoDoParecer } from './parecer.ts';
 
 describe('lerParecer', () => {
   it('aceita parecer válido nos três vereditos', () => {
@@ -20,7 +20,10 @@ describe('lerParecer', () => {
   it('normaliza a forma do trecho e recusa o que não é seção nem item', () => {
     assert.equal(lerParecer(parecer('redator', 'aprova_com_ajuste', [ponto('p1', 'Campanha 1')])).ok, true);
     assert.equal(lerParecer(parecer('redator', 'aprova_com_ajuste', [ponto('p1', '!!!')])).ok, false);
-    assert.equal(lerParecer(parecer('redator', 'aprova_com_ajuste', [ponto('p1', 'a/b/c')])).ok, false);
+    assert.equal(normalizarTrecho('Campanhas/1 Meta'), 'campanhas');
+    assert.equal(normalizarTrecho('campanhas/c1/extra'), 'campanhas/c1');
+    assert.equal(normalizarTrecho(`campanhas/${'x'.repeat(40)}`), `campanhas/${'x'.repeat(32)}`);
+    assert.equal(normalizarTrecho('Seção Única'), 'secao_unica');
   });
 
   it('recusa fonte que não é URN', () => {

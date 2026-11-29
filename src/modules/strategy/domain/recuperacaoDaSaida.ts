@@ -1,6 +1,9 @@
 import { esquemaSugestaoDaLacuna } from './plano.ts';
 
-export type RecuperacoesDaSaida = { sugestoesDescartadas: number; hipotesesMarcadas: number };
+export type RecuperacoesDaSaida = { sugestoesDescartadas: number; hipotesesMarcadas: number; evidenciasExcedentes: number };
+
+const MAXIMO_DE_EVIDENCIAS_DO_CAMPO_DE_MIDIA = 3;
+const MAXIMO_DE_EVIDENCIAS_DA_SUGESTAO = 5;
 
 const PROFUNDIDADE_MAXIMA = 12;
 
@@ -52,5 +55,26 @@ export function descartarSugestoesIncoerentes(valor: unknown, contador: Recupera
   return percorrer(valor, (registro) => {
     const lacunas = registro['lacunas'];
     return ehRegistro(lacunas) ? { ...registro, lacunas: recuperarListaDeLacunas(lacunas, contador) } : registro;
+  });
+}
+
+function maximoDeEvidencias(registro: Record<string, unknown>): number | null {
+  if ('campo' in registro && 'valor' in registro && 'justificativa' in registro) return MAXIMO_DE_EVIDENCIAS_DO_CAMPO_DE_MIDIA;
+  if ('origem' in registro && 'valor' in registro && 'justificativa' in registro) return MAXIMO_DE_EVIDENCIAS_DA_SUGESTAO;
+  return null;
+}
+
+function contra(evidencia: unknown): boolean {
+  return ehRegistro(evidencia) && evidencia['papel'] === 'contra';
+}
+
+export function limitarEvidenciasExcedentes(valor: unknown, contador: RecuperacoesDaSaida): unknown {
+  return percorrer(valor, (registro) => {
+    const evidencias = registro['evidencias'];
+    const maximo = maximoDeEvidencias(registro);
+    if (!Array.isArray(evidencias) || maximo === null || evidencias.length <= maximo) return registro;
+    contador.evidenciasExcedentes += evidencias.length - maximo;
+    const mantidas = [...evidencias.filter(contra), ...evidencias.filter((evidencia) => !contra(evidencia))].slice(0, maximo);
+    return { ...registro, evidencias: mantidas };
   });
 }

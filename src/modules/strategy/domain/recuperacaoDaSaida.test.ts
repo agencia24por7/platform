@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { catalogoParaModelo } from './catalogo/compacto.ts';
 import { catalogoGoogle } from './catalogo/google.ts';
-import { descartarSugestoesIncoerentes, marcarHipotesesSemEvidencia, type RecuperacoesDaSaida } from './recuperacaoDaSaida.ts';
+import { descartarSugestoesIncoerentes, limitarEvidenciasExcedentes, marcarHipotesesSemEvidencia, type RecuperacoesDaSaida } from './recuperacaoDaSaida.ts';
 
-const novo = (): RecuperacoesDaSaida => ({ sugestoesDescartadas: 0, hipotesesMarcadas: 0 });
+const novo = (): RecuperacoesDaSaida => ({ sugestoesDescartadas: 0, hipotesesMarcadas: 0, evidenciasExcedentes: 0 });
 const regra = { natureza: 'regra', categoria: 'tom', chave: 'tom_de_voz', escopo: 'global' };
 
 describe('recuperação da forma da saída', () => {
@@ -39,6 +39,28 @@ describe('recuperação da forma da saída', () => {
     assert.equal(saida['a']!.hipotese, true);
     assert.equal(saida['b']!.hipotese, false);
     assert.equal(contador.hipotesesMarcadas, 1);
+  });
+});
+
+describe('evidência acima do limite', () => {
+  it('o campo de mídia mantém 3, com a contra primeiro, e conta o que saiu', () => {
+    const contador = novo();
+    const ev = (urn: string, papel: string) => ({ urn, papel });
+    const saida = limitarEvidenciasExcedentes(
+      { campo: 'c', valor: 1, justificativa: 'j', evidencias: [ev('a', 'favor'), ev('b', 'favor'), ev('c', 'favor'), ev('d', 'contra'), ev('e', 'favor')] },
+      contador,
+    ) as { evidencias: Array<{ urn: string }> };
+    assert.deepEqual(saida.evidencias.map((e) => e.urn), ['d', 'a', 'b']);
+    assert.equal(contador.evidenciasExcedentes, 2);
+  });
+
+  it('lista dentro do limite e registro de outro tipo ficam como estão', () => {
+    const contador = novo();
+    const dentro = { campo: 'c', valor: 1, justificativa: 'j', evidencias: [{ urn: 'a', papel: 'favor' }] };
+    assert.deepEqual(limitarEvidenciasExcedentes(dentro, contador), dentro);
+    const outro = { texto: 't', evidencias: Array.from({ length: 9 }, (_, i) => ({ urn: `u${i}`, papel: 'favor' })), hipotese: false };
+    assert.deepEqual(limitarEvidenciasExcedentes(outro, contador), outro);
+    assert.equal(contador.evidenciasExcedentes, 0);
   });
 });
 

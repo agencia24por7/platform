@@ -14,10 +14,20 @@ const texto = (maximo: number) => z.string().min(1).max(maximo).regex(/\S/, 'Tex
 
 export const PADRAO_DO_TRECHO = /^[a-z][a-z0-9_]{0,47}(\/[a-z][a-z0-9_]{0,31})?$/;
 
+const PADRAO_DA_SECAO = /^[a-z][a-z0-9_]{0,47}$/;
+const PADRAO_DO_ITEM = /^[a-z][a-z0-9_]{0,31}$/;
+
+function limparSegmento(segmento: string): string {
+  return segmento.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/[^a-z0-9_]+/g, '_').replace(/_+/g, '_').replace(/^_+|_+$/g, '');
+}
+
 export function normalizarTrecho(bruto: unknown): unknown {
   if (typeof bruto !== 'string') return bruto;
-  const limpo = bruto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/[^a-z0-9_/]+/g, '_').replace(/_+/g, '_').replace(/^_+|_+$/g, '');
-  return PADRAO_DO_TRECHO.test(limpo) ? limpo : bruto;
+  const [secaoBruta, itemBruto] = bruto.split('/');
+  const secao = limparSegmento(secaoBruta ?? '');
+  if (!PADRAO_DA_SECAO.test(secao)) return bruto;
+  const item = limparSegmento(itemBruto ?? '').slice(0, 32).replace(/_+$/, '');
+  return PADRAO_DO_ITEM.test(item) ? `${secao}/${item}` : secao;
 }
 
 export const esquemaPontoDoParecer = z.strictObject({

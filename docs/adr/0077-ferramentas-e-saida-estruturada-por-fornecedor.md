@@ -78,3 +78,8 @@ O E2E real com Gemini mostrou o comitê `redator` truncado em `finishReason=leng
 - A mensagem de "orçamento no conjunto e na campanha" passa a citar as chaves dos dois níveis, para a correção por campo poder remover qualquer um deles.
 - Afirmação ou meta que chega sem nenhuma evidência e com `hipotese: false` é marcada como hipótese antes do descarte de refs. É a direção conservadora: não inventa evidência. Ref citado que não existe no pacote continua sem essa recuperação e reprova a saída.
 - `sugestao` de lacuna que contradiz o próprio esquema (origem hipótese com valor, valor sem origem em evidência, sem regra estruturada, tipo do valor incompatível com a natureza da regra) é descartada e a lacuna fica sem sugestão. A sugestão é enriquecimento opcional. A contagem vai para `recuperacoesDaSaida` na auditoria, sem conteúdo.
+
+## Trecho do parecer por seção e evidência excedente (rodada 14)
+
+- A rodada 14 mostrou o comitê `redator` falhando em `pontos.N.trecho:invalid_format` com o raciocínio já resolvido. `normalizarTrecho` passa a cortar o trecho a `seção` ou `seção/item` (no máximo dois segmentos; item truncado a 32 caracteres) e, se o item não ficar válido, cai para a seção. A seção é o que a consolidação usa para agrupar; a perda é só de precisão do item. Se a seção não normaliza, o valor continua recusado.
+- Campo de plano de mídia com mais de 3 evidências, ou sugestão de lacuna com mais de 5, é cortado ao limite, mantendo primeiro as evidências contra. A contagem excedente vai para `recuperacoesDaSaida.evidenciasExcedentes`. Risco aceito: evidência a favor descartada além do limite (já listado em "descarte parcial de evidência").
