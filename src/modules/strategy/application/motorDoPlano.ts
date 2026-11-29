@@ -317,6 +317,7 @@ type Contexto = {
   refsMalformadas?: Record<string, number>;
   camposRealocados?: number;
   valoresNormalizados?: number;
+  recuperacoesDaSaida?: Record<string, number>;
   camposPreservadosNaCorrecao?: number;
   reparos?: number;
   readonly ficha: number;
@@ -727,6 +728,9 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     const esquemaDaChamada = codigos === undefined ? esquema : esquemaQueAceitaCodigos(esquema, codigos, (quantidade) => { contexto.refsDescartados = (contexto.refsDescartados ?? 0) + quantidade; }, (formas) => {
       const acumulado = (contexto.refsMalformadas ??= {});
       for (const [forma, quantidade] of Object.entries(formas)) acumulado[forma] = (acumulado[forma] ?? 0) + quantidade;
+    }, (recuperacoes) => {
+      const acumulado = (contexto.recuperacoesDaSaida ??= {});
+      for (const [forma, quantidade] of Object.entries(recuperacoes)) if (quantidade > 0) acumulado[forma] = (acumulado[forma] ?? 0) + quantidade;
     });
     if ((ORCAMENTO_DA_IA[tarefa] as OrcamentoDaChamada | undefined) === undefined) throw new FalhaDaEtapa('interno', false, false, `tarefa_sem_orcamento:${tarefa}`.slice(0, 80));
     await renovarLease(execucao, contexto);
@@ -1860,6 +1864,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
       ...(contexto.reparos !== undefined && contexto.reparos > 0 ? { reparosNaChamada: contexto.reparos } : {}),
       ...(contexto.refsMalformadas !== undefined && Object.keys(contexto.refsMalformadas).length > 0 ? { refsMalformadas: contexto.refsMalformadas } : {}),
       ...(contexto.camposRealocados !== undefined && contexto.camposRealocados > 0 ? { camposRealocados: contexto.camposRealocados } : {}),
+      ...(contexto.recuperacoesDaSaida !== undefined && Object.keys(contexto.recuperacoesDaSaida).length > 0 ? { recuperacoesDaSaida: contexto.recuperacoesDaSaida } : {}),
       ...(contexto.valoresNormalizados !== undefined && contexto.valoresNormalizados > 0 ? { valoresNormalizados: contexto.valoresNormalizados } : {}),
       ...(contexto.camposPreservadosNaCorrecao !== undefined && contexto.camposPreservadosNaCorrecao > 0 ? { camposPreservadosNaCorrecao: contexto.camposPreservadosNaCorrecao } : {}),
     };
@@ -1900,6 +1905,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     contexto.refsMalformadas = {};
     contexto.camposRealocados = 0;
     contexto.valoresNormalizados = 0;
+    contexto.recuperacoesDaSaida = {};
     contexto.camposPreservadosNaCorrecao = 0;
     let efeito: Efeito;
     try {

@@ -71,3 +71,10 @@ Os campos obrigatórios e verificados pela API do catálogo da Meta (`adset_camp
 ## Comitê, juiz e gate: teto de saída e raciocínio mínimo (rodadas 12 e 13)
 
 O E2E real com Gemini mostrou o comitê `redator` truncado em `finishReason=length` a 4.984 de 5.000 tokens, porque o raciocínio `low` consome o orçamento de saída (mesmo mecanismo que truncava `strategy_plan`). Comitê, juiz e gate passam a `raciocinio: 'minimal'` e tetos de 8.000, 6.500 e 5.000 tokens. O teto por rodada de comitês sobe de 345.000 para 552.000 tokens de saída no pior caso; o teto diário continua valendo. O `trecho` do ponto do parecer passa por normalização de forma (acentos, caixa, separadores) antes do zod; o que não normaliza continua recusado.
+
+## Limites do Google no catálogo, orçamento da Meta e recuperação de lacuna e hipótese (rodada 14)
+
+- O catálogo compacto passa a mostrar, a partir da mesma tabela que o gate usa, o limite de itens e de caracteres das listas e o de caracteres dos textos do Google (`{2-4x90}`, `{x15}`). Antes o modelo só descobria o limite pela recusa do gate e errava `ad_descriptions` em seis chamadas.
+- A mensagem de "orçamento no conjunto e na campanha" passa a citar as chaves dos dois níveis, para a correção por campo poder remover qualquer um deles.
+- Afirmação ou meta que chega sem nenhuma evidência e com `hipotese: false` é marcada como hipótese antes do descarte de refs. É a direção conservadora: não inventa evidência. Ref citado que não existe no pacote continua sem essa recuperação e reprova a saída.
+- `sugestao` de lacuna que contradiz o próprio esquema (origem hipótese com valor, valor sem origem em evidência, sem regra estruturada, tipo do valor incompatível com a natureza da regra) é descartada e a lacuna fica sem sugestão. A sugestão é enriquecimento opcional. A contagem vai para `recuperacoesDaSaida` na auditoria, sem conteúdo.

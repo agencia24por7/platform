@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { catalogoParaModelo } from './catalogo/compacto.ts';
+import { catalogoGoogle } from './catalogo/google.ts';
+import { descartarSugestoesIncoerentes, marcarHipotesesSemEvidencia, type RecuperacoesDaSaida } from './recuperacaoDaSaida.ts';
+
+const novo = (): RecuperacoesDaSaida => ({ sugestoesDescartadas: 0, hipotesesMarcadas: 0 });
+const regra = { natureza: 'regra', categoria: 'tom', chave: 'tom_de_voz', escopo: 'global' };
+
+describe('recuperação da forma da saída', () => {
+  it('descarta a sugestão contraditória e mantém a lacuna', () => {
+    const contador = novo();
+    const saida = descartarSugestoesIncoerentes(
+      { lacunas: { itens: [{ id: 'l1', regra, sugestao: { valor: { texto: 'x' }, origem: 'hipotese', evidencias: [], justificativa: 'j' } }] } },
+      contador,
+    ) as { lacunas: { itens: Array<Record<string, unknown>> } };
+    assert.equal(contador.sugestoesDescartadas, 1);
+    assert.equal('sugestao' in saida.lacunas.itens[0]!, false);
+    assert.equal(saida.lacunas.itens[0]!['id'], 'l1');
+  });
+
+  it('descarta a sugestão sem regra estruturada e mantém a coerente', () => {
+    const contador = novo();
+    const coerente = { valor: null, origem: 'hipotese', evidencias: [], justificativa: 'sem sugestão' };
+    const saida = descartarSugestoesIncoerentes({ lacunas: { itens: [{ id: 'a', sugestao: coerente }, { id: 'b', regra, sugestao: coerente }] } }, contador) as {
+      lacunas: { itens: Array<Record<string, unknown>> };
+    };
+    assert.equal(contador.sugestoesDescartadas, 1);
+    assert.equal('sugestao' in saida.lacunas.itens[0]!, false);
+    assert.deepEqual(saida.lacunas.itens[1]!['sugestao'], coerente);
+  });
+
+  it('afirmação sem evidência vira hipótese, nunca o contrário', () => {
+    const contador = novo();
+    const saida = marcarHipotesesSemEvidencia(
+      { a: { texto: 't', evidencias: [], hipotese: false }, b: { texto: 't', evidencias: [{ urn: 'x' }], hipotese: false } },
+      contador,
+    ) as Record<string, { hipotese: boolean }>;
+    assert.equal(saida['a']!.hipotese, true);
+    assert.equal(saida['b']!.hipotese, false);
+    assert.equal(contador.hipotesesMarcadas, 1);
+  });
+});
+
+describe('catálogo compacto com limites', () => {
+  it('mostra itens e caracteres das listas do Google e o limite dos textos', () => {
+    const linhas = Object.values(catalogoParaModelo(catalogoGoogle).secoes).flat();
+    assert.ok(linhas.some((l) => l.startsWith('ad_descriptions:lista{2-4x90}!')), 'descrições');
+    assert.ok(linhas.some((l) => l.startsWith('ad_headlines:lista{3-15x30}')), 'títulos');
+    assert.ok(linhas.some((l) => l.startsWith('ad_path1:texto{x15}')), 'caminho');
+  });
+});

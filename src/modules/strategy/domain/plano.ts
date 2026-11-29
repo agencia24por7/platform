@@ -445,7 +445,7 @@ export type RegraDaLacuna = z.infer<typeof esquemaRegraDaLacuna>;
 const esquemaValorDaSugestao = z.union([ValorSchema, z.strictObject({ texto: texto(400) })]);
 export type ValorDaSugestao = z.infer<typeof esquemaValorDaSugestao>;
 
-const esquemaSugestaoDaLacuna = z
+export const esquemaSugestaoDaLacuna = z
   .strictObject({
     valor: esquemaValorDaSugestao.nullable(),
     origem: z.enum(ORIGENS_DA_SUGESTAO),

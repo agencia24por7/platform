@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { lerUrn } from '../../brain/domain/urn.ts';
 import type { PacoteDeLeitura } from './pacote.ts';
+import { descartarSugestoesIncoerentes, marcarHipotesesSemEvidencia, type RecuperacoesDaSaida } from './recuperacaoDaSaida.ts';
 
 export const PADRAO_DO_CODIGO_CURTO = /^e[1-9][0-9]{0,4}$/;
 
@@ -119,12 +120,15 @@ function descartarRefsDesconhecidos(valor: unknown, codigos: CodigosDoPacote, co
   return saida;
 }
 
-export function esquemaQueAceitaCodigos<T>(esquema: z.ZodType<T>, codigos: CodigosDoPacote, aoDescartar?: AoDescartarRefs, aoObservar?: AoObservarRefsMalformadas): z.ZodType<T> {
+export function esquemaQueAceitaCodigos<T>(esquema: z.ZodType<T>, codigos: CodigosDoPacote, aoDescartar?: AoDescartarRefs, aoObservar?: AoObservarRefsMalformadas, aoRecuperar?: (recuperacoes: RecuperacoesDaSaida) => void): z.ZodType<T> {
   return z.preprocess((valor) => {
     const contador: ContadorDeRefs = { descartados: 0, malformadas: {} };
-    const verificado = descartarRefsDesconhecidos(valor, codigos, contador, 0);
+    const recuperacoes: RecuperacoesDaSaida = { sugestoesDescartadas: 0, hipotesesMarcadas: 0 };
+    const verificado = descartarRefsDesconhecidos(marcarHipotesesSemEvidencia(valor, recuperacoes), codigos, contador, 0);
     if (contador.descartados > 0) aoDescartar?.(contador.descartados);
     if (Object.keys(contador.malformadas).length > 0) aoObservar?.(contador.malformadas);
-    return traduzirCodigosParaUrn(verificado, codigos);
+    const recuperado = descartarSugestoesIncoerentes(traduzirCodigosParaUrn(verificado, codigos), recuperacoes);
+    if (recuperacoes.sugestoesDescartadas > 0 || recuperacoes.hipotesesMarcadas > 0) aoRecuperar?.(recuperacoes);
+    return recuperado;
   }, esquema) as unknown as z.ZodType<T>;
 }
