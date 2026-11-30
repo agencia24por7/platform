@@ -5,7 +5,7 @@ import type { ApresentacaoDeEstado } from './apresentacao.ts';
 const numero = new Intl.NumberFormat('pt-BR');
 
 export const AVISO_DA_PESQUISA =
-  'A pesquisa de mercado usa a busca na web do fornecedor da chave guardada, com custo próprio de busca além dos tokens. Ela envia ao fornecedor só o nome fantasia, o site, o setor e a praça do cliente (e os concorrentes cadastrados). Metas, orçamento e demais textos do Brain não são enviados.';
+  'A pesquisa de mercado usa a busca na web do fornecedor da chave guardada, com custo próprio de busca além dos tokens. Ela NÃO envia a marca nem o site do cliente (trocados por "a empresa"), mas envia a descrição do negócio, o setor, a praça, até 8 produtos, o público-alvo, o diferencial e os concorrentes cadastrados. Esses textos são livres: não coloque nome de pessoa neles. Consultas derivadas deles também vão ao Google Notícias e, se a organização tiver a conexão Apify, ao Apify (busca do Google e hashtag agregada do Instagram). Metas, orçamento e demais textos do Brain não são enviados.';
 
 export type CampoDeTeto = {
   readonly nome: keyof TetosDePesquisa;

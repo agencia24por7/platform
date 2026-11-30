@@ -11,7 +11,9 @@ describe('visão da pesquisa de mercado na configuração de IA', () => {
     assert.equal(visao.acaoDoInterruptor.ligar, true);
     assert.match(visao.aviso, /busca na web/);
     assert.match(visao.aviso, /custo próprio/);
-    assert.match(visao.aviso, /nome fantasia, o site, o setor e a praça/);
+    assert.match(visao.aviso, /NÃO envia a marca nem o site/);
+    assert.match(visao.aviso, /descrição do negócio/);
+    assert.match(visao.aviso, /Google Notícias e, se a organização tiver a conexão Apify, ao Apify/);
     assert.equal(visao.aviso, AVISO_DA_PESQUISA);
   });
 
