@@ -19,7 +19,7 @@ type Estado = { publicadoEm: Date | null; ultimoHash: string | null; pendente: b
 
 const WORKER = { requestId: 'r', callerFingerprint: 'f', sourceIp: null };
 
-function repositorio(opcoes: { excluidos?: string[]; estado?: Estado | null; coberturaFalha?: boolean; conhecimentoFalha?: boolean; culturaFalha?: boolean } = {}) {
+function repositorio(opcoes: { excluidos?: string[]; estado?: Estado | null; coberturaFalha?: boolean; conhecimentoFalha?: boolean; culturaFalha?: boolean; mercadoFalha?: boolean } = {}) {
   const chamadas: Chamadas = {};
   const conta = (nome: string) => { chamadas[nome] = (chamadas[nome] ?? 0) + 1; };
   let estado = opcoes.estado ?? null;
@@ -57,6 +57,11 @@ function repositorio(opcoes: { excluidos?: string[]; estado?: Estado | null; cob
       conta('carregarSinaisDeCultura');
       if (opcoes.culturaFalha) throw new Error('banco fora');
       return fx.sinaisDeCultura();
+    },
+    async carregarAchadosDeMercado() {
+      conta('carregarAchadosDeMercado');
+      if (opcoes.mercadoFalha) throw new Error('banco fora');
+      return fx.achadosDeMercado();
     },
     async gravarDesempenho(_c: unknown, medicao: { linhas: readonly unknown[]; medidos: readonly unknown[] }) { conta('gravarDesempenho'); desempenhoGravado.push(medicao); },
   };
@@ -194,7 +199,7 @@ describe('API de leitura do brain (serviço)', () => {
     const repo = repositorio();
     const { s } = servico({ repo });
     await s.catalogo(fx.CLIENTE, { limite: 200, cursor: null }, WORKER);
-    assert.deepEqual(repo.chamadas, { resolverCliente: 1, carregarInventario: 1, carregarConhecimento: 1, carregarSinaisDeCultura: 1 });
+    assert.deepEqual(repo.chamadas, { resolverCliente: 1, carregarInventario: 1, carregarConhecimento: 1, carregarSinaisDeCultura: 1, carregarAchadosDeMercado: 1 });
   });
 
   it('conhecimento que falha ao carregar deixa o provedor indisponível sem derrubar o catálogo', async () => {
@@ -222,6 +227,28 @@ describe('API de leitura do brain (serviço)', () => {
     const culturais = r.value.entradas.filter((e) => e.provedor === 'culture');
     assert.equal(culturais.length, 6);
     assert.ok(!culturais.some((e) => e.id === 'c0de0007-0000-4000-8000-000000000007'));
+  });
+
+  it('dossiê de mercado que falha ao carregar deixa o provedor indisponível sem derrubar o catálogo', async () => {
+    const { s } = servico({ repo: repositorio({ mercadoFalha: true }) });
+    const r = await s.montar(fx.CLIENTE);
+    assert.ok(r.ok);
+    assert.equal(r.value.provedores.find((p) => p.id === 'market')?.status, 'indisponivel');
+    assert.ok(!r.value.entradas.some((e) => e.tipo.startsWith('market_')));
+    assert.ok(r.value.entradas.some((e) => e.tipo === 'conhecimento_lente'));
+  });
+
+  it('achado de mercado vigente entra no catálogo, o vencido sai e muda o hash do catálogo', async () => {
+    const { s } = servico({ repo: repositorio() });
+    const r = await s.montar(fx.CLIENTE);
+    assert.ok(r.ok);
+    const mercado = r.value.entradas.filter((e) => e.provedor === 'market');
+    assert.equal(mercado.length, 6);
+    assert.ok(!mercado.some((e) => e.id === 'a0de0007-0000-4000-8000-000000000007'));
+    const { s: semMercado } = servico({ repo: repositorio({ mercadoFalha: true }) });
+    const outro = await semMercado.montar(fx.CLIENTE);
+    assert.ok(outro.ok);
+    assert.notEqual(r.value.catalogHash, outro.value.catalogHash);
   });
 
   it('contexto que falha ao carregar não derruba o catálogo', async () => {

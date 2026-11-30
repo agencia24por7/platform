@@ -3,6 +3,8 @@ import { textoSeguro, TEXTO_OMITIDO } from '@/modules/brain/domain/privacidade';
 import type { CarregadorDeContexto, ItemDoContexto } from '@/modules/brain/domain/contexto';
 import { hashEstavel } from '@/modules/brain/domain/jsonEstavel';
 import { criarUrn, idSeguro } from '@/modules/brain/domain/urn';
+import { MOTIVO_DOSSIE_AUSENTE } from '@/modules/brain/domain/mercado';
+import type { EstadoDoProvedor } from '@/modules/brain/domain/snapshot';
 import type { EntradaDoCatalogo } from '@/modules/brain/domain/entrada';
 import type { BrainService } from '@/modules/brain/application/brainService';
 import type { MemberRole } from '@/modules/identity/domain/user';
@@ -17,6 +19,7 @@ import {
   MAXIMO_DE_ITENS_DO_CATALOGO,
   TIPO_DA_ENTRADA_DE_PRODUTO,
   type EntradaDoPacote,
+  type LacunaDoPacote,
   type ItemDoCatalogo,
   type PacoteDeLeitura,
 } from '@/modules/strategy/domain/index';
@@ -37,9 +40,40 @@ export function prioridadeDaEntrada(entrada: Pick<EntradaDoCatalogo, 'tipo' | 'p
   if (TIPOS_DE_REGRA.includes(entrada.tipo)) return 0;
   if (entrada.tipo.startsWith('contexto')) return 1;
   if (entrada.provedor === 'desempenho') return 2;
-  if (entrada.provedor === 'culture') return 3;
-  if (entrada.provedor === 'conhecimento' || entrada.evidencia !== undefined) return 4;
-  return 5;
+  if (entrada.provedor === 'market') return 3;
+  if (entrada.provedor === 'culture') return 4;
+  if (entrada.provedor === 'conhecimento' || entrada.evidencia !== undefined) return 5;
+  return 6;
+}
+
+export const ID_DA_LACUNA_DO_DOSSIE_DE_MERCADO = 'dossie_de_mercado_ausente';
+
+export const DESCRICAO_DO_DOSSIE_INDISPONIVEL = 'Dossiê de mercado indisponível agora (falha de leitura)';
+
+export function lacunasDoBrain(provedores: readonly Pick<EstadoDoProvedor, 'id' | 'status' | 'motivo'>[]): LacunaDoPacote[] {
+  const mercado = provedores.find((provedor) => provedor.id === 'market');
+  if (mercado === undefined) return [];
+  if (mercado.status === 'indisponivel') {
+    return [
+      {
+        id: ID_DA_LACUNA_DO_DOSSIE_DE_MERCADO,
+        tipo: 'dado_ausente',
+        descricao: `${DESCRICAO_DO_DOSSIE_INDISPONIVEL}: o plano não pode usar evidência de mercado nesta leitura.`,
+        impacto: 'Sem o dossiê de mercado lido, o plano não pode afirmar concorrência, audiência, canais, setor nem regulação com evidência do dossiê.',
+        como_preencher: 'Tentar de novo mais tarde; se persistir, verificar a seção Mercado do Contexto do cliente e a saúde do provedor market.',
+      },
+    ];
+  }
+  if (mercado.status !== 'ok' || mercado.motivo !== MOTIVO_DOSSIE_AUSENTE) return [];
+  return [
+    {
+      id: ID_DA_LACUNA_DO_DOSSIE_DE_MERCADO,
+      tipo: 'dado_ausente',
+      descricao: `${MOTIVO_DOSSIE_AUSENTE}: não há achado de mercado dentro da validade para este cliente.`,
+      impacto: 'Sem pesquisa de mercado vigente, o plano não pode afirmar concorrência, audiência, canais, setor nem regulação com evidência do dossiê.',
+      como_preencher: 'Rodar a pesquisa de mercado na página do cliente (seção Mercado do Contexto) e revisar os achados.',
+    },
+  ];
 }
 
 export function paraEntradaDoPacote(entrada: EntradaDoCatalogo): EntradaDoPacote {
@@ -77,6 +111,7 @@ export function montarPacote(
   lidoEm: Date,
   entradas: readonly EntradaDoCatalogo[],
   limites: { readonly maximoDeEntradas: number; readonly maximoDeBytes: number },
+  lacunas: readonly LacunaDoPacote[] = [],
 ): PacoteDeLeitura {
   const visiveis = aplicarPoliticaDeUso(entradas).entradas;
   let descartadasPorFormato = 0;
@@ -113,6 +148,7 @@ export function montarPacote(
     lidoEm: lidoEm.toISOString(),
     entradas: mantidas,
     catalogo,
+    ...(lacunas.length === 0 ? {} : { lacunas: [...lacunas] }),
     omitidasPorTamanho: validas.length - mantidas.length,
     descartadasPorFormato,
   };
@@ -190,7 +226,7 @@ export function criarLeitorDoBrain(dependencias: DependenciasDoLeitorDoBrain): L
     maximoDeEntradas: dependencias.maximoDeEntradas ?? MAXIMO_DE_ENTRADAS_LIDAS_DO_BRAIN,
     maximoDeBytes: dependencias.maximoDeBytes ?? MAXIMO_DE_BYTES_DO_PACOTE_LIDO,
   };
-  async function lerSnapshot(organizacaoId: string, clienteId: string): Promise<Result<{ readonly entradas: readonly EntradaDoCatalogo[] }, ErroDoBrain>> {
+  async function lerSnapshot(organizacaoId: string, clienteId: string): Promise<Result<{ readonly entradas: readonly EntradaDoCatalogo[]; readonly provedores: readonly EstadoDoProvedor[] }, ErroDoBrain>> {
     try {
       const snapshot = await dependencias.brain.montarNaOrganizacao(organizacaoId, clienteId, PAPEL_DE_LEITURA_DO_MOTOR);
       if (!snapshot.ok) {
@@ -203,7 +239,7 @@ export function criarLeitorDoBrain(dependencias: DependenciasDoLeitorDoBrain): L
       if (snapshot.value.organizationId !== organizacaoId || snapshot.value.clienteId !== clienteId) {
         return err({ codigo: 'brain_indisponivel', mensagem: 'O Brain devolveu outro cliente.' });
       }
-      return ok({ entradas: snapshot.value.entradas });
+      return ok({ entradas: snapshot.value.entradas, provedores: snapshot.value.provedores ?? [] });
     } catch {
       return err({ codigo: 'brain_indisponivel', mensagem: 'O Brain não respondeu.' });
     }
@@ -249,7 +285,7 @@ export function criarLeitorDoBrain(dependencias: DependenciasDoLeitorDoBrain): L
     async lerPacote(organizacaoId, clienteId): Promise<Result<PacoteDeLeitura, ErroDoBrain>> {
       const snapshot = await lerSnapshot(organizacaoId, clienteId);
       if (!snapshot.ok) return snapshot;
-      const pacote = montarPacote(organizacaoId, clienteId, relogio.agora(), snapshot.value.entradas, limites);
+      const pacote = montarPacote(organizacaoId, clienteId, relogio.agora(), snapshot.value.entradas, limites, lacunasDoBrain(snapshot.value.provedores));
       const lido = esquemaPacoteDeLeitura.safeParse(pacote);
       if (!lido.success) return err({ codigo: 'brain_indisponivel', mensagem: 'O pacote lido do Brain é inválido.' });
       return ok(lido.data);

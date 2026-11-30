@@ -58,6 +58,16 @@ export const DIRETOR_DE_PRODUCAO = definirTarefa({
   raciocinio: 'low',
 });
 
+export const PESQUISA_DE_MERCADO = definirTarefa({
+  chave: 'pesquisa_de_mercado',
+  classe: 'raciocinio_forte',
+  instrucao: 'Pesquise na web, com a busca do fornecedor, os fatos públicos de mercado da lente pedida para o cliente descrito no dado e devolva os achados com a fonte de cada um. Use só o briefing público recebido como dado.',
+  saida: SAIDA_ESTRUTURADA_DA_ESTRATEGIA,
+  orcamento: { passos: 4, tempoMs: 115_000 },
+  raciocinio: 'low',
+  permiteBuscaNaWeb: true,
+});
+
 const COMITES_DE_RACIOCINIO_FORTE: readonly string[] = ['risco_legal', 'marca', 'sparring_criativo', 'cultura', 'producao', 'memoria_e_decisoes'];
 
 export function classeDoComite(chave: string): ClasseDeCapacidade {
@@ -86,6 +96,7 @@ export const TAREFAS_INTERNAS = [
   { chave: JUIZ_DA_ESTRATEGIA.chave, titulo: 'Estratégia: juiz das mudanças pedidas pelo Comitê', classe: JUIZ_DA_ESTRATEGIA.classe },
   { chave: GATE_DA_ESTRATEGIA.chave, titulo: 'Estratégia: conferência de qualidade do plano (Gate)', classe: GATE_DA_ESTRATEGIA.classe },
   { chave: DIRETOR_DE_PRODUCAO.chave, titulo: 'Estratégia: plano de produção (Production Director), por campanha', classe: DIRETOR_DE_PRODUCAO.classe },
+  { chave: PESQUISA_DE_MERCADO.chave, titulo: 'Pesquisa de mercado: dossiê por lente', classe: PESQUISA_DE_MERCADO.classe },
 ] as const;
 
 export const TAREFAS_CONFIGURAVEIS: readonly { readonly chave: string; readonly titulo: string; readonly classe: ClasseDeCapacidade; readonly herdaDe?: string }[] = [

@@ -24,7 +24,15 @@ export type Uso = {
   readonly tokensDeEntradaEmCache: number;
   readonly tokensDeSaida: number;
   readonly passos: number;
+  readonly buscas?: number;
 };
+
+export type BuscaNaWeb = {
+  readonly maxBuscas: number;
+  readonly dominiosBloqueados?: readonly string[];
+};
+
+export type FonteConsultada = { readonly url: string; readonly titulo?: string };
 
 export type FerramentaDoPedido = {
   readonly nome: string;
@@ -43,19 +51,22 @@ export type PedidoAoModelo<S> = {
   readonly raciocinio?: Raciocinio;
   readonly prefixoEstavel?: number;
   readonly chaveDeCache?: string;
+  readonly buscaNaWeb?: BuscaNaWeb;
 };
 
 export type TelemetriaDaChamada = {
-  readonly caminho: 'estruturado' | 'estruturado_relaxado' | 'json_livre';
+  readonly caminho: 'estruturado' | 'estruturado_relaxado' | 'json_livre' | 'busca_na_web';
   readonly finishReason: string;
   readonly tokensDeSaida: number;
   readonly recusaDoEsquema?: 'schema' | 'constraint' | 'too many states';
 };
 
-export type RespostaDoModelo<S> = { readonly saida: S; readonly uso: Uso; readonly telemetria?: TelemetriaDaChamada };
+export type FalhaDoModelo = Failure & { readonly uso?: Uso };
+
+export type RespostaDoModelo<S> = { readonly saida: S; readonly uso: Uso; readonly telemetria?: TelemetriaDaChamada; readonly fontes?: readonly FonteConsultada[] };
 
 export type PortaDeModelo = {
-  gerar<S>(pedido: PedidoAoModelo<S>): Promise<Result<RespostaDoModelo<S>, Failure>>;
+  gerar<S>(pedido: PedidoAoModelo<S>): Promise<Result<RespostaDoModelo<S>, FalhaDoModelo>>;
 };
 
 export type Reserva = {
@@ -86,6 +97,7 @@ export type PedidoDeExecucao<S> = {
   readonly agente?: EscopoDoAgente;
   readonly instrucaoFinal?: string;
   readonly prefixoEstavelDosDados?: number;
+  readonly buscaNaWeb?: BuscaNaWeb;
 };
 
 export type DependenciasDaExecucao = {
@@ -99,12 +111,15 @@ export type DependenciasDaExecucao = {
 };
 
 export type Executor = {
-  executar<S>(pedido: PedidoDeExecucao<S>): Promise<Result<RespostaDoModelo<S>, Failure>>;
+  executar<S>(pedido: PedidoDeExecucao<S>): Promise<Result<RespostaDoModelo<S>, FalhaDoModelo>>;
 };
 
 const SEM_USO: Uso = { tokensDeEntrada: 0, tokensDeEntradaEmCache: 0, tokensDeSaida: 0, passos: 0 };
 const FORNECEDOR_DESLIGADO = failure('forbidden', 'O fornecedor de modelo desta tarefa não está habilitado na plataforma.');
 const CHAVE_NAO_ABRIU = failure('unavailable', 'A chave do fornecedor não pôde ser aberta agora.');
+const BUSCA_NAO_PERMITIDA = failure('validation', 'Esta tarefa de IA não tem permissão para buscar na web.');
+const BUSCA_INVALIDA = failure('validation', 'A busca na web pede maxBuscas inteiro de 1 a 20, dominiosBloqueados em texto e uma tarefa com ao menos 2 passos.');
+export const MAXIMO_DE_BUSCAS_POR_PEDIDO = 20;
 const ESCOPO_DE_OUTRA_ORGANIZACAO = failure('forbidden', 'O escopo do agente não pertence a esta organização.');
 
 export const SEM_MODELO_CONFIGURADO = failure(
@@ -163,6 +178,17 @@ function ferramentasDoPedido(
   }));
 }
 
+function buscaInvalida(busca: BuscaNaWeb, orcamento: Orcamento): boolean {
+  const dominios = busca.dominiosBloqueados;
+  return (
+    !Number.isInteger(busca.maxBuscas) ||
+    busca.maxBuscas < 1 ||
+    busca.maxBuscas > MAXIMO_DE_BUSCAS_POR_PEDIDO ||
+    orcamento.passos < 2 ||
+    (dominios !== undefined && (!Array.isArray(dominios) || dominios.length > 100 || dominios.some((dominio) => typeof dominio !== 'string' || dominio.trim().length === 0)))
+  );
+}
+
 export function createExecutor(deps: DependenciasDaExecucao): Executor {
   const agora = deps.relogio ?? (() => Date.now());
   const avisar: Aviso = deps.avisar ?? (() => undefined);
@@ -179,6 +205,10 @@ export function createExecutor(deps: DependenciasDaExecucao): Executor {
     async executar<S>(pedido: PedidoDeExecucao<S>) {
       const inicio = agora();
       if (pedido.agente && pedido.agente.organizationId !== pedido.organizationId) return err(ESCOPO_DE_OUTRA_ORGANIZACAO);
+      if (pedido.buscaNaWeb !== undefined) {
+        if (pedido.tarefa.permiteBuscaNaWeb !== true) return err(BUSCA_NAO_PERMITIDA);
+        if (buscaInvalida(pedido.buscaNaWeb, pedido.tarefa.orcamento)) return err(BUSCA_INVALIDA);
+      }
 
       const escolhido = await deps.resolver(pedido.organizationId, pedido.tarefa.chave);
       if (!escolhido.ok) return escolhido;
@@ -217,9 +247,10 @@ export function createExecutor(deps: DependenciasDaExecucao): Executor {
         saida: pedido.tarefa.saida,
         orcamento: pedido.tarefa.orcamento,
         raciocinio: pedido.tarefa.raciocinio,
+        ...(pedido.buscaNaWeb === undefined ? {} : { buscaNaWeb: pedido.buscaNaWeb }),
         ferramentas: ferramentasDoPedido(pedido.tarefa as Tarefa<unknown>, pedido.agente, deps.registro, avisar),
       });
-      await fechar(resposta.ok ? 'ok' : resposta.error.code, resposta.ok ? resposta.value.uso : usoDaFalha(resposta.error));
+      await fechar(resposta.ok ? 'ok' : resposta.error.code, resposta.ok ? resposta.value.uso : (resposta.error.uso ?? usoDaFalha(resposta.error)));
       return resposta;
     },
   };

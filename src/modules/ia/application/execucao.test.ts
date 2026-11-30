@@ -125,6 +125,18 @@ describe('execução de tarefa de IA (ADR 0063 §1, §7 e §8)', () => {
     assert.equal(usos[0]!.resultado, 'rate_limited');
   });
 
+  it('falha da porta com uso parcial fecha a reserva com esse uso, e sem uso fecha com zeros', async () => {
+    const parcial = { tokensDeEntrada: 900, tokensDeEntradaEmCache: 0, tokensDeSaida: 50, passos: 2, buscas: 3 };
+    const { executor, usos } = montar({ falhaDaPorta: { ...failure('unavailable', 'fase 2'), uso: parcial } as never });
+    const r = await executor.executar({ organizationId: ORG, tarefa: tarefa(), dados: {}, requestId: 'r1' });
+    assert.equal(r.ok, false);
+    assert.deepEqual(usos[0]!.uso, parcial);
+    assert.equal(usos[0]!.resultado, 'unavailable');
+    const { executor: outro, usos: usosSemUso } = montar({ falhaDaPorta: failure('unavailable', 'x') });
+    await outro.executar({ organizationId: ORG, tarefa: tarefa(), dados: {}, requestId: 'r2' });
+    assert.deepEqual(usosSemUso[0]!.uso, { tokensDeEntrada: 0, tokensDeEntradaEmCache: 0, tokensDeSaida: 0, passos: 0 });
+  });
+
   it('falha da porta com saída já medida registra os tokens gerados, para a contagem não ficar só na reserva', async () => {
     const { executor, usos } = montar({ falhaDaPorta: failure('validation', 'cortada', { tokensDeSaida: '30000' }) });
     await executor.executar({ organizationId: ORG, tarefa: tarefa(), dados: {}, requestId: 'r1' });
@@ -278,6 +290,55 @@ describe('execução de tarefa de IA (ADR 0063 §1, §7 e §8)', () => {
         assert.equal('prefixoEstavel' in pedidos[0]!, false);
         assert.equal('chaveDeCache' in pedidos[0]!, false);
       }
+    });
+  });
+
+  describe('busca na web (ADR 0078 §2)', () => {
+    const comBusca = tarefa({ permiteBuscaNaWeb: true });
+    const busca = { maxBuscas: 5, dominiosBloqueados: ['rede.test'] };
+
+    it('tarefa com permissão repassa a busca à porta; sem pedido de busca a porta não recebe o campo', async () => {
+      const { executor, pedidos } = montar();
+      assert.equal((await executor.executar({ organizationId: ORG, tarefa: comBusca, dados: {}, requestId: 'r1', buscaNaWeb: busca })).ok, true);
+      assert.deepEqual(pedidos[0]!.buscaNaWeb, busca);
+      assert.equal((await executor.executar({ organizationId: ORG, tarefa: comBusca, dados: {}, requestId: 'r2' })).ok, true);
+      assert.equal('buscaNaWeb' in pedidos[1]!, false);
+    });
+
+    it('tarefa sem permissão com pedido de busca falha com validation antes de reservar ou abrir a chave', async () => {
+      const { executor, pedidos, reservas, aberturas } = montar();
+      const r = await executor.executar({ organizationId: ORG, tarefa: tarefa(), dados: {}, requestId: 'r1', buscaNaWeb: busca });
+      assert.equal(r.ok, false);
+      if (!r.ok) assert.equal(r.error.code, 'validation');
+      assert.deepEqual([pedidos.length, reservas.length, aberturas()], [0, 0, 0]);
+    });
+
+    it('maxBuscas fora de 1..20 ou não inteiro, domínio inválido e tarefa de um passo falham com validation', async () => {
+      const { executor, pedidos } = montar();
+      const invalidos = [{ maxBuscas: 0 }, { maxBuscas: 21 }, { maxBuscas: 2.5 }, { maxBuscas: Number.NaN }, { maxBuscas: 3, dominiosBloqueados: [''] }, { maxBuscas: 3, dominiosBloqueados: [42] }];
+      for (const invalido of invalidos) {
+        const r = await executor.executar({ organizationId: ORG, tarefa: comBusca, dados: {}, requestId: 'r1', buscaNaWeb: invalido as never });
+        assert.equal(!r.ok && r.error.code, 'validation', JSON.stringify(invalido));
+      }
+      const umPasso = tarefa({ permiteBuscaNaWeb: true, orcamento: { ...orcamento, passos: 1 } });
+      assert.equal((await executor.executar({ organizationId: ORG, tarefa: umPasso, dados: {}, requestId: 'r1', buscaNaWeb: busca })).ok, false);
+      for (const valido of [1, 20]) assert.equal((await executor.executar({ organizationId: ORG, tarefa: comBusca, dados: {}, requestId: 'r1', buscaNaWeb: { maxBuscas: valido } })).ok, true);
+      assert.equal(pedidos.length, 2);
+    });
+
+    it('definirTarefa assume permiteBuscaNaWeb false e o livro recebe o uso com buscas', async () => {
+      assert.equal(tarefa().permiteBuscaNaWeb, false);
+      const usos: Record<string, unknown>[] = [];
+      const executor = createExecutor({
+        resolver: async () => ok({ fornecedor: 'google', modelo: 'm', abrirChave: async () => ok('k') }),
+        porta: { gerar: async () => ok({ saida: { resumo: 'x' }, uso: { tokensDeEntrada: 1, tokensDeEntradaEmCache: 0, tokensDeSaida: 1, passos: 2, buscas: 3 }, fontes: [{ url: 'https://a.test/' }] }) } as never,
+        registro: criarRegistro([]),
+        fornecedores: ['google'],
+        livro: { reservar: async () => ok('r'), concluir: async (_o, _r, desfecho) => { usos.push(desfecho as never); } },
+      });
+      const r = await executor.executar({ organizationId: ORG, tarefa: comBusca, dados: {}, requestId: 'r1', buscaNaWeb: busca });
+      assert.deepEqual(r.ok && r.value.fontes, [{ url: 'https://a.test/' }]);
+      assert.equal((usos[0]!.uso as { buscas: number }).buscas, 3);
     });
   });
 });
