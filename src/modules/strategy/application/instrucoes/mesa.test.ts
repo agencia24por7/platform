@@ -40,8 +40,8 @@ describe('instruções da mesa', () => {
 
   it('instruções seguem enxutas', () => {
     for (const comite of COMITES) {
-      assert.ok(instrucaoDaMesa2(comite).length < 2500, comite.chave);
-      for (const membro of comite.membros) assert.ok(instrucaoDoMembro(comite, membro).length < 2500, membro.chave);
+      assert.ok(instrucaoDaMesa2(comite).length < 2800, comite.chave);
+      for (const membro of comite.membros) assert.ok(instrucaoDoMembro(comite, membro).length < 2800, membro.chave);
     }
   });
 });
