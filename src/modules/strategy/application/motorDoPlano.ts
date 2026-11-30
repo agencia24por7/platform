@@ -445,7 +445,7 @@ function motivoDoEsquema(erro: { readonly issues: readonly { readonly path: read
   };
 }
 
-function motivoDaFalhaDeIA(erro: { readonly codigo: string; readonly mensagem: string }): MotivoDaFalha {
+function motivoDaFalhaDeIA(erro: { readonly codigo: string; readonly mensagem: string; readonly telemetria?: { readonly primeiroProblema?: string } }): MotivoDaFalha {
   if (erro.codigo === 'saida_invalida' && /\[saida:truncada\]$/.test(erro.mensagem)) {
     return { motivo: 'ia:saida_invalida:saida:truncada', problemas: [MENSAGEM_DE_TRUNCAMENTO], truncada: true };
   }
@@ -459,7 +459,9 @@ function motivoDaFalhaDeIA(erro: { readonly codigo: string; readonly mensagem: s
       const corte = item.lastIndexOf(':');
       return corte < 0 ? problemaDoEsquema(item, '') : problemaDoEsquema(item.slice(0, corte), item.slice(corte + 1));
     });
-  return { motivo: `ia:${erro.codigo}:${caminhos}`, problemas };
+  const regra = erro.telemetria?.primeiroProblema;
+  const comRegra = regra === undefined || problemas.length === 0 ? problemas : [`${problemas[0]}: ${regra}`, ...problemas.slice(1)];
+  return { motivo: `ia:${erro.codigo}:${caminhos}`, problemas: comRegra };
 }
 
 export function pendenciasDoGate(eventos: readonly EventoDaVersao[]): PendenciaDoGate[] {
