@@ -2,7 +2,7 @@
 status: proposed
 date: 2026-11-28
 ---
-# ADR-0077: Pesquisador de mercado: dossiê versionado e rastreável, lido pelo planejador (24K-120)
+# ADR-0078: Pesquisador de mercado: dossiê versionado e rastreável, lido pelo planejador (24K-120)
 
 Complementa os ADRs 0056 (camada Strategy Plan), 0063 e 0064 (camada de IA, chave por organização, uso e teto), 0067 (a Estratégia lê o Brain e envia conteúdo ao fornecedor), 0069 (conduta com o acesso), 0072 (comitês) e 0075 (sinais de cultura: este ADR reaproveita o molde e fecha a lacuna "sem sinal vigente" que o 0075 deixou para a Estratégia). Não supera nenhum.
 

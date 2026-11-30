@@ -165,16 +165,16 @@ export const AGENTE_DE_PLANO = 'agente_de_plano';
 export const AGENTE_DO_GATE = 'gates';
 export const AGENTE_DO_JUIZ = 'juiz';
 
-type OrcamentoDaChamada = { readonly tokensMaximos: number; readonly tempoMaximoMs: number };
+type OrcamentoDaChamada = { readonly tempoMaximoMs: number };
 
-const ORCAMENTO_DO_COMITE: OrcamentoDaChamada = { tokensMaximos: 5_000, tempoMaximoMs: 90_000 };
+const ORCAMENTO_DO_COMITE: OrcamentoDaChamada = { tempoMaximoMs: 90_000 };
 
 export const ORCAMENTO_DA_IA: Readonly<Record<TarefaDeIA, OrcamentoDaChamada>> = {
-  strategy_plan: { tokensMaximos: 6_500, tempoMaximoMs: 115_000 },
+  strategy_plan: { tempoMaximoMs: 115_000 },
   comite: ORCAMENTO_DO_COMITE,
-  juiz: { tokensMaximos: 4_500, tempoMaximoMs: 60_000 },
-  gate: { tokensMaximos: 3_000, tempoMaximoMs: 60_000 },
-  diretor_de_producao: { tokensMaximos: 8_000, tempoMaximoMs: 115_000 },
+  juiz: { tempoMaximoMs: 60_000 },
+  gate: { tempoMaximoMs: 60_000 },
+  diretor_de_producao: { tempoMaximoMs: 115_000 },
   ...Object.fromEntries(COMITES.map((comite) => [comite.tarefa, ORCAMENTO_DO_COMITE])),
 };
 
@@ -361,7 +361,6 @@ const MAXIMO_DE_ITENS_NO_MOTIVO = 3;
 const LIMITE_DO_ONDE_NO_MOTIVO = 48;
 const LIMITE_DO_PORQUE_NO_MOTIVO = 200;
 export const MAXIMO_DE_PROBLEMAS_PARA_CORRIGIR = 8;
-export const FATOR_ELASTICO_DE_SAIDA = 1.6;
 export const MENSAGEM_DE_TRUNCAMENTO = 'a resposta anterior foi cortada por tamanho: seja mais conciso, mantenha só o pedido';
 const MAXIMO_DE_CHAMADAS_NA_AUDITORIA = 8;
 export const LIMITE_DE_CARACTERES_DO_CORRIGIR = 800;
@@ -651,11 +650,10 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     throw new FalhaDaEtapa('interno', true);
   }
 
-  function orcamentoDaChamada(tarefa: TarefaDeIA, contexto: Contexto): PedidoDeIA<unknown>['orcamento'] {
+  function orcamentoDaChamada(tarefa: TarefaDeIA): PedidoDeIA<unknown>['orcamento'] {
     const base = ORCAMENTO_DA_IA[tarefa] as OrcamentoDaChamada | undefined;
     if (base === undefined) throw new FalhaDaEtapa('interno', false, false, `tarefa_sem_orcamento:${tarefa}`.slice(0, 80));
-    if (contexto.truncada !== true || tarefa !== 'strategy_plan') return base;
-    return { tokensMaximos: Math.ceil(base.tokensMaximos * FATOR_ELASTICO_DE_SAIDA), tempoMaximoMs: base.tempoMaximoMs, elastico: true };
+    return base;
   }
 
   async function executarIA<T>(
@@ -688,7 +686,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
         ...extras,
         dados: tarefa === 'strategy_plan' ? dadosComCorrigir(dados, corrigirDaChamada(contexto.corrigir ?? [], chave)) : dados,
         esquema: esquemaDaChamada,
-        orcamento: orcamentoDaChamada(tarefa, contexto),
+        orcamento: orcamentoDaChamada(tarefa),
         organizacaoId: execucao.organizationId,
         clienteId: execucao.clientId,
         execucaoId: execucao.id,

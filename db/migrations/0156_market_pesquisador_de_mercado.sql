@@ -56,7 +56,7 @@ AS $$
 $$;
 
 COMMENT ON FUNCTION core.texto_de_achado_sem_pessoa IS
-  'Defesa final do banco para achados de mercado (24K-120, ADR 0077 §6): falso quando o texto traz caractere de controle ou invisivel (Cc, Cf), @handle, e-mail, telefone brasileiro ou CPF. O achado descreve organizacao e fenomeno publico, nunca pessoa fisica. A validacao completa fica no dominio; esta funcao cobre os padroes inequivocos e nao substitui revisao.';
+  'Defesa final do banco para achados de mercado (24K-120, ADR 0078 §6): falso quando o texto traz caractere de controle ou invisivel (Cc, Cf), @handle, e-mail, telefone brasileiro ou CPF. O achado descreve organizacao e fenomeno publico, nunca pessoa fisica. A validacao completa fica no dominio; esta funcao cobre os padroes inequivocos e nao substitui revisao.';
 
 CREATE TABLE IF NOT EXISTS core.market_research_runs (
   id                     uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -87,7 +87,7 @@ CREATE TABLE IF NOT EXISTS core.market_research_runs (
 );
 
 COMMENT ON TABLE core.market_research_runs IS
-  'Execucao do pesquisador de mercado por cliente (24K-120, ADR 0077 §8): um dossie versionado (versao crescente por cliente, atribuida pelo gatilho). O app so le e solicita (INSERT so das colunas organization_id, client_id e lentes, sempre pendente, por owner, admin ou operator); o worker avanca o estado para a frente e grava contagens, tokens medidos e erro. Ninguem apaga; some com o cliente no expurgo. erro e codigo curto, nunca corpo de resposta.';
+  'Execucao do pesquisador de mercado por cliente (24K-120, ADR 0078 §8): um dossie versionado (versao crescente por cliente, atribuida pelo gatilho). O app so le e solicita (INSERT so das colunas organization_id, client_id e lentes, sempre pendente, por owner, admin ou operator); o worker avanca o estado para a frente e grava contagens, tokens medidos e erro. Ninguem apaga; some com o cliente no expurgo. erro e codigo curto, nunca corpo de resposta.';
 COMMENT ON COLUMN core.market_research_runs.buscas IS 'Buscas realizadas pelo fornecedor nesta execucao; base do teto pesquisa_max_buscas_por_dossie.';
 COMMENT ON COLUMN core.market_research_runs.descartados_pessoa IS 'Achados recusados por descreverem pessoa (@perfil, e-mail, telefone, CPF); so isso, nunca recusa por formato.';
 COMMENT ON COLUMN core.market_research_runs.descartados_invalidos IS 'Achados recusados por forma invalida: data fora do intervalo, URL com credencial, longa ou nao normalizavel, campo vazio ou estranho, recusa do CHECK do banco. Nao inclui pessoa nem falta de fonte.';
@@ -129,7 +129,7 @@ CREATE TABLE IF NOT EXISTS core.client_market_findings (
 );
 
 COMMENT ON TABLE core.client_market_findings IS
-  'Achados do dossie de mercado do cliente (24K-120, ADR 0077 §8): fato publico sobre organizacao ou fenomeno, nunca pessoa fisica, sempre com fonte, data e nota de evidencia atribuida pelo dominio da fonte. Alimentam o provedor market do Brain. Validade obrigatoria de ate 90 dias. So o worker insere (o app nao tem INSERT); o app le e arquiva (UPDATE de arquivado_em, por owner, admin ou operator, gatilho). Conteudo imutavel. Unico por cliente, URL normalizada da fonte, lente e dia observado; alem disso o worker nao grava achado cuja URL normalizada e lente ja exista arquivada para o cliente (NOT EXISTS na mesma instrucao de gravacao), para uma pesquisa de outro dia nao recriar o que a equipe arquivou. Some com o cliente no expurgo.';
+  'Achados do dossie de mercado do cliente (24K-120, ADR 0078 §8): fato publico sobre organizacao ou fenomeno, nunca pessoa fisica, sempre com fonte, data e nota de evidencia atribuida pelo dominio da fonte. Alimentam o provedor market do Brain. Validade obrigatoria de ate 90 dias. So o worker insere (o app nao tem INSERT); o app le e arquiva (UPDATE de arquivado_em, por owner, admin ou operator, gatilho). Conteudo imutavel. Unico por cliente, URL normalizada da fonte, lente e dia observado; alem disso o worker nao grava achado cuja URL normalizada e lente ja exista arquivada para o cliente (NOT EXISTS na mesma instrucao de gravacao), para uma pesquisa de outro dia nao recriar o que a equipe arquivou. Some com o cliente no expurgo.';
 COMMENT ON COLUMN core.client_market_findings.titulo IS 'O gatilho e o CHECK recusam @handle, e-mail, telefone e CPF (tambem em entidade, resumo, trecho e fonte_nome).';
 COMMENT ON COLUMN core.client_market_findings.resumo IS 'Chega ao modelo como conteudo nao confiavel: e dado, nunca instrucao.';
 COMMENT ON COLUMN core.client_market_findings.fonte_url IS 'Link https publico, sem credencial. Fica no app; o catalogo leva so o dominio.';
@@ -329,7 +329,7 @@ ALTER TABLE core.ai_settings
   ADD COLUMN IF NOT EXISTS pesquisa_max_dossies_por_dia integer NOT NULL DEFAULT 5 CHECK (pesquisa_max_dossies_por_dia BETWEEN 1 AND 50),
   ADD COLUMN IF NOT EXISTS pesquisa_ttl_dias integer NOT NULL DEFAULT 30 CHECK (pesquisa_ttl_dias BETWEEN 1 AND 90);
 
-COMMENT ON COLUMN core.ai_settings.pesquisa_ligada IS 'Liga o pesquisador de mercado (24K-120, ADR 0077 §10). Padrao desligada: busca na web e egress e custo novos. Liga e desliga: owner ou admin (gatilho).';
+COMMENT ON COLUMN core.ai_settings.pesquisa_ligada IS 'Liga o pesquisador de mercado (24K-120, ADR 0078 §10). Padrao desligada: busca na web e egress e custo novos. Liga e desliga: owner ou admin (gatilho).';
 COMMENT ON COLUMN core.ai_settings.pesquisa_max_buscas_por_dossie IS 'Teto de buscas por dossie (1 a 200). Muda so o owner (gatilho).';
 COMMENT ON COLUMN core.ai_settings.pesquisa_max_tokens_por_dossie IS 'Teto de tokens medidos por dossie (10 mil a 2 milhoes). Muda so o owner (gatilho).';
 COMMENT ON COLUMN core.ai_settings.pesquisa_max_dossies_por_dia IS 'Teto de dossies por dia e organizacao (1 a 50). Muda so o owner (gatilho).';
@@ -382,7 +382,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION core.ai_settings_pesquisa_escrita IS
-  'BEFORE INSERT OR UPDATE de core.ai_settings, sem SECURITY DEFINER (24K-120, ADR 0077 §10). Mudar pesquisa_max_* ou pesquisa_ttl_dias exige owner; mudar pesquisa_ligada exige owner ou admin; ambos exigem app.user_id na sessao. Gravacao que nao toca as colunas de pesquisa passa sem checagem (as colunas anteriores seguem com o regime do servico). No INSERT, valor igual ao padrao conta como nao tocado. Superusuario e dono passam direto.';
+  'BEFORE INSERT OR UPDATE de core.ai_settings, sem SECURITY DEFINER (24K-120, ADR 0078 §10). Mudar pesquisa_max_* ou pesquisa_ttl_dias exige owner; mudar pesquisa_ligada exige owner ou admin; ambos exigem app.user_id na sessao. Gravacao que nao toca as colunas de pesquisa passa sem checagem (as colunas anteriores seguem com o regime do servico). No INSERT, valor igual ao padrao conta como nao tocado. Superusuario e dono passam direto.';
 
 DROP TRIGGER IF EXISTS ai_settings_pesquisa_escrita ON core.ai_settings;
 CREATE TRIGGER ai_settings_pesquisa_escrita BEFORE INSERT OR UPDATE ON core.ai_settings

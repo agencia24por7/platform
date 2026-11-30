@@ -18,7 +18,7 @@ const disponibilidade = (() => {
 })();
 
 if (disponibilidade && process.env.CI) {
-  describe('Brain: provedor market (migração 0156, ADR 0077 §9)', () => {
+  describe('Brain: provedor market (migração 0156, ADR 0078 §9)', () => {
     it('o Postgres do harness precisa estar disponível e migrado no CI', () => {
       assert.fail(disponibilidade);
     });
@@ -28,7 +28,7 @@ if (disponibilidade && process.env.CI) {
 const urlsDoRepositorio = disponibilidade ? null : urlsDoBanco();
 const motivoSemBanco = disponibilidade ?? 'Postgres do harness sem porta publicada para conexão do repositório';
 
-describe('carregarAchadosDeMercado real contra Postgres (ADR 0077 §9)', { skip: !urlsDoRepositorio && !process.env.CI ? motivoSemBanco : false }, () => {
+describe('carregarAchadosDeMercado real contra Postgres (ADR 0078 §9)', { skip: !urlsDoRepositorio && !process.env.CI ? motivoSemBanco : false }, () => {
   it('cenário completo: vigentes primeiro, arquivado e vencido, limite de 100, isolamento e provedor sem URL', async () => {
     assert.ok(urlsDoRepositorio, motivoSemBanco);
     const { stdout } = await executar(

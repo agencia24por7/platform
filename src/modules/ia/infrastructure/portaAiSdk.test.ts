@@ -19,7 +19,7 @@ const pedido = (extra: Record<string, unknown> = {}) => ({
   sistema: 'Responda só com o objeto.',
   dados: '<dados>\n{}\n</dados>',
   saida: z.object({ ok: z.boolean(), nota: z.number().int() }),
-  orcamento: { passos: 3, tokensDeSaida: 100, tempoMs: 5_000 },
+  orcamento: { passos: 3, tempoMs: 5_000 },
   ferramentas: [],
   ...extra,
 });
@@ -43,8 +43,8 @@ describe('adaptador do AI SDK (ADR 0063 §3)', () => {
   it('devolve a saída validada pelo esquema e o uso de tokens', async () => {
     const { porta: p, chamadas } = porta(async () => texto('{"ok":true,"nota":7}'));
     const r = await p.gerar(pedido());
-    assert.deepEqual(r, { ok: true, value: { saida: { ok: true, nota: 7 }, uso: { tokensDeEntrada: 11, tokensDeEntradaEmCache: 0, tokensDeSaida: 5, passos: 1 }, telemetria: { caminho: 'estruturado', finishReason: 'stop', tokensDeSaida: 5, tetoDeSaida: 100 } } });
-    assert.equal(chamadas[0]!.maxOutputTokens, 100);
+    assert.deepEqual(r, { ok: true, value: { saida: { ok: true, nota: 7 }, uso: { tokensDeEntrada: 11, tokensDeEntradaEmCache: 0, tokensDeSaida: 5, passos: 1 }, telemetria: { caminho: 'estruturado', finishReason: 'stop', tokensDeSaida: 5 } } });
+    assert.equal(chamadas[0]!.maxOutputTokens, undefined);
   });
 
   it('resposta fora do esquema vira falha de validação, sem devolver o texto do modelo', async () => {
@@ -171,7 +171,7 @@ describe('adaptador do AI SDK (ADR 0063 §3)', () => {
       return texto('{"id":"abc","nota":3}');
     });
     const r = await p.gerar(comPattern());
-    assert.deepEqual(r.ok && r.value.telemetria, { caminho: 'estruturado_relaxado', finishReason: 'stop', tokensDeSaida: 5, tetoDeSaida: 100, recusaDoEsquema: 'schema' });
+    assert.deepEqual(r.ok && r.value.telemetria, { caminho: 'estruturado_relaxado', finishReason: 'stop', tokensDeSaida: 5, recusaDoEsquema: 'schema' });
   });
 
   it('cache: depois da recusa do completo, a próxima chamada do mesmo esquema vai direto ao relaxado', async () => {
@@ -237,7 +237,7 @@ describe('adaptador do AI SDK (ADR 0063 §3)', () => {
     });
     const r = await p.gerar(pedido());
     assert.equal(r.ok && r.value.telemetria?.caminho, 'json_livre');
-    assert.deepEqual(r.ok && r.value.telemetria, { caminho: 'json_livre', finishReason: 'stop', tokensDeSaida: 5, tetoDeSaida: 100, recusaDoEsquema: 'schema' });
+    assert.deepEqual(r.ok && r.value.telemetria, { caminho: 'json_livre', finishReason: 'stop', tokensDeSaida: 5, recusaDoEsquema: 'schema' });
     assert.equal(JSON.stringify(r).includes('SEGREDO'), false);
   });
 
@@ -278,7 +278,7 @@ describe('adaptador do AI SDK (ADR 0063 §3)', () => {
     });
     const r = await p.gerar(
       pedido({
-        orcamento: { passos: 2, tokensDeSaida: 100, tempoMs: 5_000 },
+        orcamento: { passos: 2, tempoMs: 5_000 },
         ferramentas: [{ nome: 'catalogo_ler', descricao: 'Lê.', entrada: z.object({ clienteId: z.string() }).strict(), executar: async () => ({ total: 1 }) }],
       }),
     );
@@ -337,7 +337,7 @@ describe('adaptador do AI SDK (ADR 0063 §3)', () => {
     });
     const r = await p.gerar(
       pedido({
-        orcamento: { passos: 2, tokensDeSaida: 100, tempoMs: 5_000 },
+        orcamento: { passos: 2, tempoMs: 5_000 },
         ferramentas: [{ nome: 'catalogo_ler', descricao: 'Lê.', entrada: z.object({ clienteId: z.string() }).strict(), executar: async () => ({}) }],
       }),
     );
@@ -397,7 +397,7 @@ describe('adaptador do AI SDK (ADR 0063 §3)', () => {
     });
   });
 
-  describe('busca na web em duas fases (ADR 0077 §2, §3 e §7)', () => {
+  describe('busca na web em duas fases (ADR 0078 §2, §3 e §7)', () => {
     const fonte = (url: string, title = 'Página') => ({ type: 'source' as const, sourceType: 'url' as const, id: url, url, title });
     const chamadaDeBusca = (id: string) => ({ type: 'tool-call' as const, toolCallId: id, toolName: 'web_search', input: '{}', providerExecuted: true });
     const resultadoDeBusca = (id: string) => [chamadaDeBusca(id), { type: 'tool-result' as const, toolCallId: id, toolName: 'web_search', result: [], providerExecuted: true }];

@@ -214,7 +214,7 @@ describe('tarefa de IA diretor_de_producao', () => {
     assert.equal(DIRETOR_DE_PRODUCAO.ferramentas.length, 0);
     assert.ok(TAREFAS_CONFIGURAVEIS.some((tarefa) => tarefa.chave === 'diretor_de_producao' && tarefa.herdaDe === undefined));
     assert.equal(TAREFAS_REGISTRADAS.get('diretor_de_producao'), DIRETOR_DE_PRODUCAO);
-    assert.ok(ORCAMENTO_DA_IA.diretor_de_producao.tokensMaximos <= DIRETOR_DE_PRODUCAO.orcamento.tokensDeSaida);
+    assert.equal(ORCAMENTO_DA_IA.diretor_de_producao.tempoMaximoMs, DIRETOR_DE_PRODUCAO.orcamento.tempoMs);
     assert.ok(INSTRUCAO_DO_DIRETOR_DE_PRODUCAO.includes(REGRAS_COMUNS));
     assert.ok(INSTRUCAO_DO_DIRETOR_DE_PRODUCAO.length < 4000);
   });

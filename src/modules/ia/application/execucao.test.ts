@@ -4,14 +4,14 @@ import { z } from 'zod';
 
 await import('../../brain/testes/ganchos.ts');
 const { createExecutor, SEM_MODELO_CONFIGURADO, LIMITE_DE_CHAMADAS_DE_FERRAMENTA_POR_PEDIDO } = await import('./execucao.ts');
-const { definirTarefa, dadosDelimitados, fornecedoresHabilitados, prefixoEstavelDosDados, textoDosDados, MINIMO_DO_PREFIXO_ESTAVEL, TETO_DO_ORCAMENTO } = await import('../domain/tarefa.ts');
+const { definirTarefa, dadosDelimitados, fornecedoresHabilitados, prefixoEstavelDosDados, textoDosDados, MINIMO_DO_PREFIXO_ESTAVEL, TETO_DO_ORCAMENTO, RESERVA_DE_SAIDA_POR_PASSO } = await import('../domain/tarefa.ts');
 const { criarRegistro, definirFerramenta } = await import('../domain/ferramenta.ts');
 const { ok, err } = await import('../../../shared/result/result.ts');
 const { failure } = await import('../../../shared/result/failure.ts');
 
 const ORG = 'org-a';
 const CHAVE_DO_FORNECEDOR = 'chave-do-fornecedor-de-teste';
-const orcamento = { passos: 3, tokensDeSaida: 200, tempoMs: 5_000 };
+const orcamento = { passos: 3, tempoMs: 5_000 };
 const tarefa = (extra: Record<string, unknown> = {}) =>
   definirTarefa({ chave: 'resumo_de_teste', classe: 'rapido_e_barato' as const, instrucao: 'Resuma.', saida: z.object({ resumo: z.string() }), orcamento, ...extra });
 
@@ -112,7 +112,7 @@ describe('execução de tarefa de IA (ADR 0063 §1, §7 e §8)', () => {
   it('registra uso só com contagens, sem chave, sem dado e sem resposta', async () => {
     const { executor, usos, reservas } = montar();
     await executor.executar({ organizationId: ORG, tarefa: tarefa(), dados: { segredoDoCliente: 'faturamento confidencial' }, requestId: 'req-1' });
-    assert.deepEqual(reservas[0], { organizationId: ORG, tarefa: 'resumo_de_teste', fornecedor: 'google', modelo: 'modelo-x', tokensReservados: 600, requestId: 'req-1' });
+    assert.deepEqual(reservas[0], { organizationId: ORG, tarefa: 'resumo_de_teste', fornecedor: 'google', modelo: 'modelo-x', tokensReservados: RESERVA_DE_SAIDA_POR_PASSO * orcamento.passos, requestId: 'req-1' });
     assert.deepEqual(usos[0], { organizationId: ORG, reservaId: 'reserva-1', resultado: 'ok', uso: { tokensDeEntrada: 10, tokensDeEntradaEmCache: 6, tokensDeSaida: 4, passos: 1 }, duracaoMs: 0 });
     const texto = JSON.stringify([usos, reservas]);
     for (const proibido of [CHAVE_DO_FORNECEDOR, 'faturamento confidencial', 'feito']) assert.equal(texto.includes(proibido), false);
@@ -135,6 +135,15 @@ describe('execução de tarefa de IA (ADR 0063 §1, §7 e §8)', () => {
     const { executor: outro, usos: usosSemUso } = montar({ falhaDaPorta: failure('unavailable', 'x') });
     await outro.executar({ organizationId: ORG, tarefa: tarefa(), dados: {}, requestId: 'r2' });
     assert.deepEqual(usosSemUso[0]!.uso, { tokensDeEntrada: 0, tokensDeEntradaEmCache: 0, tokensDeSaida: 0, passos: 0 });
+  });
+
+  it('falha da porta com saída já medida registra os tokens gerados, para a contagem não ficar só na reserva', async () => {
+    const { executor, usos } = montar({ falhaDaPorta: failure('validation', 'cortada', { tokensDeSaida: '30000' }) });
+    await executor.executar({ organizationId: ORG, tarefa: tarefa(), dados: {}, requestId: 'r1' });
+    assert.equal((usos[0]!.uso as { tokensDeSaida: number }).tokensDeSaida, 30_000);
+    const semMedida = montar({ falhaDaPorta: failure('unavailable', 'fora', { tokensDeSaida: 'x' }) });
+    await semMedida.executor.executar({ organizationId: ORG, tarefa: tarefa(), dados: {}, requestId: 'r1' });
+    assert.equal((semMedida.usos[0]!.uso as { tokensDeSaida: number }).tokensDeSaida, 0);
   });
 
   it('teto ou IA desligada bloqueia antes de abrir a chave e de chamar o modelo', async () => {
@@ -236,7 +245,7 @@ describe('execução de tarefa de IA (ADR 0063 §1, §7 e §8)', () => {
 
   it('tarefa com orçamento acima do teto, chave fora do padrão ou instrução vazia não é definida', () => {
     assert.throws(() => tarefa({ orcamento: { ...orcamento, passos: TETO_DO_ORCAMENTO.passos + 1 } }), /orçamento/);
-    assert.throws(() => tarefa({ orcamento: { ...orcamento, tokensDeSaida: 0 } }), /orçamento/);
+    assert.throws(() => tarefa({ orcamento: { ...orcamento, tempoMs: 0 } }), /orçamento/);
     assert.throws(() => tarefa({ orcamento: { ...orcamento, tempoMs: 600_000 } }), /orçamento/);
     assert.throws(() => tarefa({ chave: 'Chave Ruim' }), /padrão/);
     assert.throws(() => tarefa({ instrucao: '  ' }), /instrução/);
@@ -284,7 +293,7 @@ describe('execução de tarefa de IA (ADR 0063 §1, §7 e §8)', () => {
     });
   });
 
-  describe('busca na web (ADR 0077 §2)', () => {
+  describe('busca na web (ADR 0078 §2)', () => {
     const comBusca = tarefa({ permiteBuscaNaWeb: true });
     const busca = { maxBuscas: 5, dominiosBloqueados: ['rede.test'] };
 

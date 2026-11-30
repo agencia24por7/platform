@@ -60,7 +60,7 @@ const agente = {
   requestId: 'contrato-0001',
   sourceIp: null,
 };
-const orcamento = { passos: 4, tokensDeSaida: 400, tempoMs: 60_000 };
+const orcamento = { passos: 4, tempoMs: 60_000 };
 
 const casos = [
   {
@@ -127,7 +127,7 @@ if (process.argv[5] === 'busca') {
     classe: 'rapido_e_barato',
     instrucao: 'Pesquise na web e devolva até três fatos públicos e recentes sobre a organização informada, cada um com a URL da página consultada. Use só o que a busca retornou.',
     saida: z.object({ achados: z.array(z.object({ titulo: z.string(), fonte_url: z.string() })).max(3) }),
-    orcamento: { passos: 4, tokensDeSaida: 1_500, tempoMs: 110_000 },
+    orcamento: { passos: 4, tempoMs: 110_000 },
     permiteBuscaNaWeb: true,
   });
   const resultado = await executor.executar({

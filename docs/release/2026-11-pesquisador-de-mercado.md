@@ -1,11 +1,11 @@
-# Release: pesquisador de mercado, sinais coletados e métricas internas do plano (ADR 0077, 24K-120)
+# Release: pesquisador de mercado, sinais coletados e métricas internas do plano (ADR 0078, 24K-120)
 
 Acompanha o merge `dev` → `main` que carregar a 24K-120. Segue o ADR 0034; não altera a ordem das camadas de infra dos outros roteiros.
 
 ## O que entra
 
 - Pesquisador de mercado: dossiê versionado e rastreável por cliente, lido pelo planejador pelo provedor `market` do Brain. Seção "Mercado" no Contexto do cliente e configuração na área de IA.
-- Foco no mercado: a pesquisa parte da descrição do negócio, não da marca nem do site (ADR 0077 §11).
+- Foco no mercado: a pesquisa parte da descrição do negócio, não da marca nem do site (ADR 0078 §11).
 - Coletores de sinais: Google Notícias (sem chave) e, só se a organização tiver conexão `apify` ativa, busca do Google e hashtag do Instagram agregada (sem dado pessoal).
 - Métricas internas do plano: `nota_geral` de cada membro do comitê e tokens por passo, só em `core.strategy_plan_metricas`, sem leitura pela aplicação. Leitor de operador: `scripts/plano-metricas.ts`.
 - Fluxo n8n `n8n/workflows/plataforma/market-avancar-execucoes.json` e rota de worker `POST /api/v0/market/execucoes/avancar`.
@@ -37,7 +37,7 @@ Acompanha o merge `dev` → `main` que carregar a 24K-120. Segue o ADR 0034; nã
 
 ## Reversão
 
-Migrações aditivas: a imagem anterior roda no esquema novo. Para parar só a pesquisa: `pesquisa_ligada = false` e desativar o fluxo n8n de mercado. Desfazer as tabelas exige decisão humana (ADR 0034 §6) e está descrito no ADR 0077 (Rollback).
+Migrações aditivas: a imagem anterior roda no esquema novo. Para parar só a pesquisa: `pesquisa_ligada = false` e desativar o fluxo n8n de mercado. Desfazer as tabelas exige decisão humana (ADR 0034 §6) e está descrito no ADR 0078 (Rollback).
 
 ## Não verificado antes deste release
 

@@ -1,7 +1,7 @@
 import { sql } from '@/shared/db/client';
 import { withTenant } from '@/shared/db/tenant';
 import type { ModelosRepository } from '../application/modelosService.ts';
-import { CONFIGURACAO_PADRAO, bloqueioDoDia, type ChaveGuardada, type ConfiguracaoDeIa, type EscolhaDeModelo, type UsoDoDia } from '../domain/modelos.ts';
+import { CONFIGURACAO_PADRAO, bloqueioDoDia, reservaDentroDoTeto, type ChaveGuardada, type ConfiguracaoDeIa, type EscolhaDeModelo, type UsoDoDia } from '../domain/modelos.ts';
 import { PESQUISA_PADRAO, type ConfiguracaoDePesquisaDeIa } from '../domain/pesquisa.ts';
 import type { Fornecedor } from '../domain/tarefa.ts';
 
@@ -197,11 +197,14 @@ export function createModelosRepository(): ModelosRepository {
                                    ELSE greatest(reserved_tokens, input_tokens + output_tokens) END), 0) AS tokens
             FROM core.ai_usage
            WHERE organization_id = ${reserva.organizationId} AND occurred_at >= date_trunc('day', now() AT TIME ZONE 'America/Sao_Paulo') AT TIME ZONE 'America/Sao_Paulo'`) as unknown as UsoRow[];
-        const bloqueio = bloqueioDoDia(configuracaoDe(configuracoes[0]), usoDe(usos[0]), reserva.tokensReservados);
+        const configuracao = configuracaoDe(configuracoes[0]);
+        const usoDoDia = usoDe(usos[0]);
+        const bloqueio = bloqueioDoDia(configuracao, usoDoDia);
         if (bloqueio) return { bloqueio };
+        const tokensReservados = reservaDentroDoTeto(configuracao, usoDoDia, reserva.tokensReservados);
         const criadas = (await tx`
           INSERT INTO core.ai_usage (organization_id, task, provider, model, reserved_tokens, request_id)
-          VALUES (${reserva.organizationId}, ${reserva.tarefa}, ${reserva.fornecedor}, ${reserva.modelo}, ${reserva.tokensReservados}, ${reserva.requestId})
+          VALUES (${reserva.organizationId}, ${reserva.tarefa}, ${reserva.fornecedor}, ${reserva.modelo}, ${tokensReservados}, ${reserva.requestId})
           RETURNING id::text AS id`) as unknown as { id: string }[];
         return { id: criadas[0]!.id };
       });
