@@ -47,9 +47,9 @@ import type { AchadoDoDossie, ConfiguracaoDePesquisa, ExecucaoDePesquisa, NovoAc
 export const MAXIMO_DE_BUSCAS_POR_LENTE = 5;
 export const LEASE_DA_PESQUISA_MS = 300_000;
 export const ORCAMENTO_TOTAL_DO_AVANCO_MS = 240_000;
-export const MARGEM_PARA_NOVA_LENTE_MS = 200_000;
+export const MARGEM_PARA_NOVA_LENTE_MS = 230_000;
 export const MAXIMO_DE_PASSOS_POR_EXECUCAO = 6;
-export const PRAZO_DA_COLETA_MS = 85_000;
+export const PRAZO_DA_COLETA_MS = 110_000;
 export const LIMITE_PADRAO_DE_PESQUISAS = 5;
 export const LIMITE_MAXIMO_DE_PESQUISAS = 20;
 const FUSO_DO_PRODUTO = 'America/Sao_Paulo';
