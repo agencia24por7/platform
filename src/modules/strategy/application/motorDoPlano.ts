@@ -89,6 +89,8 @@ import {
   esquemaQueAceitaCodigos,
   esquemaQueApara,
   reconciliarOrcamento,
+  declararLimitesAusentes,
+  medidasDeLimiteNaoDeclaradas,
   trechoDoGateDoModelo,
   reconciliarTestesDoAjuste,
   reconciliarRascunho,
@@ -1827,14 +1829,28 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     const aplicar = argumentosParaAplicar(consolidacao.argumentos, destinos.value);
     let doGate = reprovouNoGate ? pendenciasDoGate(eventos) : [];
     let planoParaAjustar = plano;
+    let basesDoNaoFaremos: Plano[] = [];
     if (doGate.some((pendencia) => pendencia.texto.startsWith(`${CHAVE_NAO_FAREMOS_PRESERVADO}:`))) {
       const bases = await planosBaseParaRestaurar(execucao, versao);
+      basesDoNaoFaremos = bases;
       const restaurado = restaurarNaoFaremos(plano, bases);
       if (restaurado.restauradas.length > 0 && restaurarNaoFaremos(restaurado.plano, bases).restauradas.length === 0) {
         planoParaAjustar = restaurado.plano;
         doGate = doGate.filter((pendencia) => !pendencia.texto.startsWith(`${CHAVE_NAO_FAREMOS_PRESERVADO}:`));
         anotarRecuperacao(contexto, 'naoFaremosRestaurados', restaurado.restauradas.length);
       }
+    }
+    const limitesPendentes = doGate.filter((pendencia) => pendencia.texto.startsWith('limites_do_cliente:'));
+    const medidasSemLimite = medidasDeLimiteNaoDeclaradas(limitesPendentes.flatMap((pendencia) => pendencia.trechos ?? []));
+    const declaracao = declararLimitesAusentes(planoParaAjustar, medidasSemLimite);
+    if (declaracao.declaradas.length > 0) {
+      planoParaAjustar = declaracao.plano;
+      anotarRecuperacao(contexto, 'lacunasDeLimiteDeclaradas', declaracao.declaradas.length);
+      doGate = doGate.flatMap((pendencia) => {
+        if (!pendencia.texto.startsWith('limites_do_cliente:')) return [pendencia];
+        const restantes = (pendencia.trechos ?? []).filter((trecho) => medidasDeLimiteNaoDeclaradas([trecho]).every((medida) => !declaracao.declaradas.includes(medida)));
+        return restantes.length === 0 ? [] : [{ ...pendencia, trechos: restantes }];
+      });
     }
     const haPontos = aplicar.length > 0 || consolidacao.pendenciasObrigatorias.length > 0 || doGate.length > 0;
     const pontosPorGrupo = haPontos ? distribuirPontos(aplicar, consolidacao.pendenciasObrigatorias, doGate) : new Map<number, PontosDoGrupo>();
@@ -1856,7 +1872,12 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     anotarRecuperacao(contexto, 'campanhasEscaladas', orcamentoReconciliado.campanhasEscaladas ? 1 : 0);
     const testesReconciliados = reconciliarTestesDoAjuste(orcamentoReconciliado.plano, plano);
     anotarRecuperacao(contexto, 'testesContraditoriosRemovidosNoAjuste', testesReconciliados.removidos);
-    const planoAjustado = testesReconciliados.plano;
+    const aposRestauracao = basesDoNaoFaremos.length > 0 ? restaurarNaoFaremos(testesReconciliados.plano, basesDoNaoFaremos) : null;
+    if (aposRestauracao !== null) anotarRecuperacao(contexto, 'naoFaremosRestaurados', aposRestauracao.restauradas.length);
+    const aposRestauracaoDoPlano = aposRestauracao === null ? testesReconciliados.plano : aposRestauracao.plano;
+    const limitesDeclarados = declararLimitesAusentes(aposRestauracaoDoPlano, medidasSemLimite);
+    anotarRecuperacao(contexto, 'lacunasDeLimiteDeclaradas', limitesDeclarados.declaradas.length);
+    const planoAjustado = limitesDeclarados.plano;
     if (!planoSemDadoPessoal(planoAjustado, catalogos, plano.intencao.whatsapp).ok) throw falhaDeIA('saida_invalida', 'dado_pessoal_no_plano_ajustado');
     const referencias = referenciasConferidas(planoAjustado, execucao, await pacoteComAsCitadas(execucao, contexto, planoAjustado, pacote));
     const estado = await estadoDoPlano(execucao);

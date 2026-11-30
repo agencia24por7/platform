@@ -10,6 +10,7 @@ export * from './codigosCurtos.ts';
 export * from './apararTextos.ts';
 export * from './reconciliacaoDoPlano.ts';
 export * from './segmentosDoRascunho.ts';
+export * from './lacunasDeLimite.ts';
 export * from './referencias.ts';
 export * from './impacto.ts';
 export * from './gate/resultado.ts';

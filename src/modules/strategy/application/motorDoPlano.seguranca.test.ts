@@ -596,11 +596,6 @@ describe('motor: bases do "não faremos" pela regra de pessoa, revogação e exe
   }
 
   const roteiroSemTiktok = () => roteiroPadrao({ plano: semTiktok, ajustado: semTiktok });
-  const reprovouPorTiktok = (m: Montagem) => {
-    const checagem = ultimoGate(m).checagens.find((c) => c.chave === 'nao_faremos_preservado')!;
-    assert.equal(checagem.resultado, 'reprovado');
-    assert.ok(checagem.onde.some((o) => o.includes('nf_tiktok')));
-  };
 
   const vigente: Semente = { conteudo: planoCompleto, autor: 'pessoa', status: 'vigente' };
   const afrouxada: Semente = { conteudo: semTiktok, autor: 'agente', status: 'rascunho' };
@@ -654,8 +649,9 @@ describe('motor: bases do "não faremos" pela regra de pessoa, revogação e exe
       }),
     });
     const final = await ate(m);
-    assert.equal(final.erroCodigo, 'gate_reprovado');
-    reprovouPorTiktok(m);
+    assert.ok(gatesReprovadosPorItem(m, 'nf_tiktok').length >= 1, 'o Gate pegou a perda na cadeia da própria execução');
+    assert.equal(final.status, 'concluida');
+    assert.ok(naoFaremosDaUltimaVersao(m).includes('nf_tiktok'));
   });
 });
 
