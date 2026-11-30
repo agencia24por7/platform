@@ -88,6 +88,8 @@ import {
   codigosDoPacote,
   esquemaQueAceitaCodigos,
   esquemaQueApara,
+  reconciliarOrcamentoPorCanal,
+  reconciliarRascunho,
   type CodigosDoPacote,
   type FocoDoPlano,
   urnsDoFoco,
@@ -880,6 +882,12 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     return alinhada.midia;
   }
 
+  function anotarRecuperacao(contexto: Contexto, chave: string, quantidade: number): void {
+    if (quantidade <= 0) return;
+    const acumulado = (contexto.recuperacoesDaSaida ??= {});
+    acumulado[chave] = (acumulado[chave] ?? 0) + quantidade;
+  }
+
   function planoDe(conteudo: unknown): Plano {
     const lido = lerPlano(conteudo);
     if (!lido.ok) throw new FalhaDaEtapa('interno', false);
@@ -1109,7 +1117,10 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     }
     const lido = lerPlano(montarPlanoDeSecoes(intencaoConfiavel, secoes));
     if (!lido.ok) throw falhaDeIA('saida_invalida', motivoDoPlano('plano_fora_do_esquema', lido.error.problemas));
-    const plano = lido.value;
+    const reconciliado = reconciliarRascunho(lido.value);
+    anotarRecuperacao(contexto, 'orcamentoPorCanalRecalculado', reconciliado.orcamentoPorCanalRecalculado ? 1 : 0);
+    anotarRecuperacao(contexto, 'testesDePublicoRemovidos', reconciliado.testesDePublicoRemovidos);
+    const plano = reconciliado.plano;
     if (!planoSemDadoPessoal(plano, catalogos, intencaoConfiavel.whatsapp).ok) throw falhaDeIA('saida_invalida', 'dado_pessoal_no_plano');
     const referencias = referenciasConferidas(plano, execucao, await pacoteComAsCitadas(execucao, contexto, plano, pacote));
     const estado = await estadoDoPlano(execucao);
@@ -1790,7 +1801,9 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     if (!respostasDoAjusteSemDadoPessoal(validado.data.respostas).ok) throw falhaDeIA('saida_invalida', 'dado_pessoal_no_ajuste');
     const lido = lerPlano(ajustado.corrente);
     if (!lido.ok) throw falhaDeIA('saida_invalida', motivoDoPlano('plano_ajustado_fora_do_esquema', lido.error.problemas));
-    const planoAjustado = lido.value;
+    const orcamentoReconciliado = reconciliarOrcamentoPorCanal(lido.value);
+    anotarRecuperacao(contexto, 'orcamentoPorCanalRecalculado', orcamentoReconciliado.recalculado ? 1 : 0);
+    const planoAjustado = orcamentoReconciliado.plano;
     if (!planoSemDadoPessoal(planoAjustado, catalogos, plano.intencao.whatsapp).ok) throw falhaDeIA('saida_invalida', 'dado_pessoal_no_plano_ajustado');
     const referencias = referenciasConferidas(planoAjustado, execucao, await pacoteComAsCitadas(execucao, contexto, planoAjustado, pacote));
     const estado = await estadoDoPlano(execucao);

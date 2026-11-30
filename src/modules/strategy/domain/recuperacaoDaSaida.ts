@@ -10,6 +10,7 @@ export type RecuperacoesDaSaida = {
   itensDeAnuncioDescartados: number;
   itensDeAnuncioEncurtados: number;
   camposIncoerentesRemovidos: number;
+  paisDeMetaNormalizados: number;
 };
 
 export const recuperacoesZeradas = (): RecuperacoesDaSaida => ({
@@ -20,6 +21,7 @@ export const recuperacoesZeradas = (): RecuperacoesDaSaida => ({
   itensDeAnuncioDescartados: 0,
   itensDeAnuncioEncurtados: 0,
   camposIncoerentesRemovidos: 0,
+  paisDeMetaNormalizados: 0,
 });
 
 export const houveRecuperacao = (recuperacoes: RecuperacoesDaSaida): boolean => Object.values(recuperacoes).some((quantidade) => quantidade > 0);
@@ -165,5 +167,13 @@ export function removerIdadeMaximaComAudienciaAutomatica(valor: unknown, contado
       return { ...secao, campos: mantidos };
     });
     return { ...registro, secoes };
+  });
+}
+
+export function normalizarPaiDeMetaDeNegocio(valor: unknown, contador: RecuperacoesDaSaida): unknown {
+  return percorrer(valor, (registro) => {
+    if (registro['nivel'] !== 'negocio' || registro['pai_id'] === null || registro['pai_id'] === undefined || !('metrica' in registro)) return registro;
+    contador.paisDeMetaNormalizados += 1;
+    return { ...registro, pai_id: null };
   });
 }

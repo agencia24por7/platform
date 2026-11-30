@@ -7,6 +7,7 @@ import {
   houveRecuperacao,
   limitarEvidenciasExcedentes,
   marcarHipotesesSemEvidencia,
+  normalizarPaiDeMetaDeNegocio,
   recuperacoesZeradas,
   removerIdadeMaximaComAudienciaAutomatica,
   type RecuperacoesDaSaida,
@@ -136,10 +137,9 @@ export function esquemaQueAceitaCodigos<T>(esquema: z.ZodType<T>, codigos: Codig
     const verificado = descartarRefsDesconhecidos(marcarHipotesesSemEvidencia(valor, recuperacoes), codigos, contador, 0);
     if (contador.descartados > 0) aoDescartar?.(contador.descartados);
     if (Object.keys(contador.malformadas).length > 0) aoObservar?.(contador.malformadas);
-    const recuperado = removerIdadeMaximaComAudienciaAutomatica(
-      descartarItensDeAnuncioAcimaDoLimite(limitarEvidenciasExcedentes(descartarSugestoesIncoerentes(traduzirCodigosParaUrn(verificado, codigos), recuperacoes), recuperacoes), recuperacoes),
-      recuperacoes,
-    );
+    const traduzido = traduzirCodigosParaUrn(verificado, codigos);
+    const comListasEnxutas = descartarItensDeAnuncioAcimaDoLimite(limitarEvidenciasExcedentes(descartarSugestoesIncoerentes(traduzido, recuperacoes), recuperacoes), recuperacoes);
+    const recuperado = removerIdadeMaximaComAudienciaAutomatica(normalizarPaiDeMetaDeNegocio(comListasEnxutas, recuperacoes), recuperacoes);
     if (houveRecuperacao(recuperacoes)) aoRecuperar?.(recuperacoes);
     return recuperado;
   }, esquema) as unknown as z.ZodType<T>;

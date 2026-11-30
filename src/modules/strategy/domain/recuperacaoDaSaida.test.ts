@@ -7,6 +7,7 @@ import {
   descartarSugestoesIncoerentes,
   limitarEvidenciasExcedentes,
   marcarHipotesesSemEvidencia,
+  normalizarPaiDeMetaDeNegocio,
   recuperacoesZeradas,
   removerIdadeMaximaComAudienciaAutomatica,
 } from './recuperacaoDaSaida.ts';
@@ -137,6 +138,16 @@ describe('recuperação de lacuna, anúncio e Meta', () => {
     assert.deepEqual(removerIdadeMaximaComAudienciaAutomatica(desligada, contador), desligada);
     assert.deepEqual(removerIdadeMaximaComAudienciaAutomatica(sessenta, contador), sessenta);
     assert.equal(contador.camposIncoerentesRemovidos, 0);
+  });
+});
+
+describe('pai de meta de negócio', () => {
+  it('zera pai_id de meta de nível negócio e mantém o da meta de canal', () => {
+    const contador = novo();
+    const meta = (id: string, nivel: string, pai: string | null) => ({ id, nivel, pai_id: pai, metrica: 'm' });
+    const saida = normalizarPaiDeMetaDeNegocio({ metas: [meta('a', 'negocio', 'x'), meta('b', 'canal', 'a'), meta('c', 'negocio', null)] }, contador) as { metas: Array<{ pai_id: string | null }> };
+    assert.deepEqual(saida.metas.map((m) => m.pai_id), [null, 'a', null]);
+    assert.equal(contador.paisDeMetaNormalizados, 1);
   });
 });
 
