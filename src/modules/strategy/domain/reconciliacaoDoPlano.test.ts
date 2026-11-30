@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { planoMinimo } from './fixturesDeTeste.ts';
-import { escalarCampanhasAoTotal, removerTestesQueProibemPlataformaDoPedido, reconciliarOrcamentoPorCanal, reconciliarRascunho, removerTestesDePublicoQueContradizemCampanhas } from './reconciliacaoDoPlano.ts';
+import { escalarCampanhasAoTotal, reconciliarTestesDoAjuste, removerTestesQueProibemPlataformaDoPedido, reconciliarOrcamentoPorCanal, reconciliarRascunho, removerTestesDePublicoQueContradizemCampanhas } from './reconciliacaoDoPlano.ts';
 
 const BRL = (centavos: string) => ({ centavos, moeda: 'BRL' as const });
 
@@ -119,5 +119,19 @@ describe('reconciliação do rascunho', () => {
     assert.equal(reconciliado.estrategia.nao_faremos[0]!.teste, undefined);
     assert.equal(reconciliado.estrategia.nao_faremos[0]!.texto, 'Não usar cookies não essenciais.');
     assert.deepEqual(reconciliado.estrategia.nao_faremos[1]!.teste, { tipo: 'plataforma_proibida', valor: 'tiktok' });
+  });
+
+  it('no ajuste só remove o teste contraditório que é novo ou foi alterado; o que já existia fica para o Gate', () => {
+    const anterior = planoMinimo();
+    anterior.estrategia.nao_faremos = [{ id: 'nf_velho', texto: 'Velho.', teste: { tipo: 'publico_proibido', valor: 'seg_local' } }];
+    const ajustado = planoMinimo();
+    ajustado.estrategia.nao_faremos = [
+      { id: 'nf_velho', texto: 'Velho.', teste: { tipo: 'publico_proibido', valor: 'seg_local' } },
+      { id: 'nf_novo', texto: 'Novo.', teste: { tipo: 'publico_proibido', valor: 'seg_local' } },
+    ];
+    const { plano, removidos } = reconciliarTestesDoAjuste(ajustado, anterior);
+    assert.equal(removidos, 1);
+    assert.deepEqual(plano.estrategia.nao_faremos[0]!.teste, { tipo: 'publico_proibido', valor: 'seg_local' });
+    assert.equal(plano.estrategia.nao_faremos[1]!.teste, undefined);
   });
 });

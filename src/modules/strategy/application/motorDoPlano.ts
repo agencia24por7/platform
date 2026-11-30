@@ -89,6 +89,7 @@ import {
   esquemaQueAceitaCodigos,
   esquemaQueApara,
   reconciliarOrcamento,
+  reconciliarTestesDoAjuste,
   reconciliarRascunho,
   normalizarReferenciasDeSegmento,
   type CodigosDoPacote,
@@ -882,6 +883,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     contexto.valoresNormalizados = (contexto.valoresNormalizados ?? 0) + alinhada.valoresNormalizados;
     anotarRecuperacao(contexto, 'aConfirmarOmitidos', alinhada.aConfirmarOmitidos);
     anotarRecuperacao(contexto, 'foraDoCatalogoRemovidos', alinhada.foraDoCatalogoRemovidos);
+    anotarRecuperacao(contexto, 'inaplicaveisRemovidos', alinhada.inaplicaveisRemovidos);
     return alinhada.midia;
   }
 
@@ -1831,7 +1833,9 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     const orcamentoReconciliado = reconciliarOrcamento(lido.value);
     anotarRecuperacao(contexto, 'orcamentoPorCanalRecalculado', orcamentoReconciliado.orcamentoPorCanalRecalculado ? 1 : 0);
     anotarRecuperacao(contexto, 'campanhasEscaladas', orcamentoReconciliado.campanhasEscaladas ? 1 : 0);
-    const planoAjustado = orcamentoReconciliado.plano;
+    const testesReconciliados = reconciliarTestesDoAjuste(orcamentoReconciliado.plano, plano);
+    anotarRecuperacao(contexto, 'testesContraditoriosRemovidosNoAjuste', testesReconciliados.removidos);
+    const planoAjustado = testesReconciliados.plano;
     if (!planoSemDadoPessoal(planoAjustado, catalogos, plano.intencao.whatsapp).ok) throw falhaDeIA('saida_invalida', 'dado_pessoal_no_plano_ajustado');
     const referencias = referenciasConferidas(planoAjustado, execucao, await pacoteComAsCitadas(execucao, contexto, planoAjustado, pacote));
     const estado = await estadoDoPlano(execucao);

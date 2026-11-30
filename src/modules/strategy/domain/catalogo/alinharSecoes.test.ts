@@ -85,4 +85,25 @@ describe('alinhar a seção do campo à seção do catálogo', () => {
     assert.equal(aConfirmarOmitidos, 1);
     assert.deepEqual(alinhada.plataformas[0]!.secoes[0]!.campos.map((c) => c.campo), ['adset_po_pixel_id', 'adset_name']);
   });
+
+  it('remove campo que não se aplica ao objetivo declarado e mantém o que se aplica', () => {
+    const google = catalogoDaPlataforma(CATALOGOS_DISPONIVEIS, 'google')!;
+    const midia = {
+      plataformas: [
+        {
+          plataforma: 'google',
+          secoes: [{ secao: 'campaign', campos: [{ campo: 'campaign_advertising_channel_type', valor: 'DISPLAY', justificativa: 'j', evidencias: [] }, campo('campaign_bidding_strategy'), campo('campaign_name')] }],
+        },
+      ],
+    };
+    const { midia: alinhada, inaplicaveisRemovidos } = alinharSecoesAoCatalogo(midia, google);
+    assert.equal(inaplicaveisRemovidos, 1);
+    assert.deepEqual(alinhada.plataformas[0]!.secoes.flatMap((s) => s.campos.map((c) => c.campo)).sort(), ['campaign_advertising_channel_type', 'campaign_name']);
+  });
+
+  it('sem objetivo declarado ou fora do catálogo, nenhum campo é removido por aplicabilidade', () => {
+    const google = catalogoDaPlataforma(CATALOGOS_DISPONIVEIS, 'google')!;
+    const midia = { plataformas: [{ plataforma: 'google', secoes: [{ secao: 'campaign', campos: [campo('campaign_bidding_strategy')] }] }] };
+    assert.equal(alinharSecoesAoCatalogo(midia, google).inaplicaveisRemovidos, 0);
+  });
 });
