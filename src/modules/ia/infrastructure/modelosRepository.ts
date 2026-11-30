@@ -3,6 +3,7 @@ import { withTenant } from '@/shared/db/tenant';
 import type { ModelosRepository } from '../application/modelosService.ts';
 import { CONFIGURACAO_PADRAO, bloqueioDoDia, reservaDentroDoTeto, type ChaveGuardada, type ConfiguracaoDeIa, type EscolhaDeModelo, type UsoDoDia } from '../domain/modelos.ts';
 import { PESQUISA_PADRAO, type ConfiguracaoDePesquisaDeIa } from '../domain/pesquisa.ts';
+import { RETOMADA_PADRAO, type ConfiguracaoDeRetomadaDeIa } from '../domain/retomada.ts';
 import type { Fornecedor } from '../domain/tarefa.ts';
 
 type ChaveRow = { provider: Fornecedor; key_label: string; models: string[]; models_listed_at: Date | null; updated_at: Date };
@@ -16,6 +17,7 @@ type PesquisaRow = {
   pesquisa_max_dossies_por_dia: number;
   pesquisa_ttl_dias: number;
 };
+type RetomadaRow = { estagio_ligado: boolean; estagio_validade_dias: number };
 type UsoRow = { chamadas: number; tokens: string | number };
 
 function configuracaoDe(row: ConfiguracaoRow | undefined): ConfiguracaoDeIa {
@@ -32,6 +34,11 @@ function pesquisaDe(row: PesquisaRow | undefined): ConfiguracaoDePesquisaDeIa {
     maxDossiesPorDia: row.pesquisa_max_dossies_por_dia,
     ttlDias: row.pesquisa_ttl_dias,
   };
+}
+
+function retomadaDe(row: RetomadaRow | undefined): ConfiguracaoDeRetomadaDeIa {
+  if (!row) return RETOMADA_PADRAO;
+  return { ligada: row.estagio_ligado, validadeEmDias: row.estagio_validade_dias };
 }
 
 function usoDe(row: UsoRow | undefined): UsoDoDia {
@@ -173,6 +180,22 @@ export function createModelosRepository(): ModelosRepository {
           pesquisa_max_tokens_por_dossie = EXCLUDED.pesquisa_max_tokens_por_dossie,
           pesquisa_max_dossies_por_dia = EXCLUDED.pesquisa_max_dossies_por_dia,
           pesquisa_ttl_dias = EXCLUDED.pesquisa_ttl_dias,
+          updated_by = EXCLUDED.updated_by, updated_at = now()`);
+    },
+
+    async configuracaoDeRetomada(organizationId) {
+      const rows = (await withTenant(organizationId, (tx) => tx`
+        SELECT estagio_ligado, estagio_validade_dias FROM core.ai_settings WHERE organization_id = ${organizationId}`)) as unknown as RetomadaRow[];
+      return retomadaDe(rows[0]);
+    },
+
+    async salvarRetomada(organizationId, retomada, userId) {
+      await withTenant(organizationId, (tx) => tx`
+        INSERT INTO core.ai_settings (organization_id, estagio_ligado, estagio_validade_dias, updated_by)
+        VALUES (${organizationId}, ${retomada.ligada}, ${retomada.validadeEmDias}, ${userId})
+        ON CONFLICT (organization_id) DO UPDATE SET
+          estagio_ligado = EXCLUDED.estagio_ligado,
+          estagio_validade_dias = EXCLUDED.estagio_validade_dias,
           updated_by = EXCLUDED.updated_by, updated_at = now()`);
     },
 
