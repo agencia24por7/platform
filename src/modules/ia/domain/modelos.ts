@@ -95,9 +95,13 @@ export const MENSAGEM_DO_BLOQUEIO: Record<MotivoDoBloqueio, string> = {
   teto_de_tokens: 'A organização atingiu o teto diário de tokens de IA.',
 };
 
-export function bloqueioDoDia(config: ConfiguracaoDeIa, uso: UsoDoDia, tokensDaReserva: number): MotivoDoBloqueio | null {
+export function bloqueioDoDia(config: ConfiguracaoDeIa, uso: UsoDoDia): MotivoDoBloqueio | null {
   if (!config.ligada) return 'desligada';
   if (uso.chamadas >= config.chamadasPorDia) return 'teto_de_chamadas';
-  if (uso.tokens + tokensDaReserva > config.tokensPorDia) return 'teto_de_tokens';
+  if (uso.tokens >= config.tokensPorDia) return 'teto_de_tokens';
   return null;
+}
+
+export function reservaDentroDoTeto(config: ConfiguracaoDeIa, uso: UsoDoDia, tokensDaReserva: number): number {
+  return Math.max(1, Math.min(tokensDaReserva, config.tokensPorDia - uso.tokens));
 }

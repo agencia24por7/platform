@@ -3,7 +3,7 @@ import { failure, type Failure } from '@/shared/result/failure';
 import { err, type Result } from '@/shared/result/result';
 import { executarFerramenta, type EscopoDoAgente, type RegistroDeFerramentas } from '../domain/ferramenta.ts';
 import { createHash } from 'node:crypto';
-import { entradaDoUsuario, instrucaoDoSistema, prefixoEstavelDaEntrada, type Fornecedor, type Orcamento, type Raciocinio, type Tarefa } from '../domain/tarefa.ts';
+import { RESERVA_DE_SAIDA_POR_PASSO, entradaDoUsuario, instrucaoDoSistema, prefixoEstavelDaEntrada, type Fornecedor, type Orcamento, type Raciocinio, type Tarefa } from '../domain/tarefa.ts';
 
 export type ModeloResolvido = {
   readonly fornecedor: Fornecedor;
@@ -49,7 +49,6 @@ export type TelemetriaDaChamada = {
   readonly caminho: 'estruturado' | 'estruturado_relaxado' | 'json_livre';
   readonly finishReason: string;
   readonly tokensDeSaida: number;
-  readonly tetoDeSaida: number;
   readonly recusaDoEsquema?: 'schema' | 'constraint' | 'too many states';
 };
 
@@ -121,8 +120,13 @@ export function chaveDeCacheDoPedido(organizationId: string, sistema: string): s
   return createHash('sha256').update(`${organizationId}|${sistema}`).digest('hex').slice(0, 32);
 }
 
+function usoDaFalha(erro: Failure): Uso {
+  const medido = Number(erro.details?.['tokensDeSaida']);
+  return Number.isFinite(medido) && medido > 0 ? { ...SEM_USO, tokensDeSaida: Math.floor(medido) } : SEM_USO;
+}
+
 export function tokensReservados(orcamento: Orcamento): number {
-  return orcamento.tokensDeSaida * orcamento.passos;
+  return RESERVA_DE_SAIDA_POR_PASSO * orcamento.passos;
 }
 
 export const LIMITE_DE_CHAMADAS_DE_FERRAMENTA_POR_PEDIDO = 10;
@@ -215,7 +219,7 @@ export function createExecutor(deps: DependenciasDaExecucao): Executor {
         raciocinio: pedido.tarefa.raciocinio,
         ferramentas: ferramentasDoPedido(pedido.tarefa as Tarefa<unknown>, pedido.agente, deps.registro, avisar),
       });
-      await fechar(resposta.ok ? 'ok' : resposta.error.code, resposta.ok ? resposta.value.uso : SEM_USO);
+      await fechar(resposta.ok ? 'ok' : resposta.error.code, resposta.ok ? resposta.value.uso : usoDaFalha(resposta.error));
       return resposta;
     },
   };
