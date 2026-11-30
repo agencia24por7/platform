@@ -185,6 +185,13 @@ export function FormularioDeNovoPlano({ clienteId, voltarPara, inicial }: { read
               WhatsApp do cliente: <strong>{modelo.whatsapp.texto}</strong>
             </p>
           )}
+          {modelo.prontidao.indisponivel ? <Aviso texto="Não foi possível conferir as regras e limites do cliente agora. Tente de novo em instantes." link={null} /> : null}
+          {modelo.prontidao.itens.map((item) => (
+            <div key={item.chave}>
+              <Aviso texto={`${item.rotulo}: ${item.motivo} ${item.comoPreencher}`} link={modelo.prontidao.link} />
+              <p className="field__hint">Premissa sugerida: {item.sugestao}</p>
+            </div>
+          ))}
         </Passo>
 
         <Passo indice={2} atual={posicao.passo} id={id('passo-2')} tituloRef={titulo}>
