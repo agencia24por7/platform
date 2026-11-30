@@ -56,6 +56,11 @@ A regra geral: só leva prefixo a chamada que tem outra chamada para ler o que e
 - Causa: o esquema exige id em `^[a-z][a-z0-9_]{0,31}$` e a instrução do redator nunca dizia o formato. Cada recusa refaz o grupo inteiro e gasta as tentativas da etapa.
 - Decisão: a instrução comum do redator passa a dizer o formato de todo `id` e `_id`, e que `teste` de tipo `publico_proibido` leva o id exato de um segmento ou é omitido. O esquema não afrouxa.
 
+### 8. Ponto de divergência dito ao condutor da mesa
+- Achado no teste em produção de 2026-11-30 (plano da Credaz), depois da correção da seção 7: a redação passou e a etapa `comite` falhou por `mesa_invalida:ponto_desconhecido` (mesas de `publicitario` adiada duas vezes e de `buzz_social` falhou). O mesmo código aparece na trilha de 2026-11-28.
+- Causa: `conferirMesa` exige que o `pontoId` de uma divergência seja id de ponto do parecer de um dos membros listados em `membros`, e o id só é único dentro de um parecer. A instrução da mesa pedia o "pontoId em disputa" sem dizer essa regra.
+- Decisão: a instrução comum da mesa diz a regra e manda omitir `pontoId` quando não houver ponto assim. A conferência não afrouxa.
+
 ## Consequências
 - Entrada dos membros: até 35 × 40 KB por rodada passam a ser lidos de cache depois da primeira chamada, no preço de leitura de cache de cada fornecedor. A primeira chamada paga a escrita (na Anthropic, 25% a mais sobre o prefixo).
 - Tempo da etapa `comite`: de um comitê por vez para três, com até seis chamadas simultâneas.

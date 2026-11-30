@@ -16,6 +16,7 @@ import type {
 } from '@/modules/strategy/domain/index';
 import type { Medida } from '@/modules/clients/domain/regras/medida';
 import type { Valor } from '@/modules/clients/domain/regras/valor';
+import type { ConfiguracaoDaRetomada } from '@/modules/strategy/domain/repeticaoDaExecucao';
 
 export const MAXIMO_DE_RESERVAS = 20;
 
@@ -295,6 +296,8 @@ export type RepositorioDeEstrategia = {
   execucoesDoPlano(organizationId: string, planoId: string, limite: number): Promise<readonly Execucao[]>;
   ultimaExecucao(organizationId: string, planoId: string): Promise<Execucao | null>;
   cancelarExecucao(organizationId: string, execucaoId: string, requestId: string): Promise<Result<Execucao, ErroDeEstrategia>>;
+  retomarExecucao(organizationId: string, execucaoId: string, requestId: string): Promise<Result<Execucao, ErroDeEstrategia>>;
+  configuracaoDaRetomada(organizationId: string): Promise<ConfiguracaoDaRetomada>;
   atualizarExecucao(
     organizationId: string,
     execucaoId: string,
@@ -318,10 +321,10 @@ export type TelemetriaDeIA = {
   readonly caminho: string;
   readonly finishReason: string;
   readonly tokensDeSaida: number;
-  readonly tetoDeSaida: number;
   readonly recusaDoEsquema?: string;
   readonly statusHttp?: number;
   readonly tipoDoErro?: string;
+  readonly primeiroProblema?: string;
 };
 
 export type ErroDeIA = { readonly codigo: CodigoDeErroDeIA; readonly mensagem: string; readonly telemetria?: TelemetriaDeIA };
@@ -350,7 +353,7 @@ export type PedidoDeIA<T> = {
   readonly dados: unknown;
   readonly prefixoEstavelDosDados?: number;
   readonly esquema: z.ZodType<T>;
-  readonly orcamento: { readonly tokensMaximos: number; readonly tempoMaximoMs: number; readonly elastico?: boolean };
+  readonly orcamento: { readonly tempoMaximoMs: number };
   readonly organizacaoId: string;
   readonly clienteId: string;
   readonly execucaoId: string;

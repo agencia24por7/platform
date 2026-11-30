@@ -201,7 +201,7 @@ describe('IA: chave do fornecedor, modelo por tarefa, uso e teto (ADR 0064)', { 
       assert.equal(usos(a.org), antes + 1);
       const linha = query(`select task || '|' || provider || '|' || model || '|' || result || '|' || input_tokens || '|' || output_tokens || '|' || steps || '|' || reserved_tokens || '|' || cached_input_tokens
                              from core.ai_usage where organization_id = '${a.org}' order by id desc limit 1`);
-      assert.equal(linha, `${TAREFA}|google|modelo-de-teste-a|ok|12|8|1|207|0`, 'reserva = (200 de saída + 7 de entrada estimada) x 1 passo (ADR 0077)');
+      assert.equal(linha, `${TAREFA}|google|modelo-de-teste-a|ok|12|8|1|16000|0`);
       signOut();
     });
 

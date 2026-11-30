@@ -143,7 +143,7 @@ export const evidencia = z.object({
   fonte: texto(300),
   mercado: texto(40),
   jurisdicao: z.string().regex(/^[a-z]{2,10}$/),
-  dataDaFonte: dataIso,
+  dataDaFonte: dataIso.optional(),
   validoAte: dataIso.optional(),
   verificadoEm: dataIso.optional(),
   obrigatoria: z.boolean(),

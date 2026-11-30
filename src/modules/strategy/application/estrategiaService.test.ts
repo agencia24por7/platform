@@ -224,6 +224,12 @@ function criarRepositorio(estado: Estado): RepositorioDeEstrategia {
       (execucao as { status: string }).status = 'cancelada';
       return ok(execucao);
     },
+    async retomarExecucao() {
+      return err({ codigo: 'invalido', mensagem: 'não usado' });
+    },
+    async configuracaoDaRetomada() {
+      return { ligada: false, validadeEmDias: 10 };
+    },
     async atualizarExecucao() {
       return err({ codigo: 'invalido', mensagem: 'não usado' });
     },

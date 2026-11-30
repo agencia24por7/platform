@@ -3,6 +3,8 @@ import { withTenant } from '@/shared/db/tenant';
 import type { BrainRepository, ClienteResolvido, EstadoDaPublicacao } from '../application/portas.ts';
 import type { EntradaDeConhecimento } from '../domain/conhecimento.ts';
 import type { SinalDeCultura } from '../domain/cultura.ts';
+import { LIMITE_DE_ACHADOS_LIDOS, type AchadoDeMercado } from '../domain/mercado.ts';
+import { paraAchadoDeMercado, type LinhaDeAchado } from './mercadoSql.ts';
 import { LIMITE_DE_SINAIS_LIDOS, paraSinalDeCultura, type LinhaDeSinal } from './culturaSql.ts';
 import type { InventarioDoCliente } from '../domain/inventario.ts';
 import { consultarInventario, montarInventario } from './inventarioSql.ts';
@@ -175,6 +177,18 @@ export function createBrainRepository(): BrainRepository {
          ORDER BY (valido_ate >= ${hoje}::date) DESC, observado_em DESC, id
          LIMIT ${LIMITE_DE_SINAIS_LIDOS}`)) as unknown as LinhaDeSinal[];
       return rows.map(paraSinalDeCultura);
+    },
+
+    async carregarAchadosDeMercado(cliente, hoje): Promise<readonly AchadoDeMercado[]> {
+      const rows = (await withTenant(cliente.organizationId, (tx) => tx`
+        SELECT id, lente, nivel, tipo, entidade, titulo, resumo, fonte_url, fonte_nome, fonte_dominio, classe_da_fonte,
+               publicado_em::text AS publicado_em, observado_em::text AS observado_em, valido_ate::text AS valido_ate,
+               nota_evidencia, criado_em
+          FROM core.client_market_findings
+         WHERE organization_id = ${cliente.organizationId} AND client_id = ${cliente.clienteId} AND arquivado_em IS NULL
+         ORDER BY (valido_ate >= ${hoje}::date) DESC, observado_em DESC, id
+         LIMIT ${LIMITE_DE_ACHADOS_LIDOS}`)) as unknown as LinhaDeAchado[];
+      return rows.map(paraAchadoDeMercado);
     },
 
     async gravarDesempenho(cliente, medicao) {

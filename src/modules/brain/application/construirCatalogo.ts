@@ -1,6 +1,7 @@
 import { avaliarCapacidades, type AvaliacaoDeCapacidade, type DefinicaoDeCapacidade } from '../domain/capacidades.ts';
 import type { EntradaDeConhecimento } from '../domain/conhecimento.ts';
 import type { SinalDeCultura } from '../domain/cultura.ts';
+import type { AchadoDeMercado } from '../domain/mercado.ts';
 import { restringirAoCatalogo, type ContextoParaCatalogo } from '../domain/contexto.ts';
 import { sanearRegras, type RegrasParaCatalogo } from '../domain/regras.ts';
 import { diagnosticarCliente, type ConectorDoDiagnostico, type Diagnostico } from '../domain/diagnostico.ts';
@@ -38,6 +39,7 @@ export type EntradaDaConstrucao = {
   readonly regras?: RegrasParaCatalogo | null;
   readonly conhecimento?: readonly EntradaDeConhecimento[] | null;
   readonly cultura?: readonly SinalDeCultura[] | null;
+  readonly mercado?: readonly AchadoDeMercado[] | null;
 };
 
 export type DependenciasDaConstrucao = {
@@ -152,6 +154,7 @@ export async function construirCatalogo(dependencias: DependenciasDaConstrucao, 
     regras,
     conhecimento: entrada.conhecimento ?? null,
     cultura: entrada.cultura ?? null,
+    mercado: entrada.mercado ?? null,
   };
   const ctxPrimario = contextoDeDescoberta(base);
   const primarios = dependencias.provedores.filter((p) => p.fase === 'primaria');

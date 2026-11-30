@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { SEM_MODELO_CONFIGURADO, type Executor } from '@/modules/ia/application/execucao';
 import { MENSAGEM_DO_BLOQUEIO } from '@/modules/ia/domain/modelos';
-import { TETO_DO_ORCAMENTO, TETO_ELASTICO_DE_SAIDA, prefixoEstavelDosDados, type Orcamento, type Tarefa } from '@/modules/ia/domain/tarefa';
+import { TETO_DO_ORCAMENTO, prefixoEstavelDosDados, type Orcamento, type Tarefa } from '@/modules/ia/domain/tarefa';
 import { COMITE_DA_ESTRATEGIA, DIRETOR_DE_PRODUCAO, GATE_DA_ESTRATEGIA, JUIZ_DA_ESTRATEGIA, PLANO_DE_ESTRATEGIA, TAREFAS_DOS_COMITES } from '@/modules/ia/domain/tarefasInternas';
 import type { Failure } from '@/shared/result/failure';
 import { err, ok, type Result } from '@/shared/result/result';
@@ -48,7 +48,6 @@ export function orcamentoDaCamada(orcamento: PedidoDeIA<unknown>['orcamento'], r
   const dentro = (valor: number, teto: number) => Math.min(Math.max(1, Math.floor(valor)), teto);
   return {
     passos: Math.min(registrado.passos, TETO_DO_ORCAMENTO.passos),
-    tokensDeSaida: dentro(orcamento.tokensMaximos, orcamento.elastico === true ? TETO_ELASTICO_DE_SAIDA : Math.min(registrado.tokensDeSaida, TETO_DO_ORCAMENTO.tokensDeSaida)),
     tempoMs: dentro(Math.max(1000, orcamento.tempoMaximoMs - MARGEM_DA_CAMADA_MS), Math.min(registrado.tempoMs, TETO_DO_ORCAMENTO.tempoMs)),
   };
 }
@@ -71,14 +70,15 @@ export function telemetriaDosDetalhes(detalhes: Readonly<Record<string, string>>
   const recusa = detalhes['recusaDoEsquema'];
   const status = statusHttpValido(detalhes['statusHttp']);
   const tipoDoErro = detalhes['tipoDoErro'];
+  const regra = (detalhes['primeiroProblema'] ?? '').replace(/[^\p{L}\p{N} _.,:;'"()/<>=|+\-]/gu, '').slice(0, 160);
   return {
     caminho: detalhes['caminho']!,
     finishReason: (detalhes['finishReason'] ?? 'desconhecido').replace(/[^a-z_-]/gi, '').slice(0, 30),
     tokensDeSaida: Number(detalhes['tokensDeSaida']) || 0,
-    tetoDeSaida: Number(detalhes['tetoDeSaida']) || 0,
     ...(recusa !== undefined && RECUSAS_CONHECIDAS.includes(recusa) ? { recusaDoEsquema: recusa } : {}),
     ...(status === undefined ? {} : { statusHttp: status }),
     ...(tipoDoErro !== undefined && TIPOS_DE_ERRO_CONHECIDOS.includes(tipoDoErro) ? { tipoDoErro } : {}),
+    ...(regra === '' ? {} : { primeiroProblema: regra }),
   };
 }
 

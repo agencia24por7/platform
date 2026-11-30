@@ -13,7 +13,7 @@ Object.assign(process.env, {
 });
 
 const { selar } = await import('../../brain/domain/entrada.ts');
-const { criarLeitorDoBrain, montarPacote, prioridadeDaEntrada } = await import('./leitorDoBrain.ts');
+const { criarLeitorDoBrain, montarPacote, prioridadeDaEntrada, lacunasDoBrain, ID_DA_LACUNA_DO_DOSSIE_DE_MERCADO } = await import('./leitorDoBrain.ts');
 const { ok, err } = await import('../../../shared/result/result.ts');
 const { failure } = await import('../../../shared/result/failure.ts');
 const { esquemaPacoteDeLeitura } = await import('../domain/pacote.ts');
@@ -124,9 +124,57 @@ describe('montarPacote', () => {
     assert.equal(prioridadeDaEntrada({ tipo: 'limite', provedor: 'regras', evidencia: undefined }), 0);
     assert.equal(prioridadeDaEntrada({ tipo: 'contexto_lista', provedor: 'contexto', evidencia: undefined }), 1);
     assert.equal(prioridadeDaEntrada({ tipo: 'tabela_de_dados', provedor: 'desempenho', evidencia: undefined }), 2);
-    assert.equal(prioridadeDaEntrada({ tipo: 'culture_tendencia', provedor: 'culture', evidencia: undefined }), 3);
-    assert.equal(prioridadeDaEntrada({ tipo: 'conhecimento', provedor: 'conhecimento', evidencia: undefined }), 4);
-    assert.equal(prioridadeDaEntrada({ tipo: 'conexao', provedor: 'conexoes', evidencia: undefined }), 5);
+    assert.equal(prioridadeDaEntrada({ tipo: 'market_setor', provedor: 'market', evidencia: { nota: 'B', categoria: 'benchmark', jurisdicao: 'global', obrigatoria: false } as never }), 3);
+    assert.equal(prioridadeDaEntrada({ tipo: 'culture_tendencia', provedor: 'culture', evidencia: undefined }), 4);
+    assert.equal(prioridadeDaEntrada({ tipo: 'conhecimento', provedor: 'conhecimento', evidencia: undefined }), 5);
+    assert.equal(prioridadeDaEntrada({ tipo: 'conexao', provedor: 'conexoes', evidencia: undefined }), 6);
+  });
+
+  it('market fica entre desempenho e culture no corte por prioridade', () => {
+    const evidencia = { categoria: 'benchmark', nota: 'B', fonte: 'Fonte', mercado: 'mercado', jurisdicao: 'global', dataDaFonte: '2026-11-10', validoAte: '2026-12-10', obrigatoria: false, replicada: false } as const;
+    const todas = [
+      entrada('culture_tendencia', 'c1', { provedor: 'culture', evidencia }),
+      entrada('market_setor', 'm1', { provedor: 'market', evidencia }),
+      entrada('tabela_de_dados', 'd1', { provedor: 'desempenho' }),
+    ];
+    const pacote = montarPacote(ORGANIZACAO_ID, CLIENTE_ID, quando, todas, { maximoDeEntradas: 2, maximoDeBytes: 300_000 });
+    assert.deepEqual(pacote.entradas.map((e) => e.tipo), ['tabela_de_dados', 'market_setor']);
+    assert.equal(pacote.omitidasPorTamanho, 1);
+  });
+
+  it('dossiê de mercado ausente ou vencido vira lacuna estruturada do pacote; só ele, e só com o provedor ok', () => {
+    const motivo = 'Dossiê de mercado ausente ou vencido';
+    const [lacuna, ...resto] = lacunasDoBrain([
+      { id: 'culture', status: 'ok', motivo: 'Radar sem sinal vigente: não há sinal de cultura dentro da validade para este cliente. Não é erro.' },
+      { id: 'market', status: 'ok', motivo },
+    ]);
+    assert.equal(resto.length, 0);
+    assert.equal(lacuna!.id, ID_DA_LACUNA_DO_DOSSIE_DE_MERCADO);
+    assert.equal(lacuna!.tipo, 'dado_ausente');
+    assert.ok(lacuna!.descricao.includes(motivo));
+    assert.deepEqual(lacunasDoBrain([{ id: 'market', status: 'ok', motivo: null }]), []);
+    assert.deepEqual(lacunasDoBrain([{ id: 'culture', status: 'ok', motivo: 'Radar sem sinal vigente' }]), []);
+    assert.deepEqual(lacunasDoBrain([]), []);
+  });
+
+  it('provedor market indisponível gera a mesma lacuna (mesmo id, sem duplicar) com descrição de falha de leitura', () => {
+    for (const motivo of [null, 'Dossiê de mercado ausente ou vencido', 'timeout']) {
+      const lacunas = lacunasDoBrain([{ id: 'market', status: 'indisponivel', motivo }]);
+      assert.equal(lacunas.length, 1);
+      assert.equal(lacunas[0]!.id, ID_DA_LACUNA_DO_DOSSIE_DE_MERCADO);
+      assert.equal(lacunas[0]!.tipo, 'dado_ausente');
+      assert.ok(lacunas[0]!.descricao.startsWith('Dossiê de mercado indisponível agora (falha de leitura)'));
+      assert.ok(esquemaPacoteDeLeitura.safeParse(montarPacote(ORGANIZACAO_ID, CLIENTE_ID, quando, [], limites, lacunas)).success);
+    }
+  });
+
+  it('o pacote carrega a lacuna, valida no esquema e sem lacuna não ganha o campo', () => {
+    const lacunas = lacunasDoBrain([{ id: 'market', status: 'ok', motivo: 'Dossiê de mercado ausente ou vencido' }]);
+    const com = montarPacote(ORGANIZACAO_ID, CLIENTE_ID, quando, [entrada('regra', 'r1', { provedor: 'regras' })], limites, lacunas);
+    assert.deepEqual(com.lacunas, lacunas);
+    assert.ok(esquemaPacoteDeLeitura.safeParse(com).success);
+    const sem = montarPacote(ORGANIZACAO_ID, CLIENTE_ID, quando, [entrada('regra', 'r1', { provedor: 'regras' })], limites);
+    assert.ok(!('lacunas' in sem));
   });
 
   it('estourar o limite corta por prioridade e conta quantas ficaram de fora', () => {
@@ -170,6 +218,23 @@ describe('criarLeitorDoBrain', () => {
       assert.equal(resultado.value.lidoEm, quando.toISOString());
       assert.equal(resultado.value.entradas.length, 1);
     }
+  });
+
+  it('lerPacote devolve a lacuna do dossiê quando o provedor market está ok sem dossiê vigente', async () => {
+    const provedores = [{ id: 'market', versao: 1, status: 'ok', motivo: 'Dossiê de mercado ausente ou vencido', entradas: 0, descartadas: 0 }];
+    const leitor = criarLeitorDoBrain({
+      brain: { async montarNaOrganizacao() { return ok({ organizationId: ORGANIZACAO_ID, clienteId: CLIENTE_ID, entradas: [entrada('regra', 'r1')], provedores } as never); } },
+    });
+    const r = await leitor.lerPacote(ORGANIZACAO_ID, CLIENTE_ID);
+    assert.ok(r.ok);
+    if (!r.ok) return;
+    assert.equal(r.value.lacunas?.length, 1);
+    assert.equal(r.value.lacunas?.[0]?.id, 'dossie_de_mercado_ausente');
+    const comDossie = criarLeitorDoBrain({
+      brain: { async montarNaOrganizacao() { return ok({ organizationId: ORGANIZACAO_ID, clienteId: CLIENTE_ID, entradas: [], provedores: [{ ...provedores[0]!, motivo: null }] } as never); } },
+    });
+    const sem = await comDossie.lerPacote(ORGANIZACAO_ID, CLIENTE_ID);
+    assert.ok(sem.ok && sem.value.lacunas === undefined);
   });
 
   it('entradasPorUrn devolve só as pedidas, sem negada, com restrita só em metadados e sem limite de entradas', async () => {

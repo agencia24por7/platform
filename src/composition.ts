@@ -44,6 +44,7 @@ import { createBrainRepository } from '@/modules/brain/infrastructure/brainRepos
 import { criarBrain } from '@/modules/brain/infrastructure/criarBrain';
 import { ferramentasDoBrain } from '@/modules/brain/interface/ferramentas';
 import { criarIa } from '@/modules/ia/infrastructure/criarIa';
+import { criarMercado } from '@/modules/market/infrastructure/criarMercado';
 import { createDestinoService } from '@/modules/clients/application/destinoService';
 import { createCulturaService } from '@/modules/brain/application/culturaService';
 import { createCulturaRepository } from '@/modules/brain/infrastructure/culturaRepository';
@@ -51,6 +52,7 @@ import { createDestinoRepository } from '@/modules/clients/infrastructure/destin
 import { createEstrategiaService } from '@/modules/strategy/application/estrategiaService';
 import { createComitesService } from '@/modules/strategy/application/comitesService';
 import { createMotorDoPlano } from '@/modules/strategy/application/motorDoPlano';
+import { createMetricasRepository } from '@/modules/strategy/infrastructure/metricasRepository';
 import { createProcessadorDeExecucoes } from '@/modules/strategy/application/processadorDeExecucoes';
 import { createDiretorDeProducao } from '@/modules/strategy/application/diretorDeProducao';
 import { createPlanoDeProducaoService } from '@/modules/strategy/application/planoDeProducaoService';
@@ -115,6 +117,7 @@ function build() {
   const comitesRepository = createComitesRepository();
   const producaoRepository = createProducaoRepository();
   const motorDoPlano = createMotorDoPlano({
+    avisar: (evento, dados) => logger.warn(evento, dados),
     leitorDosComites: comitesRepository,
     repositorio: estrategiaRepository,
     executorDeIA,
@@ -128,6 +131,7 @@ function build() {
       },
     },
     audit,
+    metricas: createMetricasRepository(),
   });
 
   return {
@@ -179,6 +183,7 @@ function build() {
     dimensoes,
     brain,
     ia,
+    mercado: criarMercado({ audit, executor: ia.executor, conexoes: connectionRepository, cofre: tokens.cofre }),
     strategy: {
       service: createEstrategiaService({ repositorio: estrategiaRepository, audit, leitorDoBrain: leitorDoBrainDaEstrategia, destino, regras }),
       comites: createComitesService({ repositorio: comitesRepository, audit }),

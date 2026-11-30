@@ -33,6 +33,7 @@ const montar = (opcoes: { provedores?: readonly Provedor[]; inventario?: Inventa
     regras: opcoes.comRegras === false ? null : fx.regras(),
     conhecimento: fx.conhecimento(),
     cultura: fx.sinaisDeCultura(),
+    mercado: fx.achadosDeMercado(),
   });
 
 const urn = (tipo: string, id: string) => criarUrn(fx.ORG, fx.CLIENTE, tipo, id);

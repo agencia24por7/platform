@@ -966,6 +966,14 @@ Todas com chave `organization_id` e `conteiner_id` (o ID público `GTM-XXXX`). D
   `vw_*`) não é medido.
 - Cluster `organization_id, client_id, tabela`. DDL: `29_brain.sql`.
 
+### `gov_apify_chamadas`
+
+- Granularidade: uma linha por corrida paga do Apify feita pelo pesquisador de mercado (ADR 0078): `tipo` = `busca_google` ou `hashtag_instagram`.
+- Colunas: `organization_id`, `client_id`, `execucao_id` (a execução do dossiê), `lente`, `consultas` (quantas consultas a corrida levou), `sinais` (quantos sinais devolveu), `status` (`ok` ou `falha`), `falha` (motivo curto, sem texto do provedor), `duracao_ms`, `custo_estimado_usd` (tarifa assumida de US$ 0,0001 por busca e US$ 0,005 por hashtag, não é a fatura), `chamado_em`.
+- Sem dado pessoal: não guarda consulta, URL, token nem conteúdo. A corrida usa a chave Apify que a organização cadastrou em Conexões; sem chave não há corrida nem linha.
+- Escrita: melhor esforço, em `registradorDeChamadasApify.ts`; falha de escrita só gera log. Tem `client_id` por desenho: o expurgo apaga por `client_id` (o `titular.mjs` descobre a coluna).
+- Partição `DATE(chamado_em)`; cluster `organization_id, client_id`. DDL: `30_mercado.sql`.
+
 <!-- Transversais: novas tabelas acima desta linha -->
 
 ## Views (`vw_*`)

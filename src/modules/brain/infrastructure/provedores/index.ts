@@ -7,6 +7,7 @@ import { provedorDeContexto } from './contexto.ts';
 import { provedorDeCultura } from './cultura.ts';
 import { provedorDeDados } from './dados.ts';
 import { provedorDeDesempenho } from './desempenho.ts';
+import { provedorDeMercado } from './mercado.ts';
 import { provedorDeRegras } from './regras.ts';
 
 export const PROVEDORES: readonly ProvedorDeCatalogo[] = [
@@ -18,5 +19,6 @@ export const PROVEDORES: readonly ProvedorDeCatalogo[] = [
   provedorDeConhecimento,
   provedorDeDesempenho,
   provedorDeCultura,
+  provedorDeMercado,
   provedorDeCapacidades,
 ];

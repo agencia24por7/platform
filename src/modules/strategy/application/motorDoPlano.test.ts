@@ -24,7 +24,7 @@ Object.assign(process.env, {
 });
 
 const { codigosDoPacote } = await import('../domain/codigosCurtos.ts');
-const { createMotorDoPlano, MAXIMO_DE_RODADAS, MAXIMO_DE_REPETICOES_POR_ETAPA, MAXIMO_DE_FALHAS_TRANSITORIAS, motivoDaIntegridade, corrigirDaChamada, problemaParaCorrigir, estadoDaEtapaNaAuditoria, MENSAGEM_DE_TRUNCAMENTO, FATOR_ELASTICO_DE_SAIDA } = await import('./motorDoPlano.ts');
+const { createMotorDoPlano, MAXIMO_DE_RODADAS, MAXIMO_DE_REPETICOES_POR_ETAPA, MAXIMO_DE_FALHAS_TRANSITORIAS, motivoDaIntegridade, corrigirDaChamada, problemaParaCorrigir, estadoDaEtapaNaAuditoria, MENSAGEM_DE_TRUNCAMENTO, pendenciasDoGate } = await import('./motorDoPlano.ts');
 const { criarRepositorioEmMemoria } = await import('../infrastructure/repositorioEmMemoria.ts');
 const { criarIaFalsa, aceitaTodos } = await import('../infrastructure/ia/iaFalsa.ts');
 const { criarIaNaoConfigurada } = await import('../infrastructure/ia/iaNaoConfigurada.ts');
@@ -180,7 +180,7 @@ describe('motor do plano: caminho feliz', () => {
   });
 
   it('as versões de ajuste também levam as referências implícitas', async () => {
-    const m = await montar({ roteiro: roteiroPadrao({ gate: (n) => (n === 1 ? { resultado: 'reprovado', problemas: [] } : { resultado: 'aprovado', problemas: [] }) }) });
+    const m = await montar({ roteiro: roteiroPadrao({ gate: (n) => (n === 1 ? { resultado: 'reprovado', problemas: [{ trecho: 'metas', problema: 'Meta fora do histórico.' }] } : { resultado: 'aprovado', problemas: [] }) }) });
     await ate(m);
     const ultima = m.repositorio.estado.versoes.at(-1)!;
     assert.ok(ultima.referencias.some((r) => r.urn === urnDeTeste('limite', 'teto-mensal') && r.papel === 'premissa'));
@@ -247,7 +247,7 @@ describe('motor do plano: ajuste do Comitê e Gates', () => {
 
   it('ajuste do Comitê seguido de gate reprovado encadeia v1 → v2 → v3 e a cadeia é aceita', async () => {
     const m = await montar({
-      roteiro: roteiroPadrao({ comite: comAjuste, gate: (n) => (n === 1 ? { resultado: 'reprovado', problemas: [] } : { resultado: 'aprovado', problemas: [] }) }),
+      roteiro: roteiroPadrao({ comite: comAjuste, gate: (n) => (n === 1 ? { resultado: 'reprovado', problemas: [{ trecho: 'metas', problema: 'Meta fora do histórico.' }] } : { resultado: 'aprovado', problemas: [] }) }),
     });
     const final = await ate(m);
     assert.equal(final.status, 'concluida');
@@ -877,9 +877,7 @@ describe('motor do plano: redação e ajuste por grupos de seções', () => {
         const indice = Number(/:g(\d+)$/.exec(p.chaveDeIdempotencia)![1]);
         assert.deepEqual(Object.keys(dados.secoesJaRedigidas), GRUPOS_DE_REDACAO.slice(0, indice).flat());
       }
-      const daMidia = p.chaveDeIdempotencia.includes(`:g${midia}:`);
-      assert.equal(p.orcamento.elastico === true, daMidia, String(i));
-      assert.ok(p.orcamento.tokensMaximos <= (daMidia ? 15_000 : 8000) && p.orcamento.tempoMaximoMs <= 120_000, String(i));
+      assert.ok(p.orcamento.tempoMaximoMs <= 120_000 && !('tokensMaximos' in p.orcamento), String(i));
     });
     assert.deepEqual(m.repositorio.estado.versoes[0]!.conteudo, planoCompleto());
   });
@@ -1121,6 +1119,34 @@ describe('motor do plano: reparo guiado', () => {
     assert.ok(!JSON.stringify(chamadas.map((c) => c.dados)).includes(MODELO_ESCREVEU));
   });
 
+  it('depois da falha e da retomada, o primeiro passo recebe "corrigir" da última falha e a cota de repetições recomeça', async () => {
+    const mensagem = `O modelo devolveu uma resposta fora do formato esperado. [esquema:${secaoDoGrupo0}.itens.1.valor:custom]`;
+    const base = roteiroPadrao();
+    let chamadasQueFalham = 6;
+    const m = await montar({
+      roteiro: (pedido) => {
+        if (pedido.tarefa === 'strategy_plan' && pedido.chaveDeIdempotencia.includes(':g0') && chamadasQueFalham > 0) {
+          chamadasQueFalham -= 1;
+          return { codigo: 'saida_invalida', mensagem } as never;
+        }
+        return base(pedido);
+      },
+    });
+    const falhou = await ate(m);
+    assert.equal(falhou.status, 'falhou');
+    assert.equal(falhou.erroCodigo, 'ia_saida_invalida');
+    const chamadasAntes = m.ia.pedidos.filter((p) => p.tarefa === 'strategy_plan').length;
+
+    const retomada = await m.repositorio.retomarExecucao(ORGANIZACAO_ID, m.execucaoId, 'r');
+    assert.ok(retomada.ok);
+    m.auditorias.push({ action: 'strategy.run.step', targetId: m.execucaoId, metadata: { etapa: falhou.etapa, rodada: falhou.rodada, status: 'retomada' } } as never);
+
+    const final = await ate(m);
+    assert.equal(final.status, 'concluida');
+    const depois = m.ia.pedidos.filter((p) => p.tarefa === 'strategy_plan').slice(chamadasAntes);
+    assert.deepEqual((depois[0]!.dados as { corrigir?: string[] }).corrigir, [`${secaoDoGrupo0}.itens.1.valor (viola uma regra do esquema)`]);
+  });
+
   it('sem falha anterior nenhuma chamada recebe "corrigir"', async () => {
     const m = await montar();
     await ate(m);
@@ -1184,7 +1210,36 @@ describe('motor do plano: corrigir só da tentativa imediatamente anterior', () 
   });
 });
 
-const INDICE_DA_MIDIA = GRUPOS_DE_REDACAO.findIndex((g) => g.includes('plano_de_midia'));
+describe('motor do plano: retomada da execução na etapa em que parou', () => {
+  const em = (minuto: number) => new Date(Date.UTC(2026, 10, 30, 12, minuto));
+  const linha = (etapa: string, status: string, rodada: number, minuto: number, extra: Record<string, unknown> = {}) => ({ metadata: { etapa, status, rodada, ...extra }, occurredAt: em(minuto) });
+
+  it('a retomada zera a conta de repetições da etapa e mantém os problemas da última falha', () => {
+    const linhas = [
+      linha('ajustar', 'adiada', 0, 1, { problemas: ['campo_a (regra)'] }),
+      linha('ajustar', 'adiada', 0, 2, { problemas: ['campo_b (regra)'] }),
+      linha('ajustar', 'falhou', 0, 3, { problemas: ['campo_c (regra)'], truncada: true }),
+      linha('ajustar', 'retomada', 0, 4),
+    ];
+    const estado = estadoDaEtapaNaAuditoria(linhas, 'ajustar', 0);
+    assert.equal(estado.repeticoes, 0);
+    assert.deepEqual(estado.problemas.map((p) => p.texto), ['campo_c (regra)']);
+    assert.equal(estado.truncada, true);
+  });
+
+  it('repetições depois da retomada voltam a contar, e sem retomada a falha final não entrega problemas', () => {
+    const linhas = [
+      linha('ajustar', 'adiada', 0, 1),
+      linha('ajustar', 'falhou', 0, 2, { problemas: ['campo_c (regra)'] }),
+      linha('ajustar', 'retomada', 0, 3),
+      linha('ajustar', 'adiada', 0, 4, { problemas: ['campo_d (regra)'] }),
+    ];
+    const estado = estadoDaEtapaNaAuditoria(linhas, 'ajustar', 0);
+    assert.equal(estado.repeticoes, 1);
+    assert.deepEqual(estado.problemas.map((p) => p.texto), ['campo_d (regra)']);
+    assert.deepEqual(estadoDaEtapaNaAuditoria(linhas.slice(0, 2), 'ajustar', 0), { repeticoes: 1, problemas: [], truncada: false });
+  });
+});
 
 describe('motor do plano: truncamento, teto elástico e telemetria', () => {
   function roteiroQueFalhaUmaVez(erro: Record<string, unknown>, vezes = 1): Roteiro {
@@ -1199,35 +1254,29 @@ describe('motor do plano: truncamento, teto elástico e telemetria', () => {
     };
   }
 
-  it('após saída truncada a repetição usa o teto elástico e o corrigir pede concisão', async () => {
+  it('após saída truncada a repetição não ganha teto de tokens e o corrigir pede concisão', async () => {
     const m = await montar({ roteiro: roteiroQueFalhaUmaVez({ codigo: 'saida_invalida', mensagem: 'O modelo devolveu uma resposta fora do formato esperado. [saida:truncada]' }) });
     const final = await ate(m);
     assert.equal(final.status, 'concluida');
     const chamadas = m.ia.pedidos.filter((p) => p.tarefa === 'strategy_plan');
-    assert.equal(chamadas[0]!.orcamento.elastico, undefined);
-    assert.equal(chamadas[0]!.orcamento.tokensMaximos, 6_500);
-    assert.equal(chamadas[1]!.orcamento.elastico, true);
-    assert.equal(chamadas[1]!.orcamento.tokensMaximos, Math.ceil(6_500 * FATOR_ELASTICO_DE_SAIDA));
+    assert.deepEqual(chamadas[0]!.orcamento, { tempoMaximoMs: 115_000 });
+    assert.deepEqual(chamadas[1]!.orcamento, { tempoMaximoMs: 115_000 });
     assert.deepEqual((chamadas[1]!.dados as { corrigir?: string[] }).corrigir, [MENSAGEM_DE_TRUNCAMENTO]);
     const adiada = m.auditorias.find((a) => a.metadata?.status === 'adiada')!;
     assert.equal(adiada.metadata?.truncada, true);
     assert.equal(adiada.metadata?.motivo, 'ia:saida_invalida:saida:truncada');
     const comitê = m.ia.pedidos.filter((p) => p.tarefa === 'comite');
-    assert.ok(comitê.every((p) => p.orcamento.elastico === undefined));
+    assert.ok(comitê.every((p) => JSON.stringify(p.orcamento) === JSON.stringify({ tempoMaximoMs: 90_000 })));
   });
 
-  it('sem truncamento o teto não muda, exceto no plano de mídia, que já nasce com o teto elástico', async () => {
+  it('sem truncamento o orçamento da chamada não muda', async () => {
     const m = await montar({ roteiro: roteiroQueFalhaUmaVez({ codigo: 'saida_invalida', mensagem: 'x [esquema:a.b:custom]' }) });
     await ate(m);
-    const chamadas = m.ia.pedidos.filter((p) => p.tarefa === 'strategy_plan');
-    const daMidia = (p: (typeof chamadas)[number]) => new RegExp(`:g${INDICE_DA_MIDIA}(:|$)`).test(p.chaveDeIdempotencia);
-    assert.ok(chamadas.filter((p) => !daMidia(p)).every((p) => p.orcamento.elastico === undefined && p.orcamento.tokensMaximos === 6_500));
-    assert.ok(chamadas.filter(daMidia).every((p) => p.orcamento.elastico === true && p.orcamento.tokensMaximos === Math.ceil(6_500 * FATOR_ELASTICO_DE_SAIDA)));
-    assert.ok(chamadas.some(daMidia));
+    assert.ok(m.ia.pedidos.filter((p) => p.tarefa === 'strategy_plan').every((p) => JSON.stringify(p.orcamento) === JSON.stringify({ tempoMaximoMs: 115_000 })));
   });
 
   it('a auditoria do passo leva a telemetria de cada chamada, sem conteúdo nem mensagem do fornecedor', async () => {
-    const telemetria = { caminho: 'json_livre', finishReason: 'stop', tokensDeSaida: 321, tetoDeSaida: 6500, recusaDoEsquema: 'too many states' };
+    const telemetria = { caminho: 'json_livre', finishReason: 'stop', tokensDeSaida: 321, recusaDoEsquema: 'too many states' };
     const m = await montar({ roteiro: roteiroQueFalhaUmaVez({ codigo: 'saida_invalida', mensagem: 'O modelo devolveu uma resposta fora do formato esperado. [esquema:json_invalido]', telemetria }, 2) });
     await ate(m);
     const adiada = m.auditorias.find((a) => a.metadata?.status === 'adiada')!;
@@ -1350,5 +1399,29 @@ describe('motor do plano: truncamento, teto elástico e telemetria', () => {
     const primeiraTentativa = m.ia.pedidos.filter((p) => p.tarefa === 'strategy_plan' && p.chaveDeIdempotencia.includes(':g0'));
     assert.deepEqual(primeiraTentativa.slice(0, 2).map((p) => p.chaveDeIdempotencia.endsWith(':reparo')), [false, true]);
     assert.equal(m.auditorias.filter((a) => a.metadata?.status === 'adiada').length, 1);
+  });
+
+  it('a repetição leva ao modelo a mensagem da regra que reprovou a saída', async () => {
+    const telemetria = { caminho: 'json_livre', finishReason: 'stop', tokensDeSaida: 10, primeiroProblema: 'Soma das verbas diferente do total.' };
+    const m = await montar({ roteiro: roteiroQueFalhaUmaVez({ codigo: 'saida_invalida', mensagem: 'O modelo devolveu uma resposta fora do formato esperado. [esquema:raiz:custom]', telemetria }) });
+    await ate(m);
+    const chamadas = m.ia.pedidos.filter((p) => p.tarefa === 'strategy_plan');
+    assert.deepEqual((chamadas[1]!.dados as { corrigir?: string[] }).corrigir, ['raiz (viola uma regra do esquema): Soma das verbas diferente do total.']);
+  });
+
+  it('pendências do gate ignoram comite_completo e mantêm as demais checagens e o modelo', () => {
+    const gate = (checagens: unknown[], modelo: unknown) => [{ tipo: 'gate', payload: { resultado: 'reprovado', checagens, modelo } }] as never;
+    const soComite = pendenciasDoGate(gate([{ chave: 'comite_completo', resultado: 'reprovado', motivo: 'Comitê incompleto.', onde: ['comite/ajuste'] }], null));
+    assert.deepEqual(soComite, []);
+    const mistas = pendenciasDoGate(
+      gate(
+        [
+          { chave: 'comite_completo', resultado: 'reprovado', motivo: 'Comitê incompleto.', onde: ['comite/ajuste'] },
+          { chave: 'objetivo_com_metrica', resultado: 'reprovado', motivo: 'Objetivo sem forma de medir.', onde: ['metas_e_metricas/m1'] },
+        ],
+        { problemas: [{ trecho: 'campanhas', problema: 'Meta incoerente.' }] },
+      ),
+    );
+    assert.deepEqual(mistas.map((p) => p.texto), ['objetivo_com_metrica: Objetivo sem forma de medir.', 'campanhas: Meta incoerente.']);
   });
 });

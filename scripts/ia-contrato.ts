@@ -37,7 +37,7 @@ const registro = criarRegistro([
   }),
 ]);
 
-type UsoRegistrado = { resultado: string; uso: { tokensDeEntrada: number; tokensDeEntradaEmCache: number; tokensDeSaida: number; passos: number }; duracaoMs: number };
+type UsoRegistrado = { resultado: string; uso: { tokensDeEntrada: number; tokensDeEntradaEmCache: number; tokensDeSaida: number; passos: number; buscas?: number }; duracaoMs: number };
 const usos: UsoRegistrado[] = [];
 const executor = createExecutor({
   resolver: async () => ok({ fornecedor, modelo: modeloPedido, abrirChave: async () => ok(chave) }),
@@ -60,7 +60,7 @@ const agente = {
   requestId: 'contrato-0001',
   sourceIp: null,
 };
-const orcamento = { passos: 4, tokensDeSaida: 400, tempoMs: 60_000 };
+const orcamento = { passos: 4, tempoMs: 60_000 };
 
 const casos = [
   {
@@ -121,6 +121,39 @@ for (const caso of casos) {
   );
 }
 
+if (process.argv[5] === 'busca') {
+  const tarefaDeBusca = definirTarefa({
+    chave: 'contrato_busca',
+    classe: 'rapido_e_barato',
+    instrucao: 'Pesquise na web e devolva até três fatos públicos e recentes sobre a organização informada, cada um com a URL da página consultada. Use só o que a busca retornou.',
+    saida: z.object({ achados: z.array(z.object({ titulo: z.string(), fonte_url: z.string() })).max(3) }),
+    orcamento: { passos: 4, tempoMs: 110_000 },
+    permiteBuscaNaWeb: true,
+  });
+  const resultado = await executor.executar({
+    organizationId: ORGANIZACAO,
+    requestId: 'contrato-busca-0001',
+    tarefa: tarefaDeBusca,
+    dados: { organizacao: 'Sebrae', praca: 'Brasil' },
+    buscaNaWeb: { maxBuscas: 3, dominiosBloqueados: [] },
+  } as never);
+  const uso = usos.at(-1);
+  if (!resultado.ok) {
+    falhas += 1;
+    console.log(`FALHA busca na web | ${resultado.error.code}: ${resultado.error.message} | buscas ${uso?.uso.buscas ?? 0}`);
+  } else {
+    const fontes = resultado.value.fontes ?? [];
+    const dominios = [...new Set(fontes.map((fonte) => new URL(fonte.url).hostname))];
+    const achados = (resultado.value.saida as { achados?: unknown[] }).achados ?? [];
+    const ancorados = achados.filter((achado) => fontes.some((fonte) => fonte.url === (achado as { fonte_url?: string }).fonte_url)).length;
+    const passou = fontes.length > 0 && achados.length > 0;
+    if (!passou) falhas += 1;
+    console.log(
+      `${passou ? 'ok   ' : 'FALHA'} busca na web | buscas ${uso?.uso.buscas ?? 0} | fontes verificáveis ${fontes.length} (${dominios.join(', ') || 'nenhum domínio'}) | achados ${achados.length}, ancorados em fonte consultada ${ancorados} | tokens ${uso?.uso.tokensDeEntrada}/${uso?.uso.tokensDeSaida} | ${uso?.duracaoMs} ms`,
+    );
+  }
+}
+
 const CACHE_GARANTIDO: readonly Fornecedor[] = ['anthropic'];
 const catalogoFicticio = Array.from({ length: 220 }, (_, i) => ({ ref: `e${i}`, titulo: `Produto fictício ${i}`, texto: `O produto fictício ${i} custa ${i + 10} unidades e fica na prateleira ${i % 17}. `.repeat(2) }));
 const coorte = ['e3', 'e150'].map((ref) => ({ pacote: { entradas: catalogoFicticio }, pergunta: { ref } }));
@@ -145,6 +178,6 @@ if (!prefixoPassou) falhas += 1;
 console.log(
   `${prefixoPassou ? 'ok   ' : 'FALHA'} prefixo estável (ADR 0076) | respostas certas ${respostasDoPrefixo}/${coorte.length} | prefixo ${prefixoEstavelDosDadosDaCoorte} caracteres | tokens em cache ${emCache.join(' e ')}${leuDoCache ? '' : ' (o cache implícito do fornecedor não acertou nesta rodada)'}`,
 );
-const totalDeCasos = casos.length + 1;
+const totalDeCasos = casos.length + (process.argv[5] === 'busca' ? 2 : 1);
 console.log(`${fornecedor} ${modeloPedido}: ${totalDeCasos - falhas} de ${totalDeCasos} casos passaram.`);
 process.exit(falhas === 0 ? 0 : 1);

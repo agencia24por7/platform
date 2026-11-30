@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { abreviarUrnsParaCodigos, codigosDoPacote, esquemaQueAceitaCodigos, formaDaRefMalformada, traduzirCodigosParaUrn } from './codigosCurtos.ts';
 import { pacoteDeTeste, urnDeTeste } from './fixturesDeTeste.ts';
 import { esquemaEvidencia } from './plano.ts';
+import { esquemaPontoDoParecer } from './comite/parecer.ts';
+import { esquemaVereditoDoJuiz } from './comite/juiz.ts';
 
 const pacote = pacoteDeTeste();
 const codigos = codigosDoPacote(pacote);
@@ -142,5 +144,19 @@ describe('códigos curtos das entradas', () => {
     const lida = esquema.safeParse({ evidencias: [{ urn: urnComUuid, papel: 'favor' }, { urn: `[${urnComUuid}] e1`, papel: 'contra' }] });
     assert.ok(lida.success);
     assert.deepEqual(lida.data.evidencias.map((e) => [e.urn, e.papel]), [[urnA, 'contra']]);
+  });
+
+  it('descarta código inexistente em fontes do parecer e prova do veredito, e mantém o válido', () => {
+    const ponto = esquemaQueAceitaCodigos(esquemaPontoDoParecer, codigos).safeParse({ id: 'p1', trecho: 'estrategia', problema: 'x', ajustePedido: 'y', fontes: ['e99', 'e1'] });
+    assert.ok(ponto.success, JSON.stringify(ponto.error?.issues));
+    assert.deepEqual(ponto.data.fontes, [urnA]);
+    const veredito = esquemaQueAceitaCodigos(esquemaVereditoDoJuiz, codigos).safeParse({ persona: 'persona_a', pontoId: 'p1', veredito: 'aceito', motivo: 'ok', prova: ['e99', 'e2'] });
+    assert.ok(veredito.success, JSON.stringify(veredito.error?.issues));
+    assert.deepEqual(veredito.data.prova, [urnB]);
+  });
+
+  it('código inexistente na única evidência exigida do plano continua recusado', () => {
+    const esquema = esquemaQueAceitaCodigos(z.strictObject({ evidencias: z.array(esquemaEvidencia).min(1) }), codigos);
+    assert.equal(esquema.safeParse({ evidencias: [{ urn: 'e99', papel: 'favor' }] }).success, false);
   });
 });

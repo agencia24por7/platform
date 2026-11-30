@@ -7,7 +7,7 @@ export const TESTE_DE_MODELO = definirTarefa({
   classe: 'rapido_e_barato',
   instrucao: 'Confirme que está funcionando: devolva funcionando igual a true e uma saudação curta em português, de até dez palavras.',
   saida: z.object({ funcionando: z.boolean(), saudacao: z.string().max(200) }),
-  orcamento: { passos: 1, tokensDeSaida: 200, tempoMs: 30_000 },
+  orcamento: { passos: 1, tempoMs: 30_000 },
 });
 
 const SAIDA_ESTRUTURADA_DA_ESTRATEGIA = z.record(z.string(), z.unknown());
@@ -17,8 +17,8 @@ export const PLANO_DE_ESTRATEGIA = definirTarefa({
   classe: 'raciocinio_forte',
   instrucao: 'Redija ou ajuste um grupo de seções do plano de marketing de um cliente, usando só o pacote de leitura recebido como dado. O pedido de cada chamada traz a instrução e o esquema do grupo.',
   saida: SAIDA_ESTRUTURADA_DA_ESTRATEGIA,
-  orcamento: { passos: 3, tokensDeSaida: 6_500, tempoMs: 115_000 },
-  raciocinio: 'minimal',
+  orcamento: { passos: 3, tempoMs: 115_000 },
+  raciocinio: 'low',
   ferramentas: ['brain_consultar_catalogo', 'brain_consultar_item'],
 });
 
@@ -27,8 +27,8 @@ export const COMITE_DA_ESTRATEGIA = definirTarefa({
   classe: 'rapido_e_barato',
   instrucao: 'Dê o parecer de uma persona do Comitê sobre o plano de marketing recebido como dado, citando só fontes do pacote de leitura.',
   saida: SAIDA_ESTRUTURADA_DA_ESTRATEGIA,
-  orcamento: { passos: 1, tokensDeSaida: 8_000, tempoMs: 90_000 },
-  raciocinio: 'minimal',
+  orcamento: { passos: 1, tempoMs: 90_000 },
+  raciocinio: 'low',
 });
 
 export const GATE_DA_ESTRATEGIA = definirTarefa({
@@ -36,8 +36,8 @@ export const GATE_DA_ESTRATEGIA = definirTarefa({
   classe: 'raciocinio_forte',
   instrucao: 'Confira a qualidade do plano de marketing recebido como dado e bloqueie o que violar as regras do cliente.',
   saida: SAIDA_ESTRUTURADA_DA_ESTRATEGIA,
-  orcamento: { passos: 1, tokensDeSaida: 5_000, tempoMs: 60_000 },
-  raciocinio: 'minimal',
+  orcamento: { passos: 1, tempoMs: 60_000 },
+  raciocinio: 'low',
 });
 
 export const JUIZ_DA_ESTRATEGIA = definirTarefa({
@@ -45,8 +45,8 @@ export const JUIZ_DA_ESTRATEGIA = definirTarefa({
   classe: 'raciocinio_forte',
   instrucao: 'Julgue com neutralidade cada ponto de mudança dos comitês sobre o plano de marketing recebido como dado: aceite o concreto, provado pelo pacote de leitura e que melhora o resultado; rejeite o vago ou sem prova; não descarte ponto por ser criativo.',
   saida: SAIDA_ESTRUTURADA_DA_ESTRATEGIA,
-  orcamento: { passos: 1, tokensDeSaida: 6_500, tempoMs: 60_000 },
-  raciocinio: 'minimal',
+  orcamento: { passos: 1, tempoMs: 60_000 },
+  raciocinio: 'low',
 });
 
 export const DIRETOR_DE_PRODUCAO = definirTarefa({
@@ -54,8 +54,18 @@ export const DIRETOR_DE_PRODUCAO = definirTarefa({
   classe: 'raciocinio_forte',
   instrucao: 'Transforme uma campanha de um plano de marketing autorizado em plano de produção (entregáveis, roteiro, prompts, referências, ferramentas, custos e workflow), usando só o plano e o pacote de leitura recebidos como dado.',
   saida: SAIDA_ESTRUTURADA_DA_ESTRATEGIA,
-  orcamento: { passos: 1, tokensDeSaida: 8_000, tempoMs: 115_000 },
+  orcamento: { passos: 1, tempoMs: 115_000 },
   raciocinio: 'low',
+});
+
+export const PESQUISA_DE_MERCADO = definirTarefa({
+  chave: 'pesquisa_de_mercado',
+  classe: 'raciocinio_forte',
+  instrucao: 'Pesquise na web, com a busca do fornecedor, os fatos públicos de mercado da lente pedida para o cliente descrito no dado e devolva os achados com a fonte de cada um. Use só o briefing público recebido como dado.',
+  saida: SAIDA_ESTRUTURADA_DA_ESTRATEGIA,
+  orcamento: { passos: 4, tempoMs: 115_000 },
+  raciocinio: 'low',
+  permiteBuscaNaWeb: true,
 });
 
 const COMITES_DE_RACIOCINIO_FORTE: readonly string[] = ['risco_legal', 'marca', 'sparring_criativo', 'cultura', 'producao', 'memoria_e_decisoes'];
@@ -72,8 +82,8 @@ export const TAREFAS_DOS_COMITES: readonly TarefaDeComiteInterna[] = COMITES.map
     classe: classeDoComite(comite.chave),
     instrucao: `Delibere como membro ou mesa do ${comite.nome} sobre o plano de marketing recebido como dado, citando só fontes do pacote de leitura.`,
     saida: SAIDA_ESTRUTURADA_DA_ESTRATEGIA,
-    orcamento: { passos: 1, tokensDeSaida: 8_000, tempoMs: 90_000 },
-    raciocinio: 'minimal',
+    orcamento: { passos: 1, tempoMs: 90_000 },
+    raciocinio: 'low',
   }),
   comite: comite.chave,
   titulo: comite.nome.startsWith('Comitê') ? comite.nome : `Comitê ${comite.nome}`,
@@ -86,6 +96,7 @@ export const TAREFAS_INTERNAS = [
   { chave: JUIZ_DA_ESTRATEGIA.chave, titulo: 'Estratégia: juiz das mudanças pedidas pelo Comitê', classe: JUIZ_DA_ESTRATEGIA.classe },
   { chave: GATE_DA_ESTRATEGIA.chave, titulo: 'Estratégia: conferência de qualidade do plano (Gate)', classe: GATE_DA_ESTRATEGIA.classe },
   { chave: DIRETOR_DE_PRODUCAO.chave, titulo: 'Estratégia: plano de produção (Production Director), por campanha', classe: DIRETOR_DE_PRODUCAO.classe },
+  { chave: PESQUISA_DE_MERCADO.chave, titulo: 'Pesquisa de mercado: dossiê por lente', classe: PESQUISA_DE_MERCADO.classe },
 ] as const;
 
 export const TAREFAS_CONFIGURAVEIS: readonly { readonly chave: string; readonly titulo: string; readonly classe: ClasseDeCapacidade; readonly herdaDe?: string }[] = [

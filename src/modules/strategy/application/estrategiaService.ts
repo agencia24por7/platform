@@ -41,6 +41,7 @@ import {
   criarPodeRepetir,
   execucaoEncerradaSemConcluir,
   execucaoRepetivel,
+  execucaoRetomavel,
   type Lacuna,
   type RegraVigenteParaLacuna,
   type ValorDaSugestao,
@@ -701,6 +702,39 @@ export function createEstrategiaService(deps: DependenciasDeEstrategia): Estrate
     return ok({ execucao: execucao.value });
   }
 
+  async function retomarSeValer(comando: ComandoDeEstrategia, ator: Ator, plano: Plano, anterior: Execucao, tipo: string): Promise<Execucao | null> {
+    const configuracao = await repositorio.configuracaoDaRetomada(comando.organizationId).catch(() => null);
+    if (configuracao === null || !execucaoRetomavel(anterior, configuracao, relogio.agora())) return null;
+    try {
+      await audit.record({
+        organizationId: comando.organizationId,
+        actorType: 'user',
+        actorId: ator.userId,
+        action: 'strategy.run.step',
+        targetType: 'strategy_plan_run',
+        targetId: anterior.id,
+        requestId: ator.requestId,
+        sourceIp: ator.sourceIp,
+        metadata: { clientId: plano.clientId, planoId: plano.id, kind: tipo, etapa: anterior.etapa, rodada: anterior.rodada, status: 'retomada' },
+      });
+    } catch {
+      return null;
+    }
+    const retomada = await repositorio.retomarExecucao(comando.organizationId, anterior.id, ator.requestId);
+    if (!retomada.ok) return null;
+    await auditar(comando, ator, 'strategy.run.resumed', 'strategy_plan', plano.id, {
+      clientId: plano.clientId,
+      tipoDePlano: plano.tipo,
+      execucaoId: anterior.id,
+      kind: tipo,
+      etapa: anterior.etapa,
+      rodada: anterior.rodada,
+      statusAnterior: anterior.status,
+      idadeEmDias: Math.floor((relogio.agora().getTime() - anterior.criadaEm.getTime()) / 86_400_000),
+    });
+    return retomada.value;
+  }
+
   async function tentarDeNovo(comando: ComandoDeEstrategia, entrada: EntradaDeTentarDeNovo, ator: Ator) {
     const lida = TentarDeNovoSchema.safeParse(entrada);
     if (!lida.success) return err(failure('validation', 'Dados inválidos.', detalhesDoZod(lida.error)));
@@ -723,9 +757,17 @@ export function createEstrategiaService(deps: DependenciasDeEstrategia): Estrate
     } else {
       const estado = await estadoDoPlano(plano);
       const base = pedido.tipo === 'revisar' ? (estado?.vigente ?? null) : (estado?.aberta ?? estado?.vigente ?? null);
-      if (!base || base.id !== anterior.versaoBaseId) return err(BASE_MUDOU);
+      const rascunhoDaPropriaExecucao = base !== null && base.agentRunId === anterior.agentRunId && base.supersedesId === anterior.versaoBaseId;
+      if (!base || (base.id !== anterior.versaoBaseId && !rascunhoDaPropriaExecucao)) return err(BASE_MUDOU);
+      if (rascunhoDaPropriaExecucao) {
+        const retomadaDoRascunho = await retomarSeValer(comando, ator, plano, anterior, pedido.tipo);
+        return retomadaDoRascunho ? ok({ execucao: retomadaDoRascunho }) : err(BASE_MUDOU);
+      }
       versaoBaseId = base.id;
     }
+
+    const retomada = await retomarSeValer(comando, ator, plano, anterior, pedido.tipo);
+    if (retomada) return ok({ execucao: retomada });
 
     const execucao = await repositorio.criarExecucao(comando.organizationId, plano.clientId, {
       planoId: plano.id,

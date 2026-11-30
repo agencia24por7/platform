@@ -47,7 +47,7 @@ function roteiro(comite: Roteiro = (pedido) => respostaDoComite(pedido)): Roteir
 
 const brainOk: LeitorDoBrain = { async lerPacote() { return ok(pacoteDeTeste()); } };
 
-async function montar(opcoes: { roteiro?: Roteiro; configuracoes?: ConfiguracaoDoComite[]; tempo?: () => Date; brain?: LeitorDoBrain; uso?: { tokensDeEntrada: number; tokensDeEntradaEmCache: number; tokensDeSaida: number } } = {}) {
+async function montar(opcoes: { roteiro?: Roteiro; configuracoes?: ConfiguracaoDoComite[]; tempo?: () => Date; brain?: LeitorDoBrain; uso?: { tokensDeEntrada: number; tokensDeEntradaEmCache: number; tokensDeSaida: number }; metricas?: import('./metricas.ts').RegistroDeMetricas } = {}) {
   const repositorio = criarRepositorioEmMemoria();
   const ia = criarIaFalsa(opcoes.roteiro ?? roteiro(), opcoes.uso);
   const auditorias: AuditEvent[] = [];
@@ -60,6 +60,7 @@ async function montar(opcoes: { roteiro?: Roteiro; configuracoes?: ConfiguracaoD
     leitorDosComites: { async listar() { return opcoes.configuracoes ?? []; } },
     audit: { async record(e) { auditorias.push(e); }, async list() { return []; }, async search(_org, filtro) { return auditorias.filter((a) => a.action === filtro.action && a.targetId === filtro.targetId) as never; } },
     ...(opcoes.tempo ? { relogio: { agora: opcoes.tempo } } : {}),
+    ...(opcoes.metricas ? { metricas: opcoes.metricas } : {}),
   });
   const plano = await repositorio.criarPlano({ organizationId: ORGANIZACAO_ID, clientId: CLIENTE_ID }, 'aquisicao');
   assert.ok(plano.ok);
@@ -112,8 +113,7 @@ describe('motor do plano: comitês com membros e mesas (24K-134)', () => {
     assert.deepEqual(new Set(pareceres(m).map((e) => e.payload.persona)), new Set(COMITES.map((c) => c.chave)));
     assert.ok(pareceres(m).every((e) => e.agentId === e.payload.persona));
     assert.deepEqual(repetidas(m), []);
-    const tokensPedidos = doComite(m).reduce((soma, pedido) => soma + pedido.orcamento.tokensMaximos, 0);
-    assert.equal(tokensPedidos, CHAMADAS_DOS_COMITES * 8_000, 'teto de saída por rodada: 69 chamadas de até 8.000 tokens');
+    assert.ok(doComite(m).every((pedido) => JSON.stringify(pedido.orcamento) === JSON.stringify({ tempoMaximoMs: 90_000 })), 'sem teto de tokens por etapa: só o tempo');
   });
 
   it('o parecer do comitê sai da mesa: veredito mais severo dos membros, persona igual à chave do comitê', async () => {
@@ -512,5 +512,62 @@ describe('motor do plano: custo e velocidade do Comitê (ADR 0076)', () => {
     assert.equal(uso.tokensDeEntradaEmCache, CHAMADAS_DOS_COMITES * 800);
     assert.equal(uso.tokensDeSaida, CHAMADAS_DOS_COMITES * 50);
     assert.deepEqual(Object.keys(uso).sort(), ['chamadas', 'maiorChamadaMs', 'msDeIA', 'tokensDeEntrada', 'tokensDeEntradaEmCache', 'tokensDeSaida']);
+  });
+});
+
+describe('motor do plano: métricas internas (24K-120)', () => {
+  const coletor = () => {
+    const notas: import('./metricas.ts').NotaDeMembro[] = [];
+    const usos: import('./metricas.ts').UsoDoPasso[] = [];
+    return { notas, usos, registro: { async registrarNota(n: import('./metricas.ts').NotaDeMembro) { notas.push(n); }, async registrarUso(u: import('./metricas.ts').UsoDoPasso) { usos.push(u); } } };
+  };
+  const comNota = (nota: unknown) => roteiro((pedido) =>
+    respostaDoComite(pedido, (membro) => ({ ...parecer(membro, 'aprova'), ...(nota === undefined ? {} : { nota_geral: nota }) })),
+  );
+
+  it('grava a nota de cada membro à parte e o parecer, a deliberação e o evento não carregam a nota', async () => {
+    const c = coletor();
+    const m = await montar({ roteiro: comNota(7.5), metricas: c.registro });
+    const final = await ate(m);
+    assert.equal(final.status, 'concluida', JSON.stringify(final));
+    assert.equal(c.notas.length, MEMBROS_DOS_COMITES);
+    assert.ok(c.notas.every((n) => n.nota === 7.5 && n.organizationId === ORGANIZACAO_ID && n.clientId === CLIENTE_ID));
+    assert.equal(new Set(c.notas.map((n) => `${n.comite}/${n.membro}`)).size, MEMBROS_DOS_COMITES);
+    const serializado = JSON.stringify([m.repositorio.estado.deliberacoes, m.repositorio.estado.eventos, m.auditorias]);
+    assert.equal(serializado.includes('nota_geral'), false);
+  });
+
+  it('o modelo não vê a nota dos outros: pareceres e mesa recebem só o parecer limpo', async () => {
+    const m = await montar({ roteiro: comNota(3), metricas: coletor().registro });
+    await ate(m);
+    const dadosDasMesas = doComite(m).filter((p) => rodadaDoPedido(p) > 0).map((p) => JSON.stringify(p.dados));
+    assert.ok(dadosDasMesas.length > 0);
+    assert.ok(dadosDasMesas.every((texto) => !texto.includes('nota_geral')));
+  });
+
+  it('sem nota do modelo não grava nada e o plano conclui; nota inválida é descartada e o plano conclui', async () => {
+    const c = coletor();
+    const semNota = await montar({ roteiro: comNota(undefined), metricas: c.registro });
+    assert.equal((await ate(semNota)).status, 'concluida');
+    assert.equal(c.notas.length, 0);
+    const invalidaColetor = coletor();
+    const invalida = await montar({ roteiro: comNota(11), metricas: invalidaColetor.registro });
+    assert.equal((await ate(invalida)).status, 'concluida');
+    assert.equal(invalidaColetor.notas.length, 0);
+  });
+
+  it('registra o uso de tokens do passo e falha da métrica nunca derruba o plano', async () => {
+    const c = coletor();
+    const m = await montar({ roteiro: comNota(8), metricas: c.registro, uso: { tokensDeEntrada: 1000, tokensDeEntradaEmCache: 400, tokensDeSaida: 200 } });
+    assert.equal((await ate(m)).status, 'concluida');
+    assert.ok(c.usos.length > 0);
+    assert.ok(c.usos.every((u) => u.uso.chamadas > 0 && u.uso.tokensEntrada > 0 && u.execucaoId === m.execucaoId));
+    const total = c.usos.reduce((soma, u) => soma + u.uso.chamadas, 0);
+    assert.ok(total >= CHAMADAS_DOS_COMITES);
+    const quebrado = await montar({
+      roteiro: comNota(8),
+      metricas: { async registrarNota() { throw new Error('banco fora'); }, async registrarUso() { throw new Error('banco fora'); } },
+    });
+    assert.equal((await ate(quebrado)).status, 'concluida');
   });
 });

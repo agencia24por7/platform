@@ -3,7 +3,7 @@ import { failure, type Failure } from '@/shared/result/failure';
 import { err, type Result } from '@/shared/result/result';
 import { executarFerramenta, type EscopoDoAgente, type RegistroDeFerramentas } from '../domain/ferramenta.ts';
 import { createHash } from 'node:crypto';
-import { entradaDoUsuario, ferramentasValemParaOFornecedor, instrucaoDoSistema, prefixoEstavelDaEntrada, type Fornecedor, type Orcamento, type Raciocinio, type Tarefa } from '../domain/tarefa.ts';
+import { RESERVA_DE_SAIDA_POR_PASSO, entradaDoUsuario, ferramentasValemParaOFornecedor, instrucaoDoSistema, prefixoEstavelDaEntrada, type Fornecedor, type Orcamento, type Raciocinio, type Tarefa } from '../domain/tarefa.ts';
 
 export type ModeloResolvido = {
   readonly fornecedor: Fornecedor;
@@ -24,7 +24,16 @@ export type Uso = {
   readonly tokensDeEntradaEmCache: number;
   readonly tokensDeSaida: number;
   readonly passos: number;
+  readonly buscas?: number;
 };
+
+export type BuscaNaWeb = {
+  readonly maxBuscas: number;
+  readonly dominiosBloqueados?: readonly string[];
+  readonly fontesDeApoio?: readonly FonteConsultada[];
+};
+
+export type FonteConsultada = { readonly url: string; readonly titulo?: string };
 
 export type FerramentaDoPedido = {
   readonly nome: string;
@@ -43,22 +52,24 @@ export type PedidoAoModelo<S> = {
   readonly raciocinio?: Raciocinio;
   readonly prefixoEstavel?: number;
   readonly chaveDeCache?: string;
+  readonly buscaNaWeb?: BuscaNaWeb;
 };
 
 export type TelemetriaDaChamada = {
-  readonly caminho: 'estruturado' | 'estruturado_relaxado' | 'json_livre';
+  readonly caminho: 'estruturado' | 'estruturado_relaxado' | 'json_livre' | 'busca_na_web';
   readonly finishReason: string;
   readonly tokensDeSaida: number;
-  readonly tetoDeSaida: number;
   readonly recusaDoEsquema?: 'schema' | 'constraint' | 'too many states';
   readonly statusHttp?: number;
   readonly tipoDoErro?: 'APICallError' | 'NoOutputGeneratedError' | 'RetryError' | 'TimeoutError' | 'AbortError' | 'desconhecido';
 };
 
-export type RespostaDoModelo<S> = { readonly saida: S; readonly uso: Uso; readonly telemetria?: TelemetriaDaChamada };
+export type FalhaDoModelo = Failure & { readonly uso?: Uso };
+
+export type RespostaDoModelo<S> = { readonly saida: S; readonly uso: Uso; readonly telemetria?: TelemetriaDaChamada; readonly fontes?: readonly FonteConsultada[] };
 
 export type PortaDeModelo = {
-  gerar<S>(pedido: PedidoAoModelo<S>): Promise<Result<RespostaDoModelo<S>, Failure>>;
+  gerar<S>(pedido: PedidoAoModelo<S>): Promise<Result<RespostaDoModelo<S>, FalhaDoModelo>>;
 };
 
 export type Reserva = {
@@ -89,6 +100,7 @@ export type PedidoDeExecucao<S> = {
   readonly agente?: EscopoDoAgente;
   readonly instrucaoFinal?: string;
   readonly prefixoEstavelDosDados?: number;
+  readonly buscaNaWeb?: BuscaNaWeb;
 };
 
 export type DependenciasDaExecucao = {
@@ -102,12 +114,15 @@ export type DependenciasDaExecucao = {
 };
 
 export type Executor = {
-  executar<S>(pedido: PedidoDeExecucao<S>): Promise<Result<RespostaDoModelo<S>, Failure>>;
+  executar<S>(pedido: PedidoDeExecucao<S>): Promise<Result<RespostaDoModelo<S>, FalhaDoModelo>>;
 };
 
 const SEM_USO: Uso = { tokensDeEntrada: 0, tokensDeEntradaEmCache: 0, tokensDeSaida: 0, passos: 0 };
 const FORNECEDOR_DESLIGADO = failure('forbidden', 'O fornecedor de modelo desta tarefa não está habilitado na plataforma.');
 const CHAVE_NAO_ABRIU = failure('unavailable', 'A chave do fornecedor não pôde ser aberta agora.');
+const BUSCA_NAO_PERMITIDA = failure('validation', 'Esta tarefa de IA não tem permissão para buscar na web.');
+const BUSCA_INVALIDA = failure('validation', 'A busca na web pede maxBuscas inteiro de 1 a 20, dominiosBloqueados em texto e uma tarefa com ao menos 2 passos.');
+export const MAXIMO_DE_BUSCAS_POR_PEDIDO = 20;
 const ESCOPO_DE_OUTRA_ORGANIZACAO = failure('forbidden', 'O escopo do agente não pertence a esta organização.');
 
 export const SEM_MODELO_CONFIGURADO = failure(
@@ -123,15 +138,13 @@ export function chaveDeCacheDoPedido(organizationId: string, sistema: string): s
   return createHash('sha256').update(`${organizationId}|${sistema}`).digest('hex').slice(0, 32);
 }
 
-const CARACTERES_POR_TOKEN_DE_ENTRADA = 3;
-
-export function estimativaDeTokensDeEntrada(dadosDelimitadosDoPedido: string): number {
-  return Math.ceil(dadosDelimitadosDoPedido.length / CARACTERES_POR_TOKEN_DE_ENTRADA);
+function usoDaFalha(erro: Failure): Uso {
+  const medido = Number(erro.details?.['tokensDeSaida']);
+  return Number.isFinite(medido) && medido > 0 ? { ...SEM_USO, tokensDeSaida: Math.floor(medido) } : SEM_USO;
 }
 
-export function tokensReservados(orcamento: Orcamento, haFerramentas = true, tokensDeEntrada = 0): number {
-  const passos = haFerramentas ? orcamento.passos : 1;
-  return (orcamento.tokensDeSaida + tokensDeEntrada) * passos;
+export function tokensReservados(orcamento: Orcamento): number {
+  return RESERVA_DE_SAIDA_POR_PASSO * orcamento.passos;
 }
 
 export const LIMITE_DE_CHAMADAS_DE_FERRAMENTA_POR_PEDIDO = 10;
@@ -168,6 +181,20 @@ function ferramentasDoPedido(
   }));
 }
 
+const MAXIMO_DE_FONTES_DE_APOIO = 60;
+
+function buscaInvalida(busca: BuscaNaWeb, orcamento: Orcamento): boolean {
+  const dominios = busca.dominiosBloqueados;
+  return (
+    !Number.isInteger(busca.maxBuscas) ||
+    busca.maxBuscas < 1 ||
+    busca.maxBuscas > MAXIMO_DE_BUSCAS_POR_PEDIDO ||
+    orcamento.passos < 2 ||
+    (busca.fontesDeApoio !== undefined && (!Array.isArray(busca.fontesDeApoio) || busca.fontesDeApoio.length > MAXIMO_DE_FONTES_DE_APOIO)) ||
+    (dominios !== undefined && (!Array.isArray(dominios) || dominios.length > 100 || dominios.some((dominio) => typeof dominio !== 'string' || dominio.trim().length === 0)))
+  );
+}
+
 export function createExecutor(deps: DependenciasDaExecucao): Executor {
   const agora = deps.relogio ?? (() => Date.now());
   const avisar: Aviso = deps.avisar ?? (() => undefined);
@@ -184,20 +211,23 @@ export function createExecutor(deps: DependenciasDaExecucao): Executor {
     async executar<S>(pedido: PedidoDeExecucao<S>) {
       const inicio = agora();
       if (pedido.agente && pedido.agente.organizationId !== pedido.organizationId) return err(ESCOPO_DE_OUTRA_ORGANIZACAO);
+      if (pedido.buscaNaWeb !== undefined) {
+        if (pedido.tarefa.permiteBuscaNaWeb !== true) return err(BUSCA_NAO_PERMITIDA);
+        if (buscaInvalida(pedido.buscaNaWeb, pedido.tarefa.orcamento)) return err(BUSCA_INVALIDA);
+      }
 
       const escolhido = await deps.resolver(pedido.organizationId, pedido.tarefa.chave);
       if (!escolhido.ok) return escolhido;
       const { fornecedor, modelo } = escolhido.value;
       if (!deps.fornecedores.includes(fornecedor)) return err(FORNECEDOR_DESLIGADO);
 
-      const ferramentas = ferramentasValemParaOFornecedor(fornecedor) ? ferramentasDoPedido(pedido.tarefa as Tarefa<unknown>, pedido.agente, deps.registro, avisar) : [];
       const dados = entradaDoUsuario(pedido.dados, pedido.instrucaoFinal);
       const reserva = await deps.livro.reservar({
         organizationId: pedido.organizationId,
         tarefa: pedido.tarefa.chave,
         fornecedor,
         modelo,
-        tokensReservados: tokensReservados(pedido.tarefa.orcamento, ferramentas.length > 0, estimativaDeTokensDeEntrada(dados)),
+        tokensReservados: tokensReservados(pedido.tarefa.orcamento),
         requestId: pedido.requestId,
       });
       if (!reserva.ok) return reserva;
@@ -223,9 +253,10 @@ export function createExecutor(deps: DependenciasDaExecucao): Executor {
         saida: pedido.tarefa.saida,
         orcamento: pedido.tarefa.orcamento,
         raciocinio: pedido.tarefa.raciocinio,
-        ferramentas,
+        ...(pedido.buscaNaWeb === undefined ? {} : { buscaNaWeb: pedido.buscaNaWeb }),
+        ferramentas: ferramentasValemParaOFornecedor(fornecedor) ? ferramentasDoPedido(pedido.tarefa as Tarefa<unknown>, pedido.agente, deps.registro, avisar) : [],
       });
-      await fechar(resposta.ok ? 'ok' : resposta.error.code, resposta.ok ? resposta.value.uso : SEM_USO);
+      await fechar(resposta.ok ? 'ok' : resposta.error.code, resposta.ok ? resposta.value.uso : (resposta.error.uso ?? usoDaFalha(resposta.error)));
       return resposta;
     },
   };

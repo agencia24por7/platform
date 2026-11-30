@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { URN_BENCHMARK_B, urnDeTeste } from '../fixturesDeTeste.ts';
 import { parecer, ponto } from './fixturesDeParecer.ts';
-import { MAXIMO_DE_PONTOS_POR_PARECER, TAMANHO_MAXIMO_DO_PARECER_BYTES, lerParecer, normalizarTrecho, tamanhoDoParecer, trechoDoGateDoModelo } from './parecer.ts';
+import { MAXIMO_DE_PONTOS_POR_PARECER, TAMANHO_MAXIMO_DO_PARECER_BYTES, esquemaParecer, esquemaParecerComNota, lerParecer, normalizarTrecho, separarNotaDoParecer, tamanhoDoParecer, trechoDoGateDoModelo } from './parecer.ts';
 
 describe('lerParecer', () => {
   it('aceita parecer válido nos três vereditos', () => {
@@ -63,4 +63,73 @@ describe('trecho do gate por modelo', () => {
     assert.equal(trechoDoGateDoModelo('###'), '');
   });
 });
+});
+
+describe('nota geral do membro', () => {
+  it('o modelo pode devolver a nota, mas o parecer gravado nunca a carrega', () => {
+    const lido = esquemaParecerComNota.parse({ ...parecer('redator', 'aprova'), nota_geral: 8.5 });
+    const { parecer: limpo, nota } = separarNotaDoParecer(lido);
+    assert.equal(nota, 8.5);
+    assert.equal('nota_geral' in limpo, false);
+    assert.equal(esquemaParecer.safeParse(limpo).success, true);
+    assert.equal(esquemaParecer.safeParse({ ...parecer('redator', 'aprova'), nota_geral: 8.5 }).success, false);
+    assert.equal(lerParecer({ ...parecer('redator', 'aprova'), nota_geral: 8.5 }).ok, false);
+  });
+
+  it('nota ausente vira null; nota fora de 0 a 10 ou não numérica é descartada sem derrubar o parecer', () => {
+    assert.equal(separarNotaDoParecer(esquemaParecerComNota.parse(parecer('redator', 'aprova'))).nota, null);
+    for (const ruim of [-1, 10.5, '8', Number.NaN, null, {}]) {
+      const lido = esquemaParecerComNota.safeParse({ ...parecer('redator', 'aprova'), nota_geral: ruim });
+      assert.equal(lido.success, true);
+      const separado = separarNotaDoParecer(lido.data!);
+      assert.equal(separado.nota, null);
+      assert.equal('nota_geral' in separado.parecer, false);
+    }
+    assert.equal(separarNotaDoParecer(esquemaParecerComNota.parse({ ...parecer('redator', 'aprova'), nota_geral: 0 })).nota, 0);
+    assert.equal(separarNotaDoParecer(esquemaParecerComNota.parse({ ...parecer('redator', 'aprova'), nota_geral: 10 })).nota, 10);
+  });
+
+  it('as regras do parecer continuam valendo com a nota presente', () => {
+    assert.equal(esquemaParecerComNota.safeParse({ ...parecer('redator', 'reprova'), nota_geral: 2 }).success, false);
+  });
+});
+
+describe('tolerancia do parecer do comite (saidas de Gemini)', () => {
+  const base = { persona: 'publicitario', veredito: 'aprova_com_ajuste', motivo: 'ok' };
+
+  it('normaliza trecho e id, descarta fonte com URN invalida e mantem o resto', async () => {
+    const { esquemaParecerComNota, separarNotaDoParecer } = await import('./parecer.ts');
+    const bruto = esquemaParecerComNota.parse({
+      ...base,
+      nota_geral: 7,
+      pontos: [
+        { id: 'Ponto 1!', trecho: 'Público Alvo.segmentos', problema: 'p', ajustePedido: 'a', fontes: ['nao-e-urn', 'x'] },
+        { id: 'Ponto 1!', trecho: '###', problema: 'p2', ajustePedido: 'a2', fontes: [] },
+      ],
+    });
+    const { parecer, nota } = separarNotaDoParecer(bruto);
+    assert.equal(nota, 7);
+    assert.deepEqual(parecer.pontos.map((p) => p.id), ['ponto_1', 'ponto_1_2']);
+    assert.equal(parecer.pontos[0]?.trecho, 'publico_alvo/segmentos');
+    assert.equal(parecer.pontos[1]?.trecho, 'plano');
+    assert.deepEqual(parecer.pontos[0]?.fontes, []);
+  });
+
+  it('continua exigindo ponto quando o veredito pede ajuste', async () => {
+    const { esquemaParecerComNota } = await import('./parecer.ts');
+    assert.equal(esquemaParecerComNota.safeParse({ ...base, pontos: [] }).success, false);
+  });
+});
+
+describe('id e trecho com dado pessoal', () => {
+  it('troca id e trecho contaminados por valores neutros', async () => {
+    const { esquemaParecerComNota, separarNotaDoParecer } = await import('./parecer.ts');
+    const bruto = esquemaParecerComNota.parse({
+      persona: 'publicitario', veredito: 'reprova', motivo: 'm',
+      pontos: [{ id: 'joao@empresa.com', trecho: 'maria@x.com', problema: 'p', ajustePedido: 'a', fontes: [] }],
+    });
+    const { parecer } = separarNotaDoParecer(bruto);
+    assert.equal(parecer.pontos[0]?.id, 'ponto_1');
+    assert.equal(parecer.pontos[0]?.trecho, 'plano');
+  });
 });

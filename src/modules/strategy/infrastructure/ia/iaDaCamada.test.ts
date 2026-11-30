@@ -13,12 +13,12 @@ Object.assign(process.env, {
   LOG_LEVEL: 'error',
 });
 
-const { criarIaDaCamada, orcamentoDaCamada, codigoDeIaDaFalha, MARGEM_DA_CAMADA_MS } = await import('./iaDaCamada.ts');
+const { criarIaDaCamada, orcamentoDaCamada, codigoDeIaDaFalha, telemetriaDosDetalhes, MARGEM_DA_CAMADA_MS } = await import('./iaDaCamada.ts');
 const { ORCAMENTO_DA_IA } = await import('../../application/motorDoPlano.ts');
 const { MENSAGEM_DO_BLOQUEIO } = await import('../../../ia/domain/modelos.ts');
 const { COMITE_DA_ESTRATEGIA, GATE_DA_ESTRATEGIA, JUIZ_DA_ESTRATEGIA, PLANO_DE_ESTRATEGIA } = await import('../../../ia/domain/tarefasInternas.ts');
 const { SEM_MODELO_CONFIGURADO } = await import('../../../ia/application/execucao.ts');
-const { TETO_DO_ORCAMENTO, TETO_ELASTICO_DE_SAIDA } = await import('../../../ia/domain/tarefa.ts');
+const { TETO_DO_ORCAMENTO } = await import('../../../ia/domain/tarefa.ts');
 const { TAREFAS_INTERNAS } = await import('../../../ia/domain/tarefasInternas.ts');
 const { failure } = await import('../../../../shared/result/failure.ts');
 const { ok, err } = await import('../../../../shared/result/result.ts');
@@ -29,7 +29,7 @@ const pedido = (extra: Partial<PedidoDeIA<{ a: string }>> = {}): PedidoDeIA<{ a:
   instrucoes: 'faça isto',
   dados: { x: 1 },
   esquema,
-  orcamento: { tokensMaximos: 5000, tempoMaximoMs: 90_000 },
+  orcamento: { tempoMaximoMs: 90_000 },
   organizacaoId: 'org-1',
   clienteId: 'cli-1',
   execucaoId: 'abcdef12-0000',
@@ -85,9 +85,9 @@ describe('iaDaCamada', () => {
 
   it('o juiz vai pela tarefa própria, sem ferramenta nem escopo de agente, e a falta de modelo vira nao_configurada', async () => {
     const { executor, vistos } = falso(ok({ saida: { a: 'x' }, uso: { tokensDeEntrada: 1, tokensDeEntradaEmCache: 0, tokensDeSaida: 1, passos: 1 } }));
-    await criarIaDaCamada(executor).executar(pedido({ tarefa: 'juiz', orcamento: { tokensMaximos: 6500, tempoMaximoMs: 60_000 } }));
+    await criarIaDaCamada(executor).executar(pedido({ tarefa: 'juiz', orcamento: { tempoMaximoMs: 60_000 } }));
     assert.equal(vistos[0]!.tarefa.chave, 'juiz');
-    assert.equal(vistos[0]!.tarefa.raciocinio, 'minimal');
+    assert.equal(vistos[0]!.tarefa.raciocinio, 'low');
     assert.equal(vistos[0]!.agente, undefined);
     const semModelo = falso(err(SEM_MODELO_CONFIGURADO));
     const r = await criarIaDaCamada(semModelo.executor).executar(pedido({ tarefa: 'juiz' }));
@@ -95,10 +95,10 @@ describe('iaDaCamada', () => {
     if (!r.ok) assert.equal(r.error.codigo, 'nao_configurada');
   });
 
-  it('as quatro tarefas estão registradas para a tela /config/ia, o juiz com raciocínio mínimo e orçamento de uma chamada', () => {
+  it('as quatro tarefas estão registradas para a tela /config/ia, o juiz com raciocínio low e orçamento de uma chamada', () => {
     const chaves = TAREFAS_INTERNAS.map((t) => t.chave);
     for (const chave of ['strategy_plan', 'comite', 'juiz', 'gate']) assert.ok(chaves.includes(chave as never), chave);
-    assert.equal(JUIZ_DA_ESTRATEGIA.raciocinio, 'minimal');
+    assert.equal(JUIZ_DA_ESTRATEGIA.raciocinio, 'low');
     assert.equal(JUIZ_DA_ESTRATEGIA.orcamento.passos, 1);
     assert.equal(JUIZ_DA_ESTRATEGIA.ferramentas.length, 0);
   });
@@ -113,27 +113,24 @@ describe('iaDaCamada', () => {
       const tarefa = TAREFAS_DOS_COMITES.find((t) => t.chave === `comite_${comite.chave}`)!;
       assert.ok(tarefa, comite.chave);
       assert.equal(tarefa.classe, fortes.includes(comite.chave) ? 'raciocinio_forte' : 'rapido_e_barato', comite.chave);
-      assert.equal(tarefa.raciocinio, 'minimal');
-      assert.deepEqual([tarefa.orcamento.tokensDeSaida, tarefa.orcamento.tempoMs], [8_000, 90_000]);
+      assert.equal(tarefa.raciocinio, 'low');
+      assert.deepEqual([tarefa.orcamento.passos, tarefa.orcamento.tempoMs], [1, 90_000]);
       assert.ok(tarefa.titulo.startsWith('Comitê'));
       assert.ok(TAREFAS_REGISTRADAS.has(tarefa.chave as never));
-      assert.deepEqual(ORCAMENTO_DA_IA[tarefa.chave as never], { tokensMaximos: 8_000, tempoMaximoMs: 90_000 });
+      assert.deepEqual(ORCAMENTO_DA_IA[tarefa.chave as never], { tempoMaximoMs: 90_000 });
       assert.equal(TAREFAS_CONFIGURAVEIS.find((t) => t.chave === tarefa.chave)?.herdaDe, 'comite');
     }
     const naoRegistrada = await criarIaDaCamada(falso(ok({ saida: { a: 'x' }, uso: { tokensDeEntrada: 1, tokensDeEntradaEmCache: 0, tokensDeSaida: 1, passos: 1 } })).executor).executar(pedido({ tarefa: 'comite_inexistente' }));
     assert.ok(!naoRegistrada.ok && naoRegistrada.error.codigo === 'nao_configurada');
   });
 
-  it('orçamento sempre dentro do teto da camada', () => {
-    const o = orcamentoDaCamada({ tokensMaximos: 60_000, tempoMaximoMs: 900_000 });
-    assert.deepEqual(o, { passos: TETO_DO_ORCAMENTO.passos, tokensDeSaida: TETO_DO_ORCAMENTO.tokensDeSaida, tempoMs: TETO_DO_ORCAMENTO.tempoMs });
-    assert.equal(orcamentoDaCamada({ tokensMaximos: 60_000, tempoMaximoMs: 900_000 }, PLANO_DE_ESTRATEGIA.orcamento).passos, PLANO_DE_ESTRATEGIA.orcamento.passos);
-    assert.equal(orcamentoDaCamada({ tokensMaximos: 60_000, tempoMaximoMs: 900_000 }, COMITE_DA_ESTRATEGIA.orcamento).passos, 1);
-    const registrado = PLANO_DE_ESTRATEGIA.orcamento;
-    assert.equal(orcamentoDaCamada({ tokensMaximos: 10_400, tempoMaximoMs: 115_000 }, registrado).tokensDeSaida, registrado.tokensDeSaida);
-    assert.equal(orcamentoDaCamada({ tokensMaximos: 10_400, tempoMaximoMs: 115_000, elastico: true }, registrado).tokensDeSaida, 10_400);
-    assert.equal(orcamentoDaCamada({ tokensMaximos: 90_000, tempoMaximoMs: 115_000, elastico: true }, registrado).tokensDeSaida, TETO_ELASTICO_DE_SAIDA);
-    assert.equal(orcamentoDaCamada({ tokensMaximos: 0, tempoMaximoMs: -5 }).tokensDeSaida, 1);
+  it('orçamento sempre dentro do teto da camada, sem teto de tokens de saída', () => {
+    const o = orcamentoDaCamada({ tempoMaximoMs: 900_000 });
+    assert.deepEqual(o, { passos: TETO_DO_ORCAMENTO.passos, tempoMs: TETO_DO_ORCAMENTO.tempoMs });
+    assert.equal(orcamentoDaCamada({ tempoMaximoMs: 900_000 }, PLANO_DE_ESTRATEGIA.orcamento).passos, PLANO_DE_ESTRATEGIA.orcamento.passos);
+    assert.equal(orcamentoDaCamada({ tempoMaximoMs: 900_000 }, COMITE_DA_ESTRATEGIA.orcamento).passos, 1);
+    assert.equal('tokensDeSaida' in orcamentoDaCamada({ tempoMaximoMs: 115_000 }, PLANO_DE_ESTRATEGIA.orcamento), false);
+    assert.equal(orcamentoDaCamada({ tempoMaximoMs: -5 }).tempoMs, 1000);
   });
 
   for (const [falha, codigo] of [
@@ -161,22 +158,29 @@ describe('iaDaCamada', () => {
     assert.ok(!r.ok && !r.error.mensagem.includes('segredo-xyz'));
   });
 
+  it('a telemetria da falha leva a mensagem da regra, limpa e limitada', () => {
+    const base = { caminho: 'json_livre', finishReason: 'stop', tokensDeSaida: '9' };
+    assert.equal(telemetriaDosDetalhes({ ...base, primeiroProblema: 'Soma das verbas diferente do total.' })?.primeiroProblema, 'Soma das verbas diferente do total.');
+    assert.equal(telemetriaDosDetalhes({ ...base, primeiroProblema: '<script>x</script>{a}' })?.primeiroProblema, '<script>x</script>a');
+    assert.equal(telemetriaDosDetalhes({ ...base, primeiroProblema: 'a'.repeat(500) })?.primeiroProblema?.length, 160);
+    assert.equal('primeiroProblema' in (telemetriaDosDetalhes(base) ?? {}), false);
+  });
+
   it('o tempo enviado à camada deixa margem para o timeout do SDK disparar antes do prazo do nosso comValidacao', () => {
-    assert.equal(orcamentoDaCamada({ tokensMaximos: 5000, tempoMaximoMs: 90_000 }).tempoMs, 90_000 - MARGEM_DA_CAMADA_MS);
-    assert.equal(orcamentoDaCamada({ tokensMaximos: 5000, tempoMaximoMs: 5_000 }).tempoMs, 1000);
+    assert.equal(orcamentoDaCamada({ tempoMaximoMs: 90_000 }).tempoMs, 90_000 - MARGEM_DA_CAMADA_MS);
+    assert.equal(orcamentoDaCamada({ tempoMaximoMs: 5_000 }).tempoMs, 1000);
   });
 
   it('o orçamento enviado é o menor entre o do pedido e o da tarefa registrada', () => {
-    const registrado = { passos: 1, tokensDeSaida: 2000, tempoMs: 20_000 };
-    assert.deepEqual(orcamentoDaCamada({ tokensMaximos: 5000, tempoMaximoMs: 90_000 }, registrado), { passos: 1, tokensDeSaida: 2000, tempoMs: 20_000 });
-    assert.deepEqual(orcamentoDaCamada({ tokensMaximos: 1000, tempoMaximoMs: 15_000 }, registrado), { passos: 1, tokensDeSaida: 1000, tempoMs: 5_000 });
+    const registrado = { passos: 1, tempoMs: 20_000 };
+    assert.deepEqual(orcamentoDaCamada({ tempoMaximoMs: 90_000 }, registrado), { passos: 1, tempoMs: 20_000 });
+    assert.deepEqual(orcamentoDaCamada({ tempoMaximoMs: 15_000 }, registrado), { passos: 1, tempoMs: 5_000 });
   });
 
   it('os orçamentos do motor e os das tarefas registradas na camada não divergem', () => {
     const registradas = { strategy_plan: PLANO_DE_ESTRATEGIA, comite: COMITE_DA_ESTRATEGIA, gate: GATE_DA_ESTRATEGIA } as const;
     for (const [chave, tarefa] of Object.entries(registradas)) {
       const doMotor = ORCAMENTO_DA_IA[chave as keyof typeof ORCAMENTO_DA_IA]!;
-      assert.equal(tarefa.orcamento.tokensDeSaida, doMotor.tokensMaximos, chave);
       assert.equal(tarefa.orcamento.tempoMs, doMotor.tempoMaximoMs, chave);
       assert.equal(tarefa.orcamento.passos, chave === 'strategy_plan' ? 3 : 1, chave);
     }

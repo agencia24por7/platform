@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import '../../../shared/testing/registrarAlias.mjs';
+import type { AuditEvent } from '@/modules/audit/domain/auditEvent';
 import type { AvaliadorDeLimites, ErroDeIA, Execucao, PedidoDeIA } from '@/modules/strategy/application/portas';
 import { parecer, ponto } from '../domain/comite/fixturesDeParecer.ts';
 import { ehPedidoDeComite, respostaDoComite } from '../domain/comite/fixturesDoComite.ts';
@@ -72,13 +73,14 @@ const comPontos = (persona: string) =>
 async function montar(rot: Roteiro, tipo: 'criar' | 'ajustar' = 'criar') {
   const repositorio = criarRepositorioEmMemoria();
   const ia = criarIaFalsa(rot);
+  const auditorias: AuditEvent[] = [];
   const motor = createMotorDoPlano({
     catalogos: CATALOGOS_DE_TESTE,
     repositorio,
     executorDeIA: comValidacao(ia),
     leitorDoBrain: { async lerPacote() { return ok(pacoteDeTeste()); } },
     avaliadorDeLimites: aprovaTudo,
-    audit: { async record() {}, async list() { return []; }, async search() { return []; } },
+    audit: { async record(e) { auditorias.push(e); }, async list() { return []; }, async search() { return []; } },
   });
   const plano = await repositorio.criarPlano(ESCOPO, 'aquisicao');
   assert.ok(plano.ok);
@@ -105,7 +107,7 @@ async function montar(rot: Roteiro, tipo: 'criar' | 'ajustar' = 'criar') {
     requestId: 'r',
   });
   assert.ok(execucao.ok);
-  return { repositorio, ia, motor, plano: plano.value, execucaoId: execucao.value.id };
+  return { repositorio, ia, motor, auditorias, plano: plano.value, execucaoId: execucao.value.id };
 }
 
 type Montagem = Awaited<ReturnType<typeof montar>>;
@@ -306,7 +308,7 @@ const comNaoFaremos = (lista: NaoFaremos[]): Plano => {
   return { ...plano, estrategia: { ...plano.estrategia, nao_faremos: lista } };
 };
 
-async function montarCorrecao(rot: Roteiro, payloadDoGate: Record<string, unknown>) {
+async function montarCorrecao(rot: Roteiro, payloadDoGate: Record<string, unknown>, conteudoDaFalha: unknown = comNaoFaremos([])) {
   const m = await montar(rot);
   const { repositorio } = m;
   const original = await repositorio.criarVersaoRascunho(ORGANIZACAO_ID, {
@@ -335,7 +337,7 @@ async function montarCorrecao(rot: Roteiro, payloadDoGate: Record<string, unknow
   assert.ok(reservada);
   const falha = await repositorio.criarVersaoRascunho(ORGANIZACAO_ID, {
     planoId: m.plano.id,
-    conteudo: comNaoFaremos([]),
+    conteudo: conteudoDaFalha,
     schemaVersion: 1,
     supersedesId: null,
     autoria: { tipo: 'agente', agentId: 'agente_de_plano', agentRunId: 'run-anterior', chaveDeIdempotencia: 'k-v', ficha: reservada.tentativas },
@@ -437,5 +439,19 @@ describe('corrigir a falha do Gate com IA (motor)', () => {
     assert.equal(final.status, 'falhou');
     assert.equal(final.erroCodigo, 'interno');
     assert.equal(chamadas(m, 'comite_').length, 0);
+  });
+
+  it('correção fora do esquema carrega os problemas do esquema na falha', async () => {
+    const payload = { resultado: 'reprovado', checagens: [], modelo: { problemas: [{ trecho: 'orcamento', problema: 'Verba mal distribuída.' }] } };
+    const quebra = (pedido: PedidoDeIA<unknown>) => {
+      const base = roteiro()(pedido) as { secoes: { orcamento?: { por_canal: { canal_id: string }[] } } };
+      if (base.secoes.orcamento) base.secoes.orcamento.por_canal = base.secoes.orcamento.por_canal.map((item) => ({ ...item, canal_id: 'canal_inexistente' }));
+      return base;
+    };
+    const m = await montarCorrecao(quebra, payload);
+    const final = await ate(m, m.correcaoId);
+    assert.equal(final.status, 'falhou', JSON.stringify(final));
+    assert.match(JSON.stringify(final), /plano_corrigido_fora_do_esquema|ia_saida_invalida/);
+    assert.match(JSON.stringify(m.auditorias.map((a) => a.metadata)), /Canal inexistente/);
   });
 });

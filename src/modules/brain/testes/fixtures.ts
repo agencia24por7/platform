@@ -2,6 +2,7 @@ import type { ContextoParaCatalogo } from '../domain/contexto.ts';
 import type { EntradaDeConhecimento } from '../domain/conhecimento.ts';
 import type { SinalDeCultura } from '../domain/cultura.ts';
 import type { DesempenhoMedido } from '../domain/desempenho.ts';
+import type { AchadoDeMercado } from '../domain/mercado.ts';
 import type { InventarioDoCliente } from '../domain/inventario.ts';
 import type { DecisaoParaCatalogo, DefinicaoParaCatalogo, RegrasParaCatalogo } from '../domain/regras.ts';
 
@@ -193,6 +194,36 @@ export function sinaisDeCultura(): SinalDeCultura[] {
     sinalBase({ id: 'c0de0005-0000-4000-8000-000000000005', tipo: 'referencia_criativa' }),
     sinalBase({ id: 'c0de0006-0000-4000-8000-000000000006', tipo: 'anti_referencia' }),
     sinalBase({ id: 'c0de0007-0000-4000-8000-000000000007', tipo: 'tendencia', observadoEm: '2026-09-01', validoAte: '2026-11-19' }),
+  ];
+}
+
+const achadoBase = (extra: Partial<AchadoDeMercado> & Pick<AchadoDeMercado, 'id' | 'lente'>): AchadoDeMercado => ({
+  nivel: 'micro',
+  tipo: 'posicionamento',
+  entidade: null,
+  titulo: `Título do achado ${extra.id}`,
+  resumo: `Resumo do achado ${extra.id}.`,
+  fonteUrl: `https://www.fonte-mercado.exemplo.com.br/relatorio/${extra.id}`,
+  fonteNome: 'Fonte de mercado',
+  fonteDominio: 'www.fonte-mercado.exemplo.com.br',
+  classeDaFonte: 'imprensa',
+  publicadoEm: null,
+  observadoEm: '2026-11-10',
+  validoAte: '2026-12-10',
+  nota: 'B',
+  criadoEm: new Date('2026-11-10T12:00:00Z'),
+  ...extra,
+});
+
+export function achadosDeMercado(): AchadoDeMercado[] {
+  return [
+    achadoBase({ id: 'a0de0001-0000-4000-8000-000000000001', lente: 'cliente', nota: 'A', publicadoEm: '2026-11-01' }),
+    achadoBase({ id: 'a0de0002-0000-4000-8000-000000000002', lente: 'audiencia', nota: 'B' }),
+    achadoBase({ id: 'a0de0003-0000-4000-8000-000000000003', lente: 'concorrencia', nivel: 'meso', nota: 'C', entidade: 'Concorrente Exemplo Ltda' }),
+    achadoBase({ id: 'a0de0004-0000-4000-8000-000000000004', lente: 'canais', nivel: 'meso', tipo: 'benchmark_de_midia', nota: 'D' }),
+    achadoBase({ id: 'a0de0005-0000-4000-8000-000000000005', lente: 'setor', nivel: 'macro', tipo: 'crescimento' }),
+    achadoBase({ id: 'a0de0006-0000-4000-8000-000000000006', lente: 'regulacao', nivel: 'macro', tipo: 'norma_publicitaria' }),
+    achadoBase({ id: 'a0de0007-0000-4000-8000-000000000007', lente: 'setor', nivel: 'macro', observadoEm: '2026-09-01', validoAte: '2026-11-19' }),
   ];
 }
 
