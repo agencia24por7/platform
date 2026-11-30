@@ -136,6 +136,39 @@ describe('Production Director (motor do plano de produção)', () => {
     assert.equal(ia.pedidos.length, 2);
   });
 
+  it('saída fora do esquema leva à segunda chamada os caminhos e códigos reais do SDK', async () => {
+    let chamadas = 0;
+    const roteiro = (pedido: Pedido) => {
+      if (campanhaDo(pedido) !== 'cp_busca') return producaoDoSocial();
+      chamadas += 1;
+      if (chamadas === 1) return { codigo: 'saida_invalida', mensagem: 'saída inválida [esquema:a.b:invalid_format,c:too_big]' };
+      return producaoDaBusca();
+    };
+    const { ia, diretor } = await montar({ roteiro });
+    await diretor.avancar({ limite: 5 });
+    const correcao = ia.pedidos.find((pedido) => 'erros' in (pedido.dados as object))!;
+    const dados = correcao.dados as { erros: { caminho: string; codigo: string }[]; pedido?: string };
+    assert.deepEqual(dados.erros, [
+      { caminho: 'a.b', codigo: 'invalid_format' },
+      { caminho: 'c', codigo: 'too_big' },
+    ]);
+    assert.equal(dados.pedido, undefined);
+  });
+
+  it('saída truncada leva à segunda chamada o pedido de concisão', async () => {
+    let chamadas = 0;
+    const roteiro = (pedido: Pedido) => {
+      if (campanhaDo(pedido) !== 'cp_busca') return producaoDoSocial();
+      chamadas += 1;
+      if (chamadas === 1) return { codigo: 'saida_invalida', mensagem: 'saída inválida [saida:truncada]' };
+      return producaoDaBusca();
+    };
+    const { ia, diretor } = await montar({ roteiro });
+    await diretor.avancar({ limite: 5 });
+    const correcao = ia.pedidos.find((pedido) => 'erros' in (pedido.dados as object))!;
+    assert.match((correcao.dados as { pedido: string }).pedido, /conciso/);
+  });
+
   it('IA não configurada falha sem nova tentativa; falha do fornecedor adia e conta a falha', async () => {
     const naoConfigurada = await montar({ roteiro: () => ({ codigo: 'nao_configurada', mensagem: 'sem modelo' }) });
     await naoConfigurada.diretor.avancar({ limite: 5 });
@@ -214,7 +247,7 @@ describe('tarefa de IA diretor_de_producao', () => {
     assert.equal(DIRETOR_DE_PRODUCAO.ferramentas.length, 0);
     assert.ok(TAREFAS_CONFIGURAVEIS.some((tarefa) => tarefa.chave === 'diretor_de_producao' && tarefa.herdaDe === undefined));
     assert.equal(TAREFAS_REGISTRADAS.get('diretor_de_producao'), DIRETOR_DE_PRODUCAO);
-    assert.ok(ORCAMENTO_DA_IA.diretor_de_producao.tokensMaximos <= DIRETOR_DE_PRODUCAO.orcamento.tokensDeSaida);
+    assert.equal(ORCAMENTO_DA_IA.diretor_de_producao.tempoMaximoMs, DIRETOR_DE_PRODUCAO.orcamento.tempoMs);
     assert.ok(INSTRUCAO_DO_DIRETOR_DE_PRODUCAO.includes(REGRAS_COMUNS));
     assert.ok(INSTRUCAO_DO_DIRETOR_DE_PRODUCAO.length < 4000);
   });

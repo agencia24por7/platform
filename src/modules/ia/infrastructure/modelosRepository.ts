@@ -1,18 +1,37 @@
 import { sql } from '@/shared/db/client';
 import { withTenant } from '@/shared/db/tenant';
 import type { ModelosRepository } from '../application/modelosService.ts';
-import { CONFIGURACAO_PADRAO, bloqueioDoDia, type ChaveGuardada, type ConfiguracaoDeIa, type EscolhaDeModelo, type UsoDoDia } from '../domain/modelos.ts';
+import { CONFIGURACAO_PADRAO, bloqueioDoDia, reservaDentroDoTeto, type ChaveGuardada, type ConfiguracaoDeIa, type EscolhaDeModelo, type UsoDoDia } from '../domain/modelos.ts';
+import { PESQUISA_PADRAO, type ConfiguracaoDePesquisaDeIa } from '../domain/pesquisa.ts';
 import type { Fornecedor } from '../domain/tarefa.ts';
 
 type ChaveRow = { provider: Fornecedor; key_label: string; models: string[]; models_listed_at: Date | null; updated_at: Date };
 type SeladaRow = { key_ciphertext: Buffer; kms_key_version: string };
 type EscolhaRow = { task: string; provider: Fornecedor; model: string };
 type ConfiguracaoRow = { enabled: boolean; daily_calls: number; daily_tokens: string | number };
+type PesquisaRow = {
+  pesquisa_ligada: boolean;
+  pesquisa_max_buscas_por_dossie: number;
+  pesquisa_max_tokens_por_dossie: number;
+  pesquisa_max_dossies_por_dia: number;
+  pesquisa_ttl_dias: number;
+};
 type UsoRow = { chamadas: number; tokens: string | number };
 
 function configuracaoDe(row: ConfiguracaoRow | undefined): ConfiguracaoDeIa {
   if (!row) return CONFIGURACAO_PADRAO;
   return { ligada: row.enabled, chamadasPorDia: row.daily_calls, tokensPorDia: Number(row.daily_tokens) };
+}
+
+function pesquisaDe(row: PesquisaRow | undefined): ConfiguracaoDePesquisaDeIa {
+  if (!row) return PESQUISA_PADRAO;
+  return {
+    ligada: row.pesquisa_ligada,
+    maxBuscasPorDossie: row.pesquisa_max_buscas_por_dossie,
+    maxTokensPorDossie: row.pesquisa_max_tokens_por_dossie,
+    maxDossiesPorDia: row.pesquisa_max_dossies_por_dia,
+    ttlDias: row.pesquisa_ttl_dias,
+  };
 }
 
 function usoDe(row: UsoRow | undefined): UsoDoDia {
@@ -129,6 +148,34 @@ export function createModelosRepository(): ModelosRepository {
           updated_by = EXCLUDED.updated_by, updated_at = now()`);
     },
 
+    async configuracaoDePesquisa(organizationId) {
+      const rows = (await withTenant(organizationId, (tx) => tx`
+        SELECT pesquisa_ligada, pesquisa_max_buscas_por_dossie, pesquisa_max_tokens_por_dossie, pesquisa_max_dossies_por_dia, pesquisa_ttl_dias
+          FROM core.ai_settings WHERE organization_id = ${organizationId}`)) as unknown as PesquisaRow[];
+      return pesquisaDe(rows[0]);
+    },
+
+    async salvarPesquisaLigada(organizationId, ligada, userId) {
+      await withTenant(organizationId, (tx) => tx`
+        INSERT INTO core.ai_settings (organization_id, pesquisa_ligada, updated_by)
+        VALUES (${organizationId}, ${ligada}, ${userId})
+        ON CONFLICT (organization_id) DO UPDATE SET
+          pesquisa_ligada = EXCLUDED.pesquisa_ligada, updated_by = EXCLUDED.updated_by, updated_at = now()`);
+    },
+
+    async salvarTetosDePesquisa(organizationId, tetos, userId) {
+      await withTenant(organizationId, (tx) => tx`
+        INSERT INTO core.ai_settings
+          (organization_id, pesquisa_max_buscas_por_dossie, pesquisa_max_tokens_por_dossie, pesquisa_max_dossies_por_dia, pesquisa_ttl_dias, updated_by)
+        VALUES (${organizationId}, ${tetos.maxBuscasPorDossie}, ${tetos.maxTokensPorDossie}, ${tetos.maxDossiesPorDia}, ${tetos.ttlDias}, ${userId})
+        ON CONFLICT (organization_id) DO UPDATE SET
+          pesquisa_max_buscas_por_dossie = EXCLUDED.pesquisa_max_buscas_por_dossie,
+          pesquisa_max_tokens_por_dossie = EXCLUDED.pesquisa_max_tokens_por_dossie,
+          pesquisa_max_dossies_por_dia = EXCLUDED.pesquisa_max_dossies_por_dia,
+          pesquisa_ttl_dias = EXCLUDED.pesquisa_ttl_dias,
+          updated_by = EXCLUDED.updated_by, updated_at = now()`);
+    },
+
     async usoDeHoje(organizationId) {
       const rows = (await withTenant(organizationId, (tx) => tx`
         SELECT count(*)::int AS chamadas,
@@ -150,11 +197,14 @@ export function createModelosRepository(): ModelosRepository {
                                    ELSE greatest(reserved_tokens, input_tokens + output_tokens) END), 0) AS tokens
             FROM core.ai_usage
            WHERE organization_id = ${reserva.organizationId} AND occurred_at >= date_trunc('day', now() AT TIME ZONE 'America/Sao_Paulo') AT TIME ZONE 'America/Sao_Paulo'`) as unknown as UsoRow[];
-        const bloqueio = bloqueioDoDia(configuracaoDe(configuracoes[0]), usoDe(usos[0]), reserva.tokensReservados);
+        const configuracao = configuracaoDe(configuracoes[0]);
+        const usoDoDia = usoDe(usos[0]);
+        const bloqueio = bloqueioDoDia(configuracao, usoDoDia);
         if (bloqueio) return { bloqueio };
+        const tokensReservados = reservaDentroDoTeto(configuracao, usoDoDia, reserva.tokensReservados);
         const criadas = (await tx`
           INSERT INTO core.ai_usage (organization_id, task, provider, model, reserved_tokens, request_id)
-          VALUES (${reserva.organizationId}, ${reserva.tarefa}, ${reserva.fornecedor}, ${reserva.modelo}, ${reserva.tokensReservados}, ${reserva.requestId})
+          VALUES (${reserva.organizationId}, ${reserva.tarefa}, ${reserva.fornecedor}, ${reserva.modelo}, ${tokensReservados}, ${reserva.requestId})
           RETURNING id::text AS id`) as unknown as { id: string }[];
         return { id: criadas[0]!.id };
       });

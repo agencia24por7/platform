@@ -139,7 +139,7 @@ function prepararPilha({ env = ENV_BASE, segredos = SEGREDOS_OBRIGATORIOS, lista
   for (const nome of segredos) writeFileSync(join(fakes, 'segredos', `tria-producao-${nome}`), SEGREDO_NO_COFRE);
   writeFileSync(join(fakes, 'buckets', 'tria-platform-tria-producao-contexto'), '');
   writeFileSync(join(fakes, 'bq', 'gov_snapshot_fontes'), '{"schema":{"fields":[{"name":"visto_em"},{"name":"execucao_id","type":"STRING"}]}}');
-  for (const tabela of ['fato_search_console_tipo_diario', 'stg_search_console_tipo_diario', 'vw_search_console_tipo_diario', 'gov_cobertura_cliente']) {
+  for (const tabela of ['fato_search_console_tipo_diario', 'stg_search_console_tipo_diario', 'vw_search_console_tipo_diario', 'gov_cobertura_cliente', 'gov_apify_chamadas']) {
     writeFileSync(join(fakes, 'bq', tabela), '{"schema":{"fields":[]}}');
   }
   writeFileSync(join(fakes, 'lista'), `${lista}\n`);

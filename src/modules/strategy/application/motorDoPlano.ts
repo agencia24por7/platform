@@ -42,6 +42,8 @@ import {
   type CatalogoDeCampos,
   type Plataforma,
   esquemaParecer,
+  esquemaParecerComNota,
+  separarNotaDoParecer,
   PADRAO_DO_TRECHO,
   esquemaRespostaDoAjuste,
   gruposDaPendenciaDoGate,
@@ -121,6 +123,8 @@ import {
   instrucaoDoPlanoDeMidia,
 } from '@/modules/strategy/application/instrucoes/index';
 import { MAXIMO_DE_RESERVAS, type TelemetriaDeIA } from '@/modules/strategy/application/portas';
+import { SEM_REGISTRO_DE_METRICAS, type RegistroDeMetricas } from '@/modules/strategy/application/metricas';
+import { notaValida } from '@/modules/strategy/domain/metricas';
 import type {
   AvaliadorDeLimites,
   CatalogoDeLimites,
@@ -161,16 +165,16 @@ export const AGENTE_DE_PLANO = 'agente_de_plano';
 export const AGENTE_DO_GATE = 'gates';
 export const AGENTE_DO_JUIZ = 'juiz';
 
-type OrcamentoDaChamada = { readonly tokensMaximos: number; readonly tempoMaximoMs: number };
+type OrcamentoDaChamada = { readonly tempoMaximoMs: number };
 
-const ORCAMENTO_DO_COMITE: OrcamentoDaChamada = { tokensMaximos: 5_000, tempoMaximoMs: 90_000 };
+const ORCAMENTO_DO_COMITE: OrcamentoDaChamada = { tempoMaximoMs: 90_000 };
 
 export const ORCAMENTO_DA_IA: Readonly<Record<TarefaDeIA, OrcamentoDaChamada>> = {
-  strategy_plan: { tokensMaximos: 6_500, tempoMaximoMs: 115_000 },
+  strategy_plan: { tempoMaximoMs: 115_000 },
   comite: ORCAMENTO_DO_COMITE,
-  juiz: { tokensMaximos: 4_500, tempoMaximoMs: 60_000 },
-  gate: { tokensMaximos: 3_000, tempoMaximoMs: 60_000 },
-  diretor_de_producao: { tokensMaximos: 8_000, tempoMaximoMs: 115_000 },
+  juiz: { tempoMaximoMs: 60_000 },
+  gate: { tempoMaximoMs: 60_000 },
+  diretor_de_producao: { tempoMaximoMs: 115_000 },
   ...Object.fromEntries(COMITES.map((comite) => [comite.tarefa, ORCAMENTO_DO_COMITE])),
 };
 
@@ -193,12 +197,17 @@ const CODIGO_DA_FALHA_DE_IA: Readonly<Record<CodigoDeErroDeIA, CodigoDeErroDaExe
 
 const ESTADOS_FINAIS = ['concluida', 'falhou', 'cancelada'];
 
-const esquemaDoGateDoModelo = z.strictObject({
-  resultado: z.enum(['aprovado', 'reprovado']),
-  problemas: z
-    .array(z.strictObject({ trecho: z.string().min(1).max(80), problema: z.string().min(1).max(300) }))
-    .max(MAXIMO_DE_PROBLEMAS_DO_GATE),
-});
+export const esquemaDoGateDoModelo = z
+  .strictObject({
+    resultado: z.enum(['aprovado', 'reprovado']),
+    problemas: z
+      .array(z.strictObject({ trecho: z.string().min(1).max(80), problema: z.string().min(1).max(300) }))
+      .max(MAXIMO_DE_PROBLEMAS_DO_GATE),
+  })
+  .refine((saida) => saida.resultado !== 'reprovado' || saida.problemas.length > 0, {
+    path: ['problemas'],
+    message: 'Gate reprovado exige ao menos um problema.',
+  });
 type SaidaDoGateDoModelo = z.infer<typeof esquemaDoGateDoModelo>;
 
 const esquemaDoAjusteDoGrupo = (indice: number) =>
@@ -286,6 +295,8 @@ export type DependenciasDoMotor = {
   readonly comitesEmAndamento?: number;
   readonly leaseMs?: number;
   readonly catalogos?: readonly CatalogoDeCampos[];
+  readonly metricas?: RegistroDeMetricas;
+  readonly avisar?: (evento: string, dados: Record<string, unknown>) => void;
 };
 
 export type MotorDoPlano = {
@@ -355,7 +366,6 @@ const MAXIMO_DE_ITENS_NO_MOTIVO = 3;
 const LIMITE_DO_ONDE_NO_MOTIVO = 48;
 const LIMITE_DO_PORQUE_NO_MOTIVO = 200;
 export const MAXIMO_DE_PROBLEMAS_PARA_CORRIGIR = 8;
-export const FATOR_ELASTICO_DE_SAIDA = 1.6;
 export const MENSAGEM_DE_TRUNCAMENTO = 'a resposta anterior foi cortada por tamanho: seja mais conciso, mantenha só o pedido';
 const MAXIMO_DE_CHAMADAS_NA_AUDITORIA = 8;
 export const LIMITE_DE_CARACTERES_DO_CORRIGIR = 800;
@@ -450,6 +460,28 @@ function motivoDaFalhaDeIA(erro: { readonly codigo: string; readonly mensagem: s
       return corte < 0 ? problemaDoEsquema(item, '') : problemaDoEsquema(item.slice(0, corte), item.slice(corte + 1));
     });
   return { motivo: `ia:${erro.codigo}:${caminhos}`, problemas };
+}
+
+export function pendenciasDoGate(eventos: readonly EventoDaVersao[]): PendenciaDoGate[] {
+  const ultimo = [...eventos].reverse().find((e) => e.tipo === 'gate');
+  if (!ultimo) return [];
+  const checagens = Array.isArray(ultimo.payload.checagens)
+    ? (ultimo.payload.checagens as { chave?: unknown; resultado?: unknown; motivo?: unknown; onde?: unknown }[])
+    : [];
+  const reprovadas = checagens
+    .filter((c) => c.resultado !== 'aprovado')
+    .map((c): ChecagemReprovada => ({ chave: String(c.chave), motivo: String(c.motivo), onde: Array.isArray(c.onde) ? c.onde.map(String) : [] }));
+  const doCodigo = checagensCorrigiveis({ checagens: reprovadas, modelo: [] }).map((c) => ({
+    texto: `${c.chave}: ${c.motivo}`,
+    grupos: gruposDaPendenciaDoGate(c.chave, c.onde),
+    trechos: [...c.onde],
+  }));
+  const modelo = ultimo.payload.modelo as { problemas?: { trecho?: unknown; problema?: unknown }[] } | null | undefined;
+  const doModelo = (modelo?.problemas ?? []).map((p) => ({
+    texto: `${String(p.trecho)}: ${String(p.problema)}`,
+    grupos: [grupoDoTrecho(String(p.trecho))],
+  }));
+  return [...doCodigo, ...doModelo];
 }
 
 type ProblemaParaCorrigir = { readonly texto: string; readonly secao: string | null; readonly plataforma: string | null };
@@ -564,6 +596,7 @@ export function estadoDaEtapaNaAuditoria(linhas: readonly LinhaDaAuditoriaDoPass
 }
 
 export function createMotorDoPlano(deps: DependenciasDoMotor): MotorDoPlano {
+  const metricas = deps.metricas ?? SEM_REGISTRO_DE_METRICAS;
   const { repositorio, executorDeIA, leitorDoBrain, avaliadorDeLimites, audit } = deps;
   const relogio = deps.relogio ?? { agora: () => new Date() };
   const comites = deps.comites ?? COMITES;
@@ -644,11 +677,10 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     throw new FalhaDaEtapa('interno', true);
   }
 
-  function orcamentoDaChamada(tarefa: TarefaDeIA, contexto: Contexto): PedidoDeIA<unknown>['orcamento'] {
+  function orcamentoDaChamada(tarefa: TarefaDeIA): PedidoDeIA<unknown>['orcamento'] {
     const base = ORCAMENTO_DA_IA[tarefa] as OrcamentoDaChamada | undefined;
     if (base === undefined) throw new FalhaDaEtapa('interno', false, false, `tarefa_sem_orcamento:${tarefa}`.slice(0, 80));
-    if (contexto.truncada !== true || tarefa !== 'strategy_plan') return base;
-    return { tokensMaximos: Math.ceil(base.tokensMaximos * FATOR_ELASTICO_DE_SAIDA), tempoMaximoMs: base.tempoMaximoMs, elastico: true };
+    return base;
   }
 
   async function executarIA<T>(
@@ -681,7 +713,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
         ...extras,
         dados: tarefa === 'strategy_plan' ? dadosComCorrigir(dados, corrigirDaChamada(contexto.corrigir ?? [], chave)) : dados,
         esquema: esquemaDaChamada,
-        orcamento: orcamentoDaChamada(tarefa, contexto),
+        orcamento: orcamentoDaChamada(tarefa),
         organizacaoId: execucao.organizationId,
         clienteId: execucao.clientId,
         execucaoId: execucao.id,
@@ -1134,13 +1166,20 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     const chave = `${execucao.id}:deliberacao:${comite.chave}:0:${membro.chave}`;
     const chamar = () =>
       limitar(() =>
-        executarIA(execucao, contexto, comite.tarefa as TarefaDeIA, INSTRUCAO_COMUM_DOS_MEMBROS, dados, esquemaParecerDeMembro, chave, codigos, {
+        executarIA(execucao, contexto, comite.tarefa as TarefaDeIA, INSTRUCAO_COMUM_DOS_MEMBROS, dados, esquemaParecerComNota, chave, codigos, {
           instrucaoFinal: instrucaoFinalDoMembro(comite, membro),
           ...(coorte.prefixoEstavel > 0 ? { prefixoEstavelDosDados: coorte.prefixoEstavel } : {}),
         }),
       );
-    const bruto = await (coorte.prefixoEstavel > 0 ? aposAquecer(chamar) : chamar());
+    const comNota = await (coorte.prefixoEstavel > 0 ? aposAquecer(chamar) : chamar());
     contagem.chamadas += 1;
+    let separado: ReturnType<typeof separarNotaDoParecer>;
+    try {
+      separado = separarNotaDoParecer(comNota);
+    } catch {
+      throw falhaDeIA('saida_invalida', 'parecer_invalido_apos_normalizar');
+    }
+    const { parecer: bruto, nota } = separado;
     const urns = new Set(pacote.entradas.map((e) => e.urn));
     const parecer: ParecerDeMembro = {
       ...bruto,
@@ -1153,6 +1192,11 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     };
     if (!parecerSemDadoPessoal(parecer).ok) throw falhaDeIA('saida_invalida', 'dado_pessoal_no_parecer');
     const gravada = await gravarDeliberacao(execucao, contexto, versao, comite, 0, membro.chave, parecer);
+    if (nota !== null && notaValida(nota)) {
+      await metricas
+        .registrarNota({ organizationId: execucao.organizationId, clientId: execucao.clientId, planoId: execucao.planoId, execucaoId: execucao.id, versaoId: versao.id, comite: comite.chave, membro: membro.chave, nota })
+        .catch(() => undefined);
+    }
     return lerGuardada(esquemaParecerDeMembro, gravada);
   }
 
@@ -1331,27 +1375,6 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     const gravados = [...deliberacoes.map((d) => d.comite), ...comParecer];
     if (gravados.length === 0) return undefined;
     return [...new Set([...gravados, CHAVE_DO_COMITE_OBRIGATORIO])];
-  }
-
-  function pendenciasDoGate(eventos: readonly EventoDaVersao[]): PendenciaDoGate[] {
-    const ultimo = [...eventos].reverse().find((e) => e.tipo === 'gate');
-    if (!ultimo) return [];
-    const checagens = Array.isArray(ultimo.payload.checagens)
-      ? (ultimo.payload.checagens as { chave?: unknown; resultado?: unknown; motivo?: unknown; onde?: unknown }[])
-      : [];
-    const doCodigo = checagens
-      .filter((c) => c.resultado !== 'aprovado')
-      .map((c) => ({
-        texto: `${String(c.chave)}: ${String(c.motivo)}`,
-        grupos: gruposDaPendenciaDoGate(String(c.chave), Array.isArray(c.onde) ? c.onde.map(String) : []),
-        trechos: Array.isArray(c.onde) ? c.onde.map(String) : [],
-      }));
-    const modelo = ultimo.payload.modelo as { problemas?: { trecho?: unknown; problema?: unknown }[] } | null | undefined;
-    const doModelo = (modelo?.problemas ?? []).map((p) => ({
-      texto: `${String(p.trecho)}: ${String(p.problema)}`,
-      grupos: [grupoDoTrecho(String(p.trecho))],
-    }));
-    return [...doCodigo, ...doModelo];
   }
 
   function pendenciasDeFalhas(checagens: readonly ChecagemReprovada[], modelo: readonly ProblemaDoModelo[]): PendenciaDoGate[] {
@@ -1633,7 +1656,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
           });
 
     const lido = lerPlano(ajustado.corrente);
-    if (!lido.ok) throw falhaDeIA('saida_invalida', 'plano_corrigido_fora_do_esquema');
+    if (!lido.ok) throw falhaDeIA('saida_invalida', motivoDoPlano('plano_corrigido_fora_do_esquema', lido.error.problemas));
     const planoCorrigido = lido.value;
     if (!planoSemDadoPessoal(planoCorrigido, catalogos, planoBase.intencao.whatsapp).ok) throw falhaDeIA('saida_invalida', 'dado_pessoal_no_plano_corrigido');
     const referencias = referenciasConferidas(planoCorrigido, execucao, await pacoteComAsCitadas(execucao, contexto, planoCorrigido, pacote));
@@ -1853,7 +1876,24 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     };
   }
 
+  async function medirUso(execucao: Execucao, contexto: Contexto): Promise<void> {
+    const uso = contexto.uso;
+    if (uso === undefined || uso.chamadas === 0) return;
+    await metricas
+      .registrarUso({
+        organizationId: execucao.organizationId,
+        clientId: execucao.clientId,
+        planoId: execucao.planoId,
+        execucaoId: execucao.id,
+        versaoId: null,
+        uso: { chamadas: uso.chamadas, tokensEntrada: uso.tokensDeEntrada, tokensEntradaCache: uso.tokensDeEntradaEmCache, tokensSaida: uso.tokensDeSaida },
+        msDeIa: uso.msDeIA,
+      })
+      .catch(() => undefined);
+  }
+
   async function falhar(execucao: Execucao, falha: FalhaDaEtapa, ficha: number, contexto: Contexto): Promise<ResultadoDoPasso> {
+    await medirUso(execucao, contexto);
     const reintentar = falha.transitoria && execucao.falhas + 1 < maximoDeFalhasTransitorias && (await estadoDaEtapa(execucao)).repeticoes < repeticoesPorEtapa;
     const mudanca: MudancaDaExecucao = reintentar
       ? { status: 'pendente', falhas: execucao.falhas + 1, leaseAte: null }
@@ -1886,10 +1926,19 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     try {
       efeito = await executarEtapa(execucao, contexto);
     } catch (erro) {
+      if (!(erro instanceof FalhaDaEtapa)) {
+        deps.avisar?.('strategy.motor.erro_inesperado', {
+          execucaoId,
+          etapa: execucao.etapa,
+          classe: erro instanceof Error ? erro.name : typeof erro,
+          codigo: typeof (erro as { code?: unknown } | null)?.code === 'string' ? String((erro as { code: string }).code).slice(0, 20) : undefined,
+        });
+      }
       const falha = erro instanceof FalhaDaEtapa ? erro : new FalhaDaEtapa('interno', true);
       if (falha.perdida) return perdida(organizationId, execucaoId);
       return falhar(execucao, falha, ficha, contexto);
     }
+    await medirUso(execucao, contexto);
     const resultado = await aplicar(execucao, { leaseAte: novoLease(), ...efeito.proximo }, ficha);
     if ('estado' in resultado) return resultado;
     await auditar(execucao, execucao.etapa, resultado.status, { proximaEtapa: resultado.etapa, ...(efeito.contagens ?? {}), ...telemetriaParaAuditar(contexto) });

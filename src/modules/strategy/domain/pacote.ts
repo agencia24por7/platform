@@ -51,12 +51,26 @@ export const esquemaItemDoCatalogo = z.strictObject({
 });
 export type ItemDoCatalogo = z.infer<typeof esquemaItemDoCatalogo>;
 
+export const TIPOS_DE_LACUNA_DO_PACOTE = ['dado_ausente'] as const;
+
+export const esquemaLacunaDoPacote = z.strictObject({
+  id: z.string().regex(/^[a-z][a-z0-9_]{0,31}$/),
+  tipo: z.enum(TIPOS_DE_LACUNA_DO_PACOTE),
+  descricao: z.string().min(1).max(400),
+  impacto: z.string().min(1).max(300),
+  como_preencher: z.string().min(1).max(300).optional(),
+});
+export type LacunaDoPacote = z.infer<typeof esquemaLacunaDoPacote>;
+
+export const MAXIMO_DE_LACUNAS_DO_PACOTE = 10;
+
 export const esquemaPacoteDeLeitura = z.strictObject({
   organizacaoId: z.string().uuid(),
   clienteId: z.string().uuid(),
   lidoEm: z.string().datetime({ offset: true }),
   entradas: z.array(esquemaEntradaDoPacote).max(MAXIMO_DE_ENTRADAS_NO_PACOTE),
   catalogo: z.array(esquemaItemDoCatalogo).max(MAXIMO_DE_ITENS_DO_CATALOGO).optional(),
+  lacunas: z.array(esquemaLacunaDoPacote).max(MAXIMO_DE_LACUNAS_DO_PACOTE).optional(),
   omitidasPorTamanho: z.number().int().min(0).optional(),
   descartadasPorFormato: z.number().int().min(0).optional(),
 });

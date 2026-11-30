@@ -3,7 +3,8 @@ import { describe, it } from 'node:test';
 
 await import('../../brain/testes/ganchos.ts');
 const { createModelosService } = await import('./modelosService.ts');
-const { CONFIGURACAO_PADRAO, bloqueioDoDia, modelosDeTexto, aadDaChave, estadoDaTarefa } = await import('../domain/modelos.ts');
+const { CONFIGURACAO_PADRAO, bloqueioDoDia, reservaDentroDoTeto, modelosDeTexto, aadDaChave, estadoDaTarefa } = await import('../domain/modelos.ts');
+const { PESQUISA_PADRAO } = await import('../domain/pesquisa.ts');
 const { ok, err } = await import('../../../shared/result/result.ts');
 const { failure } = await import('../../../shared/result/failure.ts');
 
@@ -19,6 +20,7 @@ function montar(opcoes: { catalogo?: unknown; cofreFora?: boolean; fornecedores?
   const chaves = new Map<string, Linha>();
   const escolhas = new Map<string, { tarefa: string; fornecedor: string; modelo: string }>();
   const configuracoes = new Map<string, typeof CONFIGURACAO_PADRAO>();
+  const pesquisas = new Map<string, typeof PESQUISA_PADRAO>();
   const eventos: Record<string, unknown>[] = [];
   const avisos: Record<string, unknown>[] = [];
   const estado = { versao: 'v1', listagens: 0, tentativas: 0 };
@@ -58,6 +60,9 @@ function montar(opcoes: { catalogo?: unknown; cofreFora?: boolean; fornecedores?
     async configuracao(org: string) { return configuracoes.get(org) ?? CONFIGURACAO_PADRAO; },
     async salvarLigada(org: string, ligada: boolean) { configuracoes.set(org, { ...(configuracoes.get(org) ?? CONFIGURACAO_PADRAO), ligada }); },
     async salvarTetos(org: string, tetos: { chamadasPorDia: number; tokensPorDia: number }) { configuracoes.set(org, { ...(configuracoes.get(org) ?? CONFIGURACAO_PADRAO), ...tetos }); },
+    async configuracaoDePesquisa(org: string) { return pesquisas.get(org) ?? PESQUISA_PADRAO; },
+    async salvarPesquisaLigada(org: string, ligada: boolean) { pesquisas.set(org, { ...(pesquisas.get(org) ?? PESQUISA_PADRAO), ligada }); },
+    async salvarTetosDePesquisa(org: string, tetos: object) { pesquisas.set(org, { ...(pesquisas.get(org) ?? PESQUISA_PADRAO), ...tetos }); },
     async usoDeHoje() { return { chamadas: 3, tokens: 1200 }; },
     async reservar() { return { id: '1' }; },
     async concluir() {},
@@ -197,6 +202,68 @@ describe('chave de fornecedor de IA (ADR 0064)', () => {
   });
 });
 
+describe('pesquisa de mercado na área de IA (ADR 0078 §10)', () => {
+  const tetos = { maxBuscasPorDossie: 10, maxTokensPorDossie: 50_000, maxDossiesPorDia: 3, ttlDias: 15 };
+
+  it('nasce desligada, com os padrões do ADR', async () => {
+    const { servico } = montar();
+    const painel = await servico.painel(admin);
+    assert.ok(painel.ok);
+    if (painel.ok) assert.deepEqual(painel.value.pesquisa, PESQUISA_PADRAO);
+    assert.equal(PESQUISA_PADRAO.ligada, false);
+  });
+
+  it('admin liga e desliga; operator e viewer não; os tetos ficam intactos', async () => {
+    const { servico, eventos } = montar();
+    assert.ok((await servico.definirTetosDePesquisa(dono, tetos, ATOR)).ok);
+    assert.ok((await servico.ligarOuDesligarPesquisa(admin, true, ATOR)).ok);
+    for (const papel of ['operator', 'viewer'] as const) {
+      const r = await servico.ligarOuDesligarPesquisa({ organizationId: ORG, papelDeQuemAge: papel }, true, ATOR);
+      assert.equal(!r.ok && r.error.code, 'forbidden');
+    }
+    const painel = await servico.painel(admin);
+    if (painel.ok) assert.deepEqual(painel.value.pesquisa, { ligada: true, ...tetos });
+    assert.ok(eventos.some((e) => e['action'] === 'ia.pesquisa_ligada'));
+    assert.ok((await servico.ligarOuDesligarPesquisa(dono, false, ATOR)).ok);
+    assert.ok(eventos.some((e) => e['action'] === 'ia.pesquisa_desligada'));
+  });
+
+  it('só o owner muda os tetos', async () => {
+    const { servico, eventos } = montar();
+    const doAdmin = await servico.definirTetosDePesquisa(admin, tetos, ATOR);
+    assert.equal(!doAdmin.ok && doAdmin.error.code, 'forbidden');
+    assert.ok((await servico.definirTetosDePesquisa(dono, tetos, ATOR)).ok);
+    assert.ok(eventos.some((e) => e['action'] === 'ia.pesquisa_tetos_definidos'));
+  });
+
+  it('valida a faixa nas duas pontas, inteiro e campos desconhecidos', async () => {
+    const { servico, eventos } = montar();
+    const ruins = [
+      { ...tetos, maxBuscasPorDossie: 0 }, { ...tetos, maxBuscasPorDossie: 201 },
+      { ...tetos, maxTokensPorDossie: 9_999 }, { ...tetos, maxTokensPorDossie: 2_000_001 },
+      { ...tetos, maxDossiesPorDia: 0 }, { ...tetos, maxDossiesPorDia: 51 },
+      { ...tetos, ttlDias: 0 }, { ...tetos, ttlDias: 91 }, { ...tetos, ttlDias: 1.5 }, { ...tetos, ttlDias: Number.NaN },
+      { ...tetos, extra: 1 }, { maxBuscasPorDossie: 10 }, 'x',
+    ];
+    for (const ruim of ruins) {
+      const r = await servico.definirTetosDePesquisa(dono, ruim, ATOR);
+      assert.equal(!r.ok && r.error.code, 'validation', JSON.stringify(ruim));
+    }
+    for (const bom of [{ maxBuscasPorDossie: 1, maxTokensPorDossie: 10_000, maxDossiesPorDia: 1, ttlDias: 1 }, { maxBuscasPorDossie: 200, maxTokensPorDossie: 2_000_000, maxDossiesPorDia: 50, ttlDias: 90 }]) {
+      assert.ok((await servico.definirTetosDePesquisa(dono, bom, ATOR)).ok);
+    }
+    assert.equal(eventos.filter((e) => e['action'] === 'ia.pesquisa_tetos_definidos').length, 2);
+  });
+
+  it('não mexe nos tetos diários nem no interruptor geral da IA', async () => {
+    const { servico } = montar();
+    await servico.definirTetosDePesquisa(dono, tetos, ATOR);
+    await servico.ligarOuDesligarPesquisa(dono, true, ATOR);
+    const painel = await servico.painel(dono);
+    if (painel.ok) assert.deepEqual(painel.value.configuracao, CONFIGURACAO_PADRAO);
+  });
+});
+
 describe('modelo por tarefa (ADR 0063 §2)', () => {
   it('só aceita tarefa registrada, fornecedor com chave e modelo da lista que a chave alcança', async () => {
     const { servico, escolhas } = montar();
@@ -282,12 +349,20 @@ describe('recifragem das chaves de IA depois da rotação do KMS (ADR 0064)', ()
 });
 
 describe('teto diário e lista de modelos', () => {
-  it('bloqueia por desligada, por chamadas e por tokens contando a reserva', () => {
+  it('bloqueia por desligada, por chamadas e por tokens só quando não resta folga no teto do cliente', () => {
     const config = { ligada: true, chamadasPorDia: 10, tokensPorDia: 1000 };
-    assert.equal(bloqueioDoDia({ ...config, ligada: false }, { chamadas: 0, tokens: 0 }, 1), 'desligada');
-    assert.equal(bloqueioDoDia(config, { chamadas: 10, tokens: 0 }, 1), 'teto_de_chamadas');
-    assert.equal(bloqueioDoDia(config, { chamadas: 9, tokens: 900 }, 101), 'teto_de_tokens');
-    assert.equal(bloqueioDoDia(config, { chamadas: 9, tokens: 900 }, 100), null);
+    assert.equal(bloqueioDoDia({ ...config, ligada: false }, { chamadas: 0, tokens: 0 }), 'desligada');
+    assert.equal(bloqueioDoDia(config, { chamadas: 10, tokens: 0 }), 'teto_de_chamadas');
+    assert.equal(bloqueioDoDia(config, { chamadas: 9, tokens: 1000 }), 'teto_de_tokens');
+    assert.equal(bloqueioDoDia(config, { chamadas: 9, tokens: 999 }), null);
+  });
+
+  it('a reserva nunca bloqueia chamada que o teto do cliente ainda permite: é limitada à folga que resta', () => {
+    const config = { ligada: true, chamadasPorDia: 10, tokensPorDia: 1000 };
+    assert.equal(reservaDentroDoTeto(config, { chamadas: 0, tokens: 0 }, 48_000), 1000);
+    assert.equal(reservaDentroDoTeto(config, { chamadas: 0, tokens: 900 }, 48_000), 100);
+    assert.equal(reservaDentroDoTeto(config, { chamadas: 0, tokens: 0 }, 500), 500);
+    assert.equal(reservaDentroDoTeto(config, { chamadas: 0, tokens: 999 }, 48_000), 1);
   });
 
   it('lista de modelos: sem repetição, sem modelo que não gera texto, sem id fora do padrão', () => {

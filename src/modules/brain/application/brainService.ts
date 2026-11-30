@@ -8,6 +8,7 @@ import type { DefinicaoDeCapacidade } from '../domain/capacidades.ts';
 import { filtrarCatalogo, paginar, type FiltrosDoCatalogo } from '../domain/consulta.ts';
 import type { EntradaDeConhecimento } from '../domain/conhecimento.ts';
 import type { SinalDeCultura } from '../domain/cultura.ts';
+import type { AchadoDeMercado } from '../domain/mercado.ts';
 import { janelaDeDesempenho, PLATAFORMAS_DE_DESEMPENHO } from '../domain/desempenho.ts';
 import type { CarregadorDeContexto, ContextoParaCatalogo, VisaoDoContexto } from '../domain/contexto.ts';
 import { CARREGADOR_DE_REGRAS_INDISPONIVEL, type CarregadorDeRegras, type RegrasParaCatalogo } from '../domain/regras.ts';
@@ -174,13 +175,23 @@ export function createBrainService(deps: DependenciasDoBrain): BrainService {
     }
   }
 
+  async function carregarMercado(cliente: ClienteResolvido): Promise<readonly AchadoDeMercado[] | null> {
+    try {
+      return await deps.repositorio.carregarAchadosDeMercado(cliente, hojeEmSaoPaulo(agora()));
+    } catch (erro) {
+      aviso('brain.mercado_indisponivel', { clienteId: cliente.clienteId, erro: mensagem(erro) });
+      return null;
+    }
+  }
+
   async function montarResolvido(cliente: ClienteResolvido, visao: VisaoDoContexto): Promise<Snapshot | null> {
-    const [inventario, contexto, regras, conhecimento, cultura] = await Promise.all([
+    const [inventario, contexto, regras, conhecimento, cultura, mercado] = await Promise.all([
       deps.repositorio.carregarInventario(cliente),
       carregarContexto(cliente, visao),
       carregarRegras(cliente),
       carregarConhecimento(cliente),
       carregarCultura(cliente),
+      carregarMercado(cliente),
     ]);
     if (!inventario) return null;
     return construirCatalogo(
@@ -202,6 +213,7 @@ export function createBrainService(deps: DependenciasDoBrain): BrainService {
         regras,
         conhecimento,
         cultura,
+        mercado,
       },
     );
   }

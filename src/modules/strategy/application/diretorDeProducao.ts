@@ -26,7 +26,7 @@ import {
   type ProducaoDaCampanha,
 } from '@/modules/strategy/domain/producao/planoDeProducao';
 import { INSTRUCAO_DO_DIRETOR_DE_PRODUCAO } from '@/modules/strategy/application/instrucoes/diretorDeProducao';
-import { ORCAMENTO_DA_IA } from '@/modules/strategy/application/motorDoPlano';
+import { MENSAGEM_DE_TRUNCAMENTO, ORCAMENTO_DA_IA } from '@/modules/strategy/application/motorDoPlano';
 import type { CodigoDeErroDeIA, ExecutorDeIA, LeitorDoBrain, Relogio, RepositorioDeEstrategia } from '@/modules/strategy/application/portas';
 import type { CodigoDeErroDaProducao, MudancaDaProducao, RegistroDeProducao, RepositorioDeProducao } from '@/modules/strategy/application/portasDaProducao';
 import { failure, type Failure } from '@/shared/result/failure';
@@ -102,9 +102,22 @@ class EscritaRecusada extends Error {
 
 type Desfecho = 'pronta' | 'falhou' | 'adiada' | 'perdida';
 
-function caminhosDoEsquema(mensagem: string): string[] {
-  const achado = /\[esquema:([a-z0-9_.,]*)\]$/i.exec(mensagem)?.[1];
-  return achado ? achado.split(',').filter((caminho) => caminho.length > 0) : [];
+type ErroDoEsquema = { readonly caminho: string; readonly codigo: string };
+
+function errosDoEsquema(mensagem: string): ErroDoEsquema[] {
+  const achado = /\[esquema:([a-z0-9_.,:]*)\]$/i.exec(mensagem)?.[1];
+  if (!achado) return [];
+  return achado
+    .split(',')
+    .filter((item) => item.length > 0)
+    .map((item) => {
+      const corte = item.lastIndexOf(':');
+      return corte < 0 ? { caminho: item, codigo: 'fora_do_esquema' } : { caminho: item.slice(0, corte), codigo: item.slice(corte + 1) || 'fora_do_esquema' };
+    });
+}
+
+function saidaTruncada(mensagem: string): boolean {
+  return /\[saida:truncada\]$/.test(mensagem);
 }
 
 type VersaoLida = Awaited<ReturnType<DependenciasDoDiretor['estrategia']['lerVersao']>>;
@@ -185,7 +198,7 @@ export function createDiretorDeProducao(deps: DependenciasDoDiretor): DiretorDeP
     chave: string,
     contador: { chamadas: number },
     prefixoEstavel: number,
-  ): Promise<{ readonly ok: true; readonly saida: ProducaoDaCampanha } | { readonly ok: false; readonly codigo: CodigoDeErroDeIA; readonly caminhos: string[] }> {
+  ): Promise<{ readonly ok: true; readonly saida: ProducaoDaCampanha } | { readonly ok: false; readonly codigo: CodigoDeErroDeIA; readonly caminhos: string[]; readonly erros: readonly ErroDoEsquema[]; readonly truncada: boolean }> {
     await atualizar(registro, ficha, { leaseAte: novoLease() });
     contador.chamadas += 1;
     const resposta = await deps.executorDeIA.executar<ProducaoDaCampanha>({
@@ -201,9 +214,15 @@ export function createDiretorDeProducao(deps: DependenciasDoDiretor): DiretorDeP
       chaveDeIdempotencia: chave,
     });
     await atualizar(registro, ficha, { leaseAte: novoLease() });
-    if (!resposta.ok) return { ok: false, codigo: resposta.error.codigo, caminhos: caminhosDoEsquema(resposta.error.mensagem) };
+    if (!resposta.ok) {
+      const erros = errosDoEsquema(resposta.error.mensagem);
+      return { ok: false, codigo: resposta.error.codigo, caminhos: erros.map((erro) => erro.caminho), erros, truncada: saidaTruncada(resposta.error.mensagem) };
+    }
     const lida = esquemaQueAceitaCodigos(esquemaProducaoDaCampanha, codigos).safeParse(resposta.value.saida);
-    if (!lida.success) return { ok: false, codigo: 'saida_invalida', caminhos: lida.error.issues.slice(0, 5).map((problema) => problema.path.map(String).join('.')) };
+    if (!lida.success) {
+      const erros = lida.error.issues.slice(0, 5).map((problema) => ({ caminho: problema.path.map(String).join('.'), codigo: problema.code }));
+      return { ok: false, codigo: 'saida_invalida', caminhos: erros.map((erro) => erro.caminho), erros, truncada: false };
+    }
     return { ok: true, saida: lida.data };
   }
 
@@ -241,6 +260,7 @@ export function createDiretorDeProducao(deps: DependenciasDoDiretor): DiretorDeP
     const primeira = await pedirAoModelo(registro, ficha, base, codigos, `${chave}:0`, contador, prefixoEstavel);
     let erros: readonly { readonly caminho: string; readonly codigo: string }[];
     let anterior: ProducaoDaCampanha | null = null;
+    let truncada = false;
     if (primeira.ok) {
       const problemas: readonly ProblemaDaProducao[] = conferirProducaoDaCampanha(primeira.saida, contextoDaConferencia);
       if (problemas.length === 0) return primeira.saida;
@@ -248,12 +268,14 @@ export function createDiretorDeProducao(deps: DependenciasDoDiretor): DiretorDeP
       anterior = primeira.saida;
     } else {
       if (primeira.codigo !== 'saida_invalida') throw falhaDeIA(primeira.codigo, campanha.id);
-      erros = primeira.caminhos.map((caminho) => ({ caminho, codigo: 'fora_do_esquema' }));
+      erros = primeira.erros;
+      truncada = primeira.truncada;
     }
 
     const dadosDaCorrecao = {
       ...base,
       erros: erros.slice(0, MAXIMO_DE_ERROS_DEVOLVIDOS),
+      ...(truncada ? { pedido: MENSAGEM_DE_TRUNCAMENTO } : {}),
       ...(anterior === null ? {} : { respostaAnterior: abreviarUrnsParaCodigos(anterior, codigos) }),
     };
     const segunda = await pedirAoModelo(registro, ficha, dadosDaCorrecao, codigos, `${chave}:1`, contador, prefixoEstavel);

@@ -16,7 +16,7 @@ const pedido = (sobrescrita: Partial<PedidoDeIA<{ resposta: string }>> = {}): Pe
   instrucoes: 'faça',
   dados: { a: 1 },
   esquema,
-  orcamento: { tokensMaximos: 1000, tempoMaximoMs: 200 },
+  orcamento: { tempoMaximoMs: 200 },
   organizacaoId: 'org',
   clienteId: 'cli',
   execucaoId: 'run-1',
@@ -107,7 +107,7 @@ describe('comValidacao', () => {
     const lento: ExecutorDeIA = {
       executar: () => new Promise((resolver) => setTimeout(() => resolver(ok({ saida: { resposta: 'tarde' } as never, uso: { tokensDeEntrada: 0, tokensDeSaida: 0 } })), 300)),
     };
-    const resultado = await comValidacao(lento).executar(pedido({ orcamento: { tokensMaximos: 1, tempoMaximoMs: 20 } }));
+    const resultado = await comValidacao(lento).executar(pedido({ orcamento: { tempoMaximoMs: 20 } }));
     assert.equal(resultado.ok, false);
     if (!resultado.ok) assert.equal(resultado.error.codigo, 'tempo_esgotado');
   });
@@ -129,7 +129,7 @@ describe('sinal de aborto', () => {
         return new Promise((resolver) => setTimeout(() => resolver(ok({ saida: { resposta: 'tarde' } as never, uso: { tokensDeEntrada: 0, tokensDeSaida: 0 } })), 300));
       },
     };
-    const resultado = await comValidacao(lento).executar(pedido({ orcamento: { tokensMaximos: 1, tempoMaximoMs: 20 } }));
+    const resultado = await comValidacao(lento).executar(pedido({ orcamento: { tempoMaximoMs: 20 } }));
     assert.equal(resultado.ok, false);
     assert.ok(sinalRecebido, 'o adaptador recebe um sinal');
     assert.equal(sinalRecebido?.aborted, true);
@@ -158,7 +158,7 @@ describe('sinal de aborto', () => {
         return new Promise(() => undefined);
       },
     };
-    const corrida = comValidacao(espera).executar(pedido({ sinal: externo.signal, orcamento: { tokensMaximos: 1, tempoMaximoMs: 30 } }));
+    const corrida = comValidacao(espera).executar(pedido({ sinal: externo.signal, orcamento: { tempoMaximoMs: 30 } }));
     await corrida;
     assert.equal(sinalRecebido?.aborted, true);
   });

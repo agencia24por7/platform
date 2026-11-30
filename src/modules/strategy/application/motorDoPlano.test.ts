@@ -24,7 +24,7 @@ Object.assign(process.env, {
 });
 
 const { codigosDoPacote } = await import('../domain/codigosCurtos.ts');
-const { createMotorDoPlano, MAXIMO_DE_RODADAS, MAXIMO_DE_REPETICOES_POR_ETAPA, MAXIMO_DE_FALHAS_TRANSITORIAS, motivoDaIntegridade, corrigirDaChamada, problemaParaCorrigir, estadoDaEtapaNaAuditoria, MENSAGEM_DE_TRUNCAMENTO, FATOR_ELASTICO_DE_SAIDA } = await import('./motorDoPlano.ts');
+const { createMotorDoPlano, MAXIMO_DE_RODADAS, MAXIMO_DE_REPETICOES_POR_ETAPA, MAXIMO_DE_FALHAS_TRANSITORIAS, motivoDaIntegridade, corrigirDaChamada, problemaParaCorrigir, estadoDaEtapaNaAuditoria, MENSAGEM_DE_TRUNCAMENTO, pendenciasDoGate } = await import('./motorDoPlano.ts');
 const { criarRepositorioEmMemoria } = await import('../infrastructure/repositorioEmMemoria.ts');
 const { criarIaFalsa, aceitaTodos } = await import('../infrastructure/ia/iaFalsa.ts');
 const { criarIaNaoConfigurada } = await import('../infrastructure/ia/iaNaoConfigurada.ts');
@@ -180,7 +180,7 @@ describe('motor do plano: caminho feliz', () => {
   });
 
   it('as versões de ajuste também levam as referências implícitas', async () => {
-    const m = await montar({ roteiro: roteiroPadrao({ gate: (n) => (n === 1 ? { resultado: 'reprovado', problemas: [] } : { resultado: 'aprovado', problemas: [] }) }) });
+    const m = await montar({ roteiro: roteiroPadrao({ gate: (n) => (n === 1 ? { resultado: 'reprovado', problemas: [{ trecho: 'metas', problema: 'Meta fora do histórico.' }] } : { resultado: 'aprovado', problemas: [] }) }) });
     await ate(m);
     const ultima = m.repositorio.estado.versoes.at(-1)!;
     assert.ok(ultima.referencias.some((r) => r.urn === urnDeTeste('limite', 'teto-mensal') && r.papel === 'premissa'));
@@ -247,7 +247,7 @@ describe('motor do plano: ajuste do Comitê e Gates', () => {
 
   it('ajuste do Comitê seguido de gate reprovado encadeia v1 → v2 → v3 e a cadeia é aceita', async () => {
     const m = await montar({
-      roteiro: roteiroPadrao({ comite: comAjuste, gate: (n) => (n === 1 ? { resultado: 'reprovado', problemas: [] } : { resultado: 'aprovado', problemas: [] }) }),
+      roteiro: roteiroPadrao({ comite: comAjuste, gate: (n) => (n === 1 ? { resultado: 'reprovado', problemas: [{ trecho: 'metas', problema: 'Meta fora do histórico.' }] } : { resultado: 'aprovado', problemas: [] }) }),
     });
     const final = await ate(m);
     assert.equal(final.status, 'concluida');
@@ -867,7 +867,7 @@ describe('motor do plano: redação e ajuste por grupos de seções', () => {
         const indice = Number(/:g(\d+)$/.exec(p.chaveDeIdempotencia)![1]);
         assert.deepEqual(Object.keys(dados.secoesJaRedigidas), GRUPOS_DE_REDACAO.slice(0, indice).flat());
       }
-      assert.ok(p.orcamento.tokensMaximos <= 8000 && p.orcamento.tempoMaximoMs <= 120_000, String(i));
+      assert.ok(p.orcamento.tempoMaximoMs <= 120_000 && !('tokensMaximos' in p.orcamento), String(i));
     });
     assert.deepEqual(m.repositorio.estado.versoes[0]!.conteudo, planoCompleto());
   });
@@ -1185,35 +1185,49 @@ describe('motor do plano: truncamento, teto elástico e telemetria', () => {
     };
   }
 
-  it('após saída truncada a repetição usa o teto elástico e o corrigir pede concisão', async () => {
+  it('após saída truncada a repetição não ganha teto de tokens e o corrigir pede concisão', async () => {
     const m = await montar({ roteiro: roteiroQueFalhaUmaVez({ codigo: 'saida_invalida', mensagem: 'O modelo devolveu uma resposta fora do formato esperado. [saida:truncada]' }) });
     const final = await ate(m);
     assert.equal(final.status, 'concluida');
     const chamadas = m.ia.pedidos.filter((p) => p.tarefa === 'strategy_plan');
-    assert.equal(chamadas[0]!.orcamento.elastico, undefined);
-    assert.equal(chamadas[0]!.orcamento.tokensMaximos, 6_500);
-    assert.equal(chamadas[1]!.orcamento.elastico, true);
-    assert.equal(chamadas[1]!.orcamento.tokensMaximos, Math.ceil(6_500 * FATOR_ELASTICO_DE_SAIDA));
+    assert.deepEqual(chamadas[0]!.orcamento, { tempoMaximoMs: 115_000 });
+    assert.deepEqual(chamadas[1]!.orcamento, { tempoMaximoMs: 115_000 });
     assert.deepEqual((chamadas[1]!.dados as { corrigir?: string[] }).corrigir, [MENSAGEM_DE_TRUNCAMENTO]);
     const adiada = m.auditorias.find((a) => a.metadata?.status === 'adiada')!;
     assert.equal(adiada.metadata?.truncada, true);
     assert.equal(adiada.metadata?.motivo, 'ia:saida_invalida:saida:truncada');
     const comitê = m.ia.pedidos.filter((p) => p.tarefa === 'comite');
-    assert.ok(comitê.every((p) => p.orcamento.elastico === undefined));
+    assert.ok(comitê.every((p) => JSON.stringify(p.orcamento) === JSON.stringify({ tempoMaximoMs: 90_000 })));
   });
 
-  it('sem truncamento o teto não muda', async () => {
+  it('sem truncamento o orçamento da chamada não muda', async () => {
     const m = await montar({ roteiro: roteiroQueFalhaUmaVez({ codigo: 'saida_invalida', mensagem: 'x [esquema:a.b:custom]' }) });
     await ate(m);
-    assert.ok(m.ia.pedidos.filter((p) => p.tarefa === 'strategy_plan').every((p) => p.orcamento.elastico === undefined));
+    assert.ok(m.ia.pedidos.filter((p) => p.tarefa === 'strategy_plan').every((p) => JSON.stringify(p.orcamento) === JSON.stringify({ tempoMaximoMs: 115_000 })));
   });
 
   it('a auditoria do passo leva a telemetria de cada chamada, sem conteúdo nem mensagem do fornecedor', async () => {
-    const telemetria = { caminho: 'json_livre', finishReason: 'stop', tokensDeSaida: 321, tetoDeSaida: 6500, recusaDoEsquema: 'too many states' };
+    const telemetria = { caminho: 'json_livre', finishReason: 'stop', tokensDeSaida: 321, recusaDoEsquema: 'too many states' };
     const m = await montar({ roteiro: roteiroQueFalhaUmaVez({ codigo: 'saida_invalida', mensagem: 'O modelo devolveu uma resposta fora do formato esperado. [esquema:json_invalido]', telemetria }) });
     await ate(m);
     const adiada = m.auditorias.find((a) => a.metadata?.status === 'adiada')!;
     assert.deepEqual(adiada.metadata?.ia, [{ tarefa: 'strategy_plan', ...telemetria }]);
     assert.ok(!JSON.stringify(adiada.metadata).includes('devolveu'));
+  });
+
+  it('pendências do gate ignoram comite_completo e mantêm as demais checagens e o modelo', () => {
+    const gate = (checagens: unknown[], modelo: unknown) => [{ tipo: 'gate', payload: { resultado: 'reprovado', checagens, modelo } }] as never;
+    const soComite = pendenciasDoGate(gate([{ chave: 'comite_completo', resultado: 'reprovado', motivo: 'Comitê incompleto.', onde: ['comite/ajuste'] }], null));
+    assert.deepEqual(soComite, []);
+    const mistas = pendenciasDoGate(
+      gate(
+        [
+          { chave: 'comite_completo', resultado: 'reprovado', motivo: 'Comitê incompleto.', onde: ['comite/ajuste'] },
+          { chave: 'objetivo_com_metrica', resultado: 'reprovado', motivo: 'Objetivo sem forma de medir.', onde: ['metas_e_metricas/m1'] },
+        ],
+        { problemas: [{ trecho: 'campanhas', problema: 'Meta incoerente.' }] },
+      ),
+    );
+    assert.deepEqual(mistas.map((p) => p.texto), ['objetivo_com_metrica: Objetivo sem forma de medir.', 'campanhas: Meta incoerente.']);
   });
 });

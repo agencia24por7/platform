@@ -4,6 +4,7 @@ import type { SinalDeCultura } from './cultura.ts';
 import type { DesempenhoMedido } from './desempenho.ts';
 import type { EntradaDoCatalogo, EntradaSemSelo } from './entrada.ts';
 import type { InventarioDoCliente } from './inventario.ts';
+import type { AchadoDeMercado } from './mercado.ts';
 import type { RegrasParaCatalogo } from './regras.ts';
 import { criarUrn } from './urn.ts';
 
@@ -20,6 +21,7 @@ export type ContextoDeDescoberta = {
   readonly conhecimento: readonly EntradaDeConhecimento[] | null;
   readonly desempenho: readonly DesempenhoMedido[];
   readonly cultura: readonly SinalDeCultura[] | null;
+  readonly mercado: readonly AchadoDeMercado[] | null;
   urn(tipo: string, id: string): string;
 };
 
@@ -45,12 +47,13 @@ export type ProvedorDeCatalogo = {
 export const SAUDE_OK: SaudeDoProvedor = { status: 'ok', motivo: null };
 
 export function contextoDeDescoberta(
-  base: Omit<ContextoDeDescoberta, 'urn' | 'entradasPrimarias' | 'regras' | 'conhecimento' | 'desempenho' | 'cultura'> & {
+  base: Omit<ContextoDeDescoberta, 'urn' | 'entradasPrimarias' | 'regras' | 'conhecimento' | 'desempenho' | 'cultura' | 'mercado'> & {
     readonly entradasPrimarias?: readonly EntradaDoCatalogo[];
     readonly regras?: RegrasParaCatalogo | null;
     readonly conhecimento?: readonly EntradaDeConhecimento[] | null;
     readonly desempenho?: readonly DesempenhoMedido[];
     readonly cultura?: readonly SinalDeCultura[] | null;
+    readonly mercado?: readonly AchadoDeMercado[] | null;
   },
 ): ContextoDeDescoberta {
   return {
@@ -60,6 +63,7 @@ export function contextoDeDescoberta(
     conhecimento: base.conhecimento ?? null,
     desempenho: base.desempenho ?? base.inventario.desempenho ?? [],
     cultura: base.cultura ?? null,
+    mercado: base.mercado ?? null,
     urn: (tipo, id) => criarUrn(base.organizationId, base.clienteId, tipo, id),
   };
 }

@@ -4,14 +4,14 @@ import { z } from 'zod';
 
 await import('../../brain/testes/ganchos.ts');
 const { createExecutor, SEM_MODELO_CONFIGURADO, LIMITE_DE_CHAMADAS_DE_FERRAMENTA_POR_PEDIDO } = await import('./execucao.ts');
-const { definirTarefa, dadosDelimitados, fornecedoresHabilitados, prefixoEstavelDosDados, textoDosDados, MINIMO_DO_PREFIXO_ESTAVEL, TETO_DO_ORCAMENTO } = await import('../domain/tarefa.ts');
+const { definirTarefa, dadosDelimitados, fornecedoresHabilitados, prefixoEstavelDosDados, textoDosDados, MINIMO_DO_PREFIXO_ESTAVEL, TETO_DO_ORCAMENTO, RESERVA_DE_SAIDA_POR_PASSO } = await import('../domain/tarefa.ts');
 const { criarRegistro, definirFerramenta } = await import('../domain/ferramenta.ts');
 const { ok, err } = await import('../../../shared/result/result.ts');
 const { failure } = await import('../../../shared/result/failure.ts');
 
 const ORG = 'org-a';
 const CHAVE_DO_FORNECEDOR = 'chave-do-fornecedor-de-teste';
-const orcamento = { passos: 3, tokensDeSaida: 200, tempoMs: 5_000 };
+const orcamento = { passos: 3, tempoMs: 5_000 };
 const tarefa = (extra: Record<string, unknown> = {}) =>
   definirTarefa({ chave: 'resumo_de_teste', classe: 'rapido_e_barato' as const, instrucao: 'Resuma.', saida: z.object({ resumo: z.string() }), orcamento, ...extra });
 
@@ -112,7 +112,7 @@ describe('execução de tarefa de IA (ADR 0063 §1, §7 e §8)', () => {
   it('registra uso só com contagens, sem chave, sem dado e sem resposta', async () => {
     const { executor, usos, reservas } = montar();
     await executor.executar({ organizationId: ORG, tarefa: tarefa(), dados: { segredoDoCliente: 'faturamento confidencial' }, requestId: 'req-1' });
-    assert.deepEqual(reservas[0], { organizationId: ORG, tarefa: 'resumo_de_teste', fornecedor: 'google', modelo: 'modelo-x', tokensReservados: 600, requestId: 'req-1' });
+    assert.deepEqual(reservas[0], { organizationId: ORG, tarefa: 'resumo_de_teste', fornecedor: 'google', modelo: 'modelo-x', tokensReservados: RESERVA_DE_SAIDA_POR_PASSO * orcamento.passos, requestId: 'req-1' });
     assert.deepEqual(usos[0], { organizationId: ORG, reservaId: 'reserva-1', resultado: 'ok', uso: { tokensDeEntrada: 10, tokensDeEntradaEmCache: 6, tokensDeSaida: 4, passos: 1 }, duracaoMs: 0 });
     const texto = JSON.stringify([usos, reservas]);
     for (const proibido of [CHAVE_DO_FORNECEDOR, 'faturamento confidencial', 'feito']) assert.equal(texto.includes(proibido), false);
@@ -123,6 +123,27 @@ describe('execução de tarefa de IA (ADR 0063 §1, §7 e §8)', () => {
     const r = await executor.executar({ organizationId: ORG, tarefa: tarefa(), dados: {}, requestId: 'r1' });
     assert.equal(r.ok, false);
     assert.equal(usos[0]!.resultado, 'rate_limited');
+  });
+
+  it('falha da porta com uso parcial fecha a reserva com esse uso, e sem uso fecha com zeros', async () => {
+    const parcial = { tokensDeEntrada: 900, tokensDeEntradaEmCache: 0, tokensDeSaida: 50, passos: 2, buscas: 3 };
+    const { executor, usos } = montar({ falhaDaPorta: { ...failure('unavailable', 'fase 2'), uso: parcial } as never });
+    const r = await executor.executar({ organizationId: ORG, tarefa: tarefa(), dados: {}, requestId: 'r1' });
+    assert.equal(r.ok, false);
+    assert.deepEqual(usos[0]!.uso, parcial);
+    assert.equal(usos[0]!.resultado, 'unavailable');
+    const { executor: outro, usos: usosSemUso } = montar({ falhaDaPorta: failure('unavailable', 'x') });
+    await outro.executar({ organizationId: ORG, tarefa: tarefa(), dados: {}, requestId: 'r2' });
+    assert.deepEqual(usosSemUso[0]!.uso, { tokensDeEntrada: 0, tokensDeEntradaEmCache: 0, tokensDeSaida: 0, passos: 0 });
+  });
+
+  it('falha da porta com saída já medida registra os tokens gerados, para a contagem não ficar só na reserva', async () => {
+    const { executor, usos } = montar({ falhaDaPorta: failure('validation', 'cortada', { tokensDeSaida: '30000' }) });
+    await executor.executar({ organizationId: ORG, tarefa: tarefa(), dados: {}, requestId: 'r1' });
+    assert.equal((usos[0]!.uso as { tokensDeSaida: number }).tokensDeSaida, 30_000);
+    const semMedida = montar({ falhaDaPorta: failure('unavailable', 'fora', { tokensDeSaida: 'x' }) });
+    await semMedida.executor.executar({ organizationId: ORG, tarefa: tarefa(), dados: {}, requestId: 'r1' });
+    assert.equal((semMedida.usos[0]!.uso as { tokensDeSaida: number }).tokensDeSaida, 0);
   });
 
   it('teto ou IA desligada bloqueia antes de abrir a chave e de chamar o modelo', async () => {
@@ -224,7 +245,7 @@ describe('execução de tarefa de IA (ADR 0063 §1, §7 e §8)', () => {
 
   it('tarefa com orçamento acima do teto, chave fora do padrão ou instrução vazia não é definida', () => {
     assert.throws(() => tarefa({ orcamento: { ...orcamento, passos: TETO_DO_ORCAMENTO.passos + 1 } }), /orçamento/);
-    assert.throws(() => tarefa({ orcamento: { ...orcamento, tokensDeSaida: 0 } }), /orçamento/);
+    assert.throws(() => tarefa({ orcamento: { ...orcamento, tempoMs: 0 } }), /orçamento/);
     assert.throws(() => tarefa({ orcamento: { ...orcamento, tempoMs: 600_000 } }), /orçamento/);
     assert.throws(() => tarefa({ chave: 'Chave Ruim' }), /padrão/);
     assert.throws(() => tarefa({ instrucao: '  ' }), /instrução/);
@@ -269,6 +290,55 @@ describe('execução de tarefa de IA (ADR 0063 §1, §7 e §8)', () => {
         assert.equal('prefixoEstavel' in pedidos[0]!, false);
         assert.equal('chaveDeCache' in pedidos[0]!, false);
       }
+    });
+  });
+
+  describe('busca na web (ADR 0078 §2)', () => {
+    const comBusca = tarefa({ permiteBuscaNaWeb: true });
+    const busca = { maxBuscas: 5, dominiosBloqueados: ['rede.test'] };
+
+    it('tarefa com permissão repassa a busca à porta; sem pedido de busca a porta não recebe o campo', async () => {
+      const { executor, pedidos } = montar();
+      assert.equal((await executor.executar({ organizationId: ORG, tarefa: comBusca, dados: {}, requestId: 'r1', buscaNaWeb: busca })).ok, true);
+      assert.deepEqual(pedidos[0]!.buscaNaWeb, busca);
+      assert.equal((await executor.executar({ organizationId: ORG, tarefa: comBusca, dados: {}, requestId: 'r2' })).ok, true);
+      assert.equal('buscaNaWeb' in pedidos[1]!, false);
+    });
+
+    it('tarefa sem permissão com pedido de busca falha com validation antes de reservar ou abrir a chave', async () => {
+      const { executor, pedidos, reservas, aberturas } = montar();
+      const r = await executor.executar({ organizationId: ORG, tarefa: tarefa(), dados: {}, requestId: 'r1', buscaNaWeb: busca });
+      assert.equal(r.ok, false);
+      if (!r.ok) assert.equal(r.error.code, 'validation');
+      assert.deepEqual([pedidos.length, reservas.length, aberturas()], [0, 0, 0]);
+    });
+
+    it('maxBuscas fora de 1..20 ou não inteiro, domínio inválido e tarefa de um passo falham com validation', async () => {
+      const { executor, pedidos } = montar();
+      const invalidos = [{ maxBuscas: 0 }, { maxBuscas: 21 }, { maxBuscas: 2.5 }, { maxBuscas: Number.NaN }, { maxBuscas: 3, dominiosBloqueados: [''] }, { maxBuscas: 3, dominiosBloqueados: [42] }];
+      for (const invalido of invalidos) {
+        const r = await executor.executar({ organizationId: ORG, tarefa: comBusca, dados: {}, requestId: 'r1', buscaNaWeb: invalido as never });
+        assert.equal(!r.ok && r.error.code, 'validation', JSON.stringify(invalido));
+      }
+      const umPasso = tarefa({ permiteBuscaNaWeb: true, orcamento: { ...orcamento, passos: 1 } });
+      assert.equal((await executor.executar({ organizationId: ORG, tarefa: umPasso, dados: {}, requestId: 'r1', buscaNaWeb: busca })).ok, false);
+      for (const valido of [1, 20]) assert.equal((await executor.executar({ organizationId: ORG, tarefa: comBusca, dados: {}, requestId: 'r1', buscaNaWeb: { maxBuscas: valido } })).ok, true);
+      assert.equal(pedidos.length, 2);
+    });
+
+    it('definirTarefa assume permiteBuscaNaWeb false e o livro recebe o uso com buscas', async () => {
+      assert.equal(tarefa().permiteBuscaNaWeb, false);
+      const usos: Record<string, unknown>[] = [];
+      const executor = createExecutor({
+        resolver: async () => ok({ fornecedor: 'google', modelo: 'm', abrirChave: async () => ok('k') }),
+        porta: { gerar: async () => ok({ saida: { resumo: 'x' }, uso: { tokensDeEntrada: 1, tokensDeEntradaEmCache: 0, tokensDeSaida: 1, passos: 2, buscas: 3 }, fontes: [{ url: 'https://a.test/' }] }) } as never,
+        registro: criarRegistro([]),
+        fornecedores: ['google'],
+        livro: { reservar: async () => ok('r'), concluir: async (_o, _r, desfecho) => { usos.push(desfecho as never); } },
+      });
+      const r = await executor.executar({ organizationId: ORG, tarefa: comBusca, dados: {}, requestId: 'r1', buscaNaWeb: busca });
+      assert.deepEqual(r.ok && r.value.fontes, [{ url: 'https://a.test/' }]);
+      assert.equal((usos[0]!.uso as { buscas: number }).buscas, 3);
     });
   });
 });
