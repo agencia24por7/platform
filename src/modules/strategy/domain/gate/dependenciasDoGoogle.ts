@@ -230,7 +230,7 @@ export function problemasDeDependenciaDoGoogle(
 
   if (objetivo !== undefined) {
     for (const campo of catalogo.campos) {
-      if (valores.has(campo.chave) && !campoAplicavel(campo, objetivo)) problemas.push(`${local(campo.chave)} (não se aplica ao objetivo ${objetivo})`);
+      if (valores.has(campo.chave) && !campoAplicavel(campo, objetivo)) problemas.push(`${local(campo.chave)} (não se aplica ao objetivo ${objetivo}; remova o campo)`);
     }
   }
   for (const [chave, { estrategia: chaveDaEstrategia, permitidas }] of Object.entries(ESTRATEGIAS_POR_CAMPO)) {

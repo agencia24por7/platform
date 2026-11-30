@@ -1,3 +1,4 @@
+import { cortarNaUltimaFrase } from './apararTextos.ts';
 import { LIMITES_DE_LISTA } from './gate/dependenciasDoGoogle.ts';
 import { esquemaSugestaoDaLacuna } from './plano.ts';
 
@@ -7,6 +8,7 @@ export type RecuperacoesDaSaida = {
   evidenciasExcedentes: number;
   medidasDescartadas: number;
   itensDeAnuncioDescartados: number;
+  itensDeAnuncioEncurtados: number;
   camposIncoerentesRemovidos: number;
 };
 
@@ -16,6 +18,7 @@ export const recuperacoesZeradas = (): RecuperacoesDaSaida => ({
   evidenciasExcedentes: 0,
   medidasDescartadas: 0,
   itensDeAnuncioDescartados: 0,
+  itensDeAnuncioEncurtados: 0,
   camposIncoerentesRemovidos: 0,
 });
 
@@ -119,10 +122,18 @@ function descartarItensLongosDaLista(registro: Record<string, unknown>, contador
   const limite = LIMITES_DE_LISTA_POR_CAMPO.get(registro['campo'] as string);
   if (limite?.caracteres === undefined) return registro;
   const itens = registro['valor'] as unknown[];
-  const mantidos = itens.filter((item) => typeof item !== 'string' || item.length <= limite.caracteres!);
-  if (mantidos.length === itens.length || mantidos.length < limite.minimo) return registro;
-  contador.itensDeAnuncioDescartados += itens.length - mantidos.length;
-  return { ...registro, valor: mantidos };
+  const limiteDeCaracteres = limite.caracteres;
+  const acima = (item: unknown) => typeof item === 'string' && item.length > limiteDeCaracteres;
+  const mantidos = itens.filter((item) => !acima(item));
+  if (mantidos.length === itens.length) return registro;
+  if (mantidos.length >= limite.minimo) {
+    contador.itensDeAnuncioDescartados += itens.length - mantidos.length;
+    return { ...registro, valor: mantidos };
+  }
+  const encurtados = itens.map((item) => (acima(item) ? cortarNaUltimaFrase(item as string, limiteDeCaracteres) : item));
+  if (encurtados.some((item) => item === null)) return registro;
+  contador.itensDeAnuncioEncurtados += itens.filter(acima).length;
+  return { ...registro, valor: encurtados };
 }
 
 export function descartarItensDeAnuncioAcimaDoLimite(valor: unknown, contador: RecuperacoesDaSaida): unknown {

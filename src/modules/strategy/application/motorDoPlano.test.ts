@@ -869,7 +869,7 @@ describe('motor do plano: redação e ajuste por grupos de seções', () => {
       }
       const daMidia = p.chaveDeIdempotencia.includes(`:g${midia}:`);
       assert.equal(p.orcamento.elastico === true, daMidia, String(i));
-      assert.ok(p.orcamento.tokensMaximos <= (daMidia ? 12_000 : 8000) && p.orcamento.tempoMaximoMs <= 120_000, String(i));
+      assert.ok(p.orcamento.tokensMaximos <= (daMidia ? 15_000 : 8000) && p.orcamento.tempoMaximoMs <= 120_000, String(i));
     });
     assert.deepEqual(m.repositorio.estado.versoes[0]!.conteudo, planoCompleto());
   });

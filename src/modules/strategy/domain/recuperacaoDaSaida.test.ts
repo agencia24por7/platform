@@ -100,6 +100,22 @@ describe('recuperação de lacuna, anúncio e Meta', () => {
     assert.equal(contador.itensDeAnuncioDescartados, 0);
   });
 
+  it('sem item para descartar, encurta na última frase inteira e conta', () => {
+    const contador = novo();
+    const frase = 'Atendimento rápido e sem burocracia para toda Curitiba e região. ';
+    const longa = `${frase}${'palavra '.repeat(10)}fim`;
+    const saida = descartarItensDeAnuncioAcimaDoLimite(descricoes([longa, longa]), contador) as { valor: string[] };
+    assert.deepEqual(saida.valor, ['Atendimento rápido e sem burocracia para toda Curitiba e região.', 'Atendimento rápido e sem burocracia para toda Curitiba e região.']);
+    assert.equal(contador.itensDeAnuncioEncurtados, 2);
+  });
+
+  it('sem frase aproveitável, a lista segue intacta para o reparo', () => {
+    const contador = novo();
+    const entrada = descricoes(['x'.repeat(95), 'y'.repeat(95)]);
+    assert.deepEqual(descartarItensDeAnuncioAcimaDoLimite(entrada, contador), entrada);
+    assert.equal(contador.itensDeAnuncioEncurtados, 0);
+  });
+
   const plataforma = (idade: number, automacao: boolean) => ({
     plataforma: 'meta',
     secoes: [

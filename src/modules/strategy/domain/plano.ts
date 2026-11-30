@@ -641,22 +641,23 @@ function problemasDeIntegridade(plano: SecoesParciaisDoPlano): Problema[] {
     if (canais && !canais.has(p.canal_id)) registrar(['orcamento', 'por_canal', i, 'canal_id'], `Canal inexistente: ${ecoSeguro(p.canal_id)}.${validos(canais ?? undefined)}`);
   });
   const escolhidas = plano.intencao?.plataformas === undefined ? null : new Set<string>(plano.intencao.plataformas);
+  const dicaDasEscolhidas = escolhidas === null ? '' : ` (plataformas escolhidas: ${[...escolhidas].join(', ')}; remova ou troque)`;
   if (escolhidas) {
     plano.canais_e_plataformas?.canais.forEach((c, i) => {
       if (c.plataforma !== undefined && !escolhidas.has(c.plataforma)) {
-        registrar(['canais_e_plataformas', 'canais', i, 'plataforma'], `Plataforma não escolhida: ${ecoSeguro(c.plataforma)}.`);
+        registrar(['canais_e_plataformas', 'canais', i, 'plataforma'], `Plataforma não escolhida: ${ecoSeguro(c.plataforma)}.${dicaDasEscolhidas}`);
       }
     });
     plano.campanhas?.campanhas.forEach((c, i) => {
       if (c.plataforma !== undefined && !escolhidas.has(c.plataforma)) {
-        registrar(['campanhas', 'campanhas', i, 'plataforma'], `Plataforma não escolhida: ${ecoSeguro(c.plataforma)}.`);
+        registrar(['campanhas', 'campanhas', i, 'plataforma'], `Plataforma não escolhida: ${ecoSeguro(c.plataforma)}.${dicaDasEscolhidas}`);
       }
     });
   }
   const midia = plano.plano_de_midia?.plataformas ?? [];
   midia.forEach((entrada, i) => {
     if (escolhidas && !escolhidas.has(entrada.plataforma)) {
-      registrar(['plano_de_midia', 'plataformas', i, 'plataforma'], `Plataforma não escolhida: ${ecoSeguro(entrada.plataforma)}.`);
+      registrar(['plano_de_midia', 'plataformas', i, 'plataforma'], `Plataforma não escolhida: ${ecoSeguro(entrada.plataforma)}.${dicaDasEscolhidas}`);
     }
     const chaves = entrada.secoes.flatMap((secao) => secao.campos.map((campo) => campo.campo));
     for (const repetido of idsRepetidos(chaves)) registrar(['plano_de_midia', 'plataformas', i, 'secoes'], `Campo repetido: ${ecoSeguro(repetido)}.`);

@@ -27,7 +27,7 @@ describe('dependencias do Google Ads', () => {
   it('CPA alvo de Search e campo de outro canal em Display, Demand Gen e app', () => {
     for (const objetivo of ['display', 'demand_gen', 'multi_channel']) {
       const achados = problemas({ campaign_target_cpa_micros: 10000000, campaign_bidding_strategy: 'MAXIMIZE_CONVERSIONS' }, objetivo);
-      assert.ok(achados.includes(`plano_de_midia/google/campaign_target_cpa_micros (não se aplica ao objetivo ${objetivo})`));
+      assert.ok(achados.includes(`plano_de_midia/google/campaign_target_cpa_micros (não se aplica ao objetivo ${objetivo}; remova o campo)`));
     }
   });
 
@@ -100,7 +100,7 @@ describe('dependencias do Google Ads', () => {
   it('campo presente fora do objetivo reprova no Google', () => {
     const catalogo = { ...catalogoGoogle, objetivos: ['search', 'display'], campos: [...catalogoGoogle.campos, { chave: 'so_display', secao: 'campaign', obrigatorio: false, aplicavelA: ['display'], tipoDoValor: 'texto' as const }] };
     const achados = problemasDeDependenciaDoGoogle(new Map([['so_display', 'x']]), 'search', local, catalogo);
-    assert.deepEqual(achados, ['plano_de_midia/google/so_display (não se aplica ao objetivo search)']);
+    assert.deepEqual(achados, ['plano_de_midia/google/so_display (não se aplica ao objetivo search; remova o campo)']);
     assert.deepEqual(problemasDeDependenciaDoGoogle(new Map([['so_display', 'x']]), 'display', local, catalogo), []);
   });
 
@@ -189,7 +189,7 @@ describe('dependencias do Google Ads', () => {
       { ...catalogoGoogle, objetivos: ['search', 'display'], campos: [...catalogoGoogle.campos, { chave: 'so_display', secao: 'campaign', obrigatorio: false, aplicavelA: ['display'], tipoDoValor: 'texto' }] },
       intencao,
     ).problemas;
-    assert.ok(naoAplica.some((p) => p.includes('so_display (não se aplica ao objetivo search)')));
+    assert.ok(naoAplica.some((p) => p.includes('so_display (não se aplica ao objetivo search; remova o campo)')));
   });
 
   it('sem campo de destino aplicavel ao objetivo, o gate reprova', () => {

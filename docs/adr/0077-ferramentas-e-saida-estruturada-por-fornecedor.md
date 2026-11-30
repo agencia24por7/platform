@@ -104,3 +104,10 @@ Nas rodadas 16 (Flash) e 17 (Pro na redação), nenhum plano concluiu. As falhas
 
 - O `ajustar` falhou 4 vezes porque o modelo respondeu `nao_acatado` a ponto que o juiz mandou aplicar, e o motor recusava a resposta inteira. Agora a resposta honesta do modelo (com o motivo) é mantida e a contagem vai para `recuperacoesDaSaida.pontosNaoAcatados`; o motor não reescreve a decisão para `acatado`.
 - A proteção que continua valendo: `validarAjuste` reprova o ajuste quando uma pendência obrigatória volta não acatada, e o gate roda depois sobre o plano ajustado. Risco aceito: um ponto do juiz que não é pendência obrigatória segue como não acatado, visível no evento de ajuste, em vez de travar o plano.
+
+## Anúncio longo sem item para descartar, mídia truncada e mensagens acionáveis (rodada 21)
+
+- **Orçamento elástico da mídia:** `FATOR_ELASTICO_DE_SAIDA` passou de 1,6 para 2,2 (6.500 → 14.300 tokens). O plano de mídia da Meta truncou duas vezes com 10.400. O custo só sobe quando a chamada usa o teto.
+- **Item de anúncio acima do limite sem item para descartar:** quando descartar deixaria a lista abaixo do mínimo, cada item longo é cortado na última frase inteira, desde que essa frase ocupe pelo menos metade do limite (`itensDeAnuncioEncurtados`). Sem frase aproveitável, a lista segue intacta e o gate reprova com tamanho por item. Nunca se corta no meio da frase.
+- **Mensagens que dizem o que fazer:** plataforma não escolhida lista as escolhidas; campo que não se aplica ao objetivo diz "remova o campo"; orçamento que não fecha traz as somas e o total em centavos.
+- **Não alterado de propósito:** o `nao_faremos_preservado` continua sendo pego pelo Gate e restaurado pela etapa `corrigir` (testes existentes e desenho do ADR 0066). Segmento inexistente segue só no reparo guiado, com os ids válidos na mensagem.

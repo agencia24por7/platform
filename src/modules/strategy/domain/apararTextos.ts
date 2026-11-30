@@ -43,6 +43,14 @@ function limiteDeItens(definicao: Definicao): number | null {
   return null;
 }
 
+export function cortarNaUltimaFrase(texto: string, maximo: number): string | null {
+  if (texto.length <= maximo) return texto;
+  const piso = Math.floor(maximo * FRACAO_MINIMA_APROVEITADA);
+  let ultimoFim = -1;
+  for (const achado of texto.slice(0, maximo).matchAll(FIM_DE_FRASE)) ultimoFim = achado.index + achado[0].length;
+  return ultimoFim >= piso ? texto.slice(0, ultimoFim).trimEnd() : null;
+}
+
 export function cortarNoLimite(texto: string, maximo: number): string {
   if (texto.length <= maximo) return texto;
   const janela = texto.slice(0, maximo);
