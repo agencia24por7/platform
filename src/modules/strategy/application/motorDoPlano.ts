@@ -1825,11 +1825,21 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     const destinos = destinosDosPontos(pareceres, vereditos, personas);
     if (!destinos.ok) throw falhaDeIA('saida_invalida', `juiz_sem_veredito:${destinos.error.length}`);
     const aplicar = argumentosParaAplicar(consolidacao.argumentos, destinos.value);
-    const doGate = reprovouNoGate ? pendenciasDoGate(eventos) : [];
+    let doGate = reprovouNoGate ? pendenciasDoGate(eventos) : [];
+    let planoParaAjustar = plano;
+    if (doGate.some((pendencia) => pendencia.texto.startsWith(`${CHAVE_NAO_FAREMOS_PRESERVADO}:`))) {
+      const bases = await planosBaseParaRestaurar(execucao, versao);
+      const restaurado = restaurarNaoFaremos(plano, bases);
+      if (restaurado.restauradas.length > 0 && restaurarNaoFaremos(restaurado.plano, bases).restauradas.length === 0) {
+        planoParaAjustar = restaurado.plano;
+        doGate = doGate.filter((pendencia) => !pendencia.texto.startsWith(`${CHAVE_NAO_FAREMOS_PRESERVADO}:`));
+        anotarRecuperacao(contexto, 'naoFaremosRestaurados', restaurado.restauradas.length);
+      }
+    }
     const haPontos = aplicar.length > 0 || consolidacao.pendenciasObrigatorias.length > 0 || doGate.length > 0;
     const pontosPorGrupo = haPontos ? distribuirPontos(aplicar, consolidacao.pendenciasObrigatorias, doGate) : new Map<number, PontosDoGrupo>();
 
-    const ajustado = await ajustarGrupos({ execucao, contexto, plano, pacote, codigos, pontosPorGrupo, tarefa: TAREFA_PARA_AJUSTAR_AO_COMITE, prefixoDaChave: 'ajustar' });
+    const ajustado = await ajustarGrupos({ execucao, contexto, plano: planoParaAjustar, pacote, codigos, pontosPorGrupo, tarefa: TAREFA_PARA_AJUSTAR_AO_COMITE, prefixoDaChave: 'ajustar' });
     const respostas = ajustarRespostasAoTamanho(versao.id, [...ajustado.respostas, ...respostasDeRecusaDoJuiz(destinos.value)]);
 
     const chave = `${execucao.id}:ajustar:${execucao.rodada}`;
