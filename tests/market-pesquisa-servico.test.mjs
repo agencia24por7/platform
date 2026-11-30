@@ -13,7 +13,7 @@ const disponibilidade = (() => {
     const existe = dono(
       "SELECT to_regclass('core.client_market_findings') IS NOT NULL AND to_regprocedure('core.market_runs_pendentes(integer)') IS NOT NULL AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'core' AND table_name = 'market_research_runs' AND column_name = 'lease_ate')",
     );
-    if (existe !== 't') return `container ${CONTAINER} sem a migração 0155 e a de avanço da pesquisa (lentes_concluidas, lease_ate, market_runs_pendentes)`;
+    if (existe !== 't') return `container ${CONTAINER} sem a migração 0156 e a de avanço da pesquisa (lentes_concluidas, lease_ate, market_runs_pendentes)`;
     return urlsDoBanco() === null ? `sem endereço do Postgres do container ${CONTAINER}` : null;
   } catch (falha) {
     return `Postgres do container ${CONTAINER} indisponível (${String(falha.message).split('\n')[0]})`;

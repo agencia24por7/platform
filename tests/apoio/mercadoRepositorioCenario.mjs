@@ -175,13 +175,13 @@ try {
     (${orgA}, ${cliA1}, 'mercado', 'concorrentes', 1, '{"nome":"Rival Sugerida"}'::jsonb, 'sugerido'),
     (${orgA}, ${cliA1}, 'objetivos', 'metas', 0, ${JSON.stringify({ nome: PRIVADO })}::jsonb, 'confirmado') RETURNING 1`;
   const publico = await noWorker(() => repo.lerClientePublico(escopoA1));
-  assert.deepEqual(publico, {
-    nomeFantasia: 'Padaria Boa',
-    site: 'https://padariaboa.com.br',
-    setor: 'Alimentação',
-    praca: undefined,
-    concorrentes: ['Padaria Rival'],
-  });
+  assert.equal(publico.setor, 'Alimentação');
+  assert.equal(publico.praca, undefined);
+  assert.deepEqual(publico.concorrentes, ['Padaria Rival']);
+  assert.deepEqual(publico.produtos, []);
+  assert.equal(publico.nomeFantasia, undefined);
+  assert.equal(publico.site, undefined);
+  assert.equal(publico.nomesParaOcultar.includes('Padaria Boa'), true);
   assert.equal(JSON.stringify(publico).includes(PRIVADO), false);
   const publicoDoOutro = await noWorker(() => repo.lerClientePublico(escopoA2));
   assert.equal(publicoDoOutro.setor, 'Segmento do cadastro');

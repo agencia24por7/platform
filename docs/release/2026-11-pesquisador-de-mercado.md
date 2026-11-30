@@ -12,9 +12,9 @@ Acompanha o merge `dev` → `main` que carregar a 24K-120. Segue o ADR 0034; nã
 
 ## Migrações (todas aditivas, nenhuma entra em `db/corte-gate.txt`)
 
-`0155_market_pesquisador_de_mercado`, `0156_market_avanco_da_pesquisa`, `0157_strategy_metricas_internas`.
+`0156_market_pesquisador_de_mercado`, `0157_market_avanco_da_pesquisa`, `0158_strategy_metricas_internas`.
 
-- A 0155 cria `core.market_research_runs` e `core.client_market_findings` e acrescenta colunas `pesquisa_*` em `core.ai_settings`. A 0156 acrescenta colunas de lease e tentativas e a função `core.market_runs_pendentes`. A 0157 cria `core.strategy_plan_metricas` (RLS forçada, só `INSERT` pelo app, sem `SELECT`).
+- A 0156 cria `core.market_research_runs` e `core.client_market_findings` e acrescenta colunas `pesquisa_*` em `core.ai_settings`. A 0157 acrescenta colunas de lease e tentativas e a função `core.market_runs_pendentes`. A 0158 cria `core.strategy_plan_metricas` (RLS forçada, só `INSERT` pelo app, sem `SELECT`).
 - Banco novo ou existente: `migrar.sh` aplica na transação com a linha do livro-razão; o pre-flight lista as pendentes e tira o `pg_dumpall` antes.
 
 ## BigQuery (aditivo)

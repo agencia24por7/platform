@@ -13,7 +13,7 @@ const disponibilidade = (() => {
     const existe = dono(
       "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'core' AND table_name = 'ai_settings' AND column_name = 'pesquisa_ttl_dias')",
     );
-    if (existe !== 't') return `container ${CONTAINER} sem a migração 0155 (colunas pesquisa_* de core.ai_settings)`;
+    if (existe !== 't') return `container ${CONTAINER} sem a migração 0156 (colunas pesquisa_* de core.ai_settings)`;
     return urlsDoBanco() === null ? `sem endereço do Postgres do container ${CONTAINER}` : null;
   } catch (falha) {
     return `Postgres do container ${CONTAINER} indisponível (${String(falha.message).split('\n')[0]})`;

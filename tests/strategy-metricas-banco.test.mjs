@@ -16,21 +16,21 @@ const recusa = (fn) => {
 
 const disponibilidade = (() => {
   try {
-    return dono("SELECT to_regclass('core.strategy_plan_metricas') IS NOT NULL") === 't' ? null : `container ${CONTAINER} sem a migração 0157 aplicada`;
+    return dono("SELECT to_regclass('core.strategy_plan_metricas') IS NOT NULL") === 't' ? null : `container ${CONTAINER} sem a migração 0158 aplicada`;
   } catch (falha) {
     return `Postgres do container ${CONTAINER} indisponível (${String(falha.message).split('\n')[0]})`;
   }
 })();
 
 if (disponibilidade && process.env.CI) {
-  describe('Métricas internas do planejador no banco (0157)', () => {
+  describe('Métricas internas do planejador no banco (0158)', () => {
     it('o Postgres do harness precisa estar disponível e migrado no CI', () => {
       assert.fail(disponibilidade);
     });
   });
 }
 
-describe('Métricas internas do planejador no banco (0157)', { concurrency: false, skip: disponibilidade && !process.env.CI ? disponibilidade : disponibilidade ? true : false }, () => {
+describe('Métricas internas do planejador no banco (0158)', { concurrency: false, skip: disponibilidade && !process.env.CI ? disponibilidade : disponibilidade ? true : false }, () => {
   const ids = {};
   const criadas = { orgs: [], clientes: [], usuarios: [] };
   const org = (nome) => {

@@ -22,14 +22,14 @@ const recusa = (fn) => {
 const disponibilidade = (() => {
   try {
     const existe = dono("SELECT to_regclass('core.client_market_findings') IS NOT NULL");
-    return existe === 't' ? null : `container ${CONTAINER} sem a migração 0155 aplicada`;
+    return existe === 't' ? null : `container ${CONTAINER} sem a migração 0156 aplicada`;
   } catch (falha) {
     return `Postgres do container ${CONTAINER} indisponível (${String(falha.message).split('\n')[0]})`;
   }
 })();
 
 if (disponibilidade && process.env.CI) {
-  describe('Mercado: pesquisador (migração 0155)', () => {
+  describe('Mercado: pesquisador (migração 0156)', () => {
     it('o Postgres do harness precisa estar disponível e migrado no CI', () => {
       assert.fail(disponibilidade);
     });
@@ -40,7 +40,7 @@ const sql = (valor) => `'${String(valor).replace(/'/g, "''")}'`;
 const NIVEL = { cliente: 'micro', audiencia: 'micro', concorrencia: 'meso', canais: 'meso', setor: 'macro', regulacao: 'macro' };
 const AJUSTE_FONTE = /row-level security|fora do contexto da sessão|exige|só o worker/;
 
-describe('Mercado: pesquisador (migração 0155)', { concurrency: false, skip: disponibilidade && !process.env.CI ? disponibilidade : disponibilidade ? true : false }, () => {
+describe('Mercado: pesquisador (migração 0156)', { concurrency: false, skip: disponibilidade && !process.env.CI ? disponibilidade : disponibilidade ? true : false }, () => {
   const ids = {};
   const criadas = { orgs: [], clientes: [], usuarios: [] };
 

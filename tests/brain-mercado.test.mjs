@@ -11,14 +11,14 @@ const executar = promisify(execFile);
 const disponibilidade = (() => {
   try {
     const existe = dono("SELECT to_regclass('core.client_market_findings') IS NOT NULL");
-    return existe === 't' ? null : `container ${CONTAINER} sem a migração 0155 aplicada`;
+    return existe === 't' ? null : `container ${CONTAINER} sem a migração 0156 aplicada`;
   } catch (falha) {
     return `Postgres do container ${CONTAINER} indisponível (${String(falha.message).split('\n')[0]})`;
   }
 })();
 
 if (disponibilidade && process.env.CI) {
-  describe('Brain: provedor market (migração 0155, ADR 0077 §9)', () => {
+  describe('Brain: provedor market (migração 0156, ADR 0077 §9)', () => {
     it('o Postgres do harness precisa estar disponível e migrado no CI', () => {
       assert.fail(disponibilidade);
     });

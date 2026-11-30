@@ -13,7 +13,7 @@ BEGIN
     RAISE EXCEPTION 'papel do app ausente';
   END IF;
   IF to_regclass('core.market_research_runs') IS NULL THEN
-    RAISE EXCEPTION 'core.market_research_runs ausente; a migracao 0155 precisa ter rodado';
+    RAISE EXCEPTION 'core.market_research_runs ausente; a migracao 0156 precisa ter rodado';
   END IF;
 END $$;
 
