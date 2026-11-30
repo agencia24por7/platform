@@ -103,8 +103,49 @@ export function secoesDoGrupo(plano: Record<string, unknown>, indice: number): S
   return Object.fromEntries(secoes.filter((secao) => plano[secao] !== undefined).map((secao) => [secao, plano[secao]]));
 }
 
+type ProblemaDoRascunho = { readonly caminho: string; readonly mensagem: string };
+
+function registroDe(valor: unknown): Record<string, unknown> | null {
+  return valor !== null && typeof valor === 'object' && !Array.isArray(valor) ? (valor as Record<string, unknown>) : null;
+}
+
+function idsDe(secao: unknown, colecao: string, chave: string): string[] {
+  const lista = registroDe(secao)?.[colecao];
+  if (!Array.isArray(lista)) return [];
+  return lista.flatMap((item) => {
+    const id = registroDe(item)?.[chave];
+    return typeof id === 'string' ? [id] : [];
+  });
+}
+
+export function problemasDeMedicaoDoRascunho(secoes: SecoesRedigidas): readonly ProblemaDoRascunho[] {
+  const medidas = new Set(idsDe(secoes.medicao, 'itens', 'meta_id'));
+  const metas = idsDe(secoes.metas_e_metricas, 'metas', 'id');
+  if (secoes.medicao === undefined || metas.length === 0) return [];
+  const citadas = idsDe(secoes.campanhas, 'campanhas', 'meta_id');
+  const semMedicao = [...new Set([...metas, ...citadas.filter((id) => metas.includes(id))])].filter((id) => !medidas.has(id));
+  return semMedicao.map((id) => ({ caminho: 'medicao.itens', mensagem: `A meta ${id} não tem item de medição: adicione um item com meta_id ${id}, como_medir e fonte.` }));
+}
+
+export function problemasDeLimiteDaMetaDoRascunho(secoes: SecoesRedigidas): readonly ProblemaDoRascunho[] {
+  const lista = registroDe(secoes.metas_e_metricas)?.['metas'];
+  if (!Array.isArray(lista)) return [];
+  return lista.flatMap((meta) => {
+    const registro = registroDe(meta);
+    const medida = registro?.['medida_de_limite'];
+    const unidade = registroDe(registro?.['previsto'])?.['unidade'];
+    if (typeof medida !== 'string' || unidade !== 'contagem') return [];
+    return [
+      {
+        caminho: 'metas_e_metricas.metas',
+        mensagem: `A meta ${String(registro?.['id'])} tem medida_de_limite ${medida} mas previsto em contagem, que não se compara com o limite: informe o previsto na unidade do limite (brl_centavos para custo) ou tire medida_de_limite desta meta e use outra meta, em brl_centavos, para o limite.`,
+      },
+    ];
+  });
+}
+
 export function problemasDoRascunho(secoes: SecoesRedigidas) {
-  return problemasDeIntegridadeParcial(secoes as SecoesParciaisDoPlano);
+  return [...problemasDeIntegridadeParcial(secoes as SecoesParciaisDoPlano), ...problemasDeMedicaoDoRascunho(secoes), ...problemasDeLimiteDaMetaDoRascunho(secoes)];
 }
 
 export function montarPlanoDeSecoes(intencao: Intencao, secoes: SecoesRedigidas): Record<string, unknown> {

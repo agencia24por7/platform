@@ -189,7 +189,7 @@ describe('gate de cobertura com o catálogo real do Google, por canal', () => {
 
   it('campo de outro canal presente reprova', () => {
     const r = veredito('display', { ad_headlines: ['a', 'b', 'c'] });
-    assert.ok(r.onde.some((o) => o.includes('ad_headlines (não se aplica ao objetivo display)')));
+    assert.ok(r.onde.some((o) => o.includes('ad_headlines (não se aplica ao objetivo display; remova o campo)')));
     const app = veredito('multi_channel', { campaign_display_network_content: true });
     assert.ok(app.onde.some((o) => o.includes('não se aplica ao objetivo multi_channel')));
   });

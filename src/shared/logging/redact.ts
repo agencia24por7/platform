@@ -17,6 +17,8 @@ const SENSITIVE_KEYS = [
   'assinatura',
 ];
 
+const CONTADORES_NUMERICOS_SEGUROS: ReadonlySet<string> = new Set(['tokensdesaida', 'tokensdeentrada', 'tokensmaximos', 'tetodesaida']);
+
 const MAX_DEPTH = 8;
 const MAX_STACK_CHARS = 2000;
 const MAX_TEXT_CHARS = 4096;
@@ -67,26 +69,28 @@ function redactObject(
 ): Record<string, unknown> {
   const result: Record<string, unknown> = {};
   for (const key of Object.keys(input)) {
-    if (isSensitiveKey(key)) {
+    let valor: unknown;
+    try {
+      valor = input[key];
+    } catch {
+      result[key] = '[ilegivel]';
+      continue;
+    }
+    if (isSensitiveKey(key) && !ehContadorNumerico(key, valor)) {
       result[key] = '[redigido]';
       continue;
     }
-    result[key] = readAndRedact(input, key, depth, visita);
+    try {
+      result[key] = redactNode(valor, depth + 1, visita);
+    } catch {
+      result[key] = '[ilegivel]';
+    }
   }
   return result;
 }
 
-function readAndRedact(
-  input: Record<string, unknown>,
-  key: string,
-  depth: number,
-  visita: Visita,
-): unknown {
-  try {
-    return redactNode(input[key], depth + 1, visita);
-  } catch {
-    return '[ilegivel]';
-  }
+function ehContadorNumerico(key: string, valor: unknown): boolean {
+  return typeof valor === 'number' && Number.isFinite(valor) && CONTADORES_NUMERICOS_SEGUROS.has(key.toLowerCase());
 }
 
 function isSensitiveKey(key: string): boolean {

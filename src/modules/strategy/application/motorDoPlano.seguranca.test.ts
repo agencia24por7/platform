@@ -127,6 +127,13 @@ async function ate(m: Montagem): Promise<Execucao> {
 }
 
 const eventosDe = (m: Montagem, tipo: string) => m.repositorio.estado.eventos.filter((e) => e.tipo === tipo);
+const gatesReprovadosPorItem = (m: Montagem, item: string) =>
+  eventosDe(m, 'gate').filter((e) => {
+    const payload = e.payload as { checagens: { chave: string; resultado: string; onde: string[] }[] };
+    return payload.checagens.some((c) => c.chave === 'nao_faremos_preservado' && c.resultado === 'reprovado' && c.onde.some((o) => o.includes(item)));
+  });
+const naoFaremosDaUltimaVersao = (m: Montagem) => (m.repositorio.estado.versoes.at(-1)!.conteudo as { estrategia: { nao_faremos: { id: string }[] } }).estrategia.nao_faremos.map((i) => i.id);
+
 const ultimoGate = (m: Montagem) => eventosDe(m, 'gate').at(-1)!.payload as { resultado: string; checagens: { chave: string; resultado: string; onde: string[] }[] };
 
 describe('motor: dono da execução (ficha), lease e teto de reservas', () => {
@@ -340,7 +347,7 @@ describe('motor: limites vigentes de toda medida e "não faremos"', () => {
     assert.match(pedido.instrucoes, /REPROVE se campanha, canal, público, mensagem ou plano de mídia violar/);
   });
 
-  it('um "não faremos" que some no ajuste reprova no Gate (nao_faremos_preservado)', async () => {
+  it('um "não faremos" que some no ajuste reprova no Gate (nao_faremos_preservado) e o servidor o restaura na rodada seguinte', async () => {
     const semItem = () => {
       const plano = planoCompleto();
       plano.estrategia.nao_faremos = plano.estrategia.nao_faremos.filter((item) => item.id !== 'nf_tiktok');
@@ -348,10 +355,10 @@ describe('motor: limites vigentes de toda medida e "não faremos"', () => {
     };
     const m = await montar({ tipo: 'ajustar', roteiro: roteiroPadrao({ plano: semItem, ajustado: semItem }) });
     const final = await ate(m);
-    assert.equal(final.erroCodigo, 'gate_reprovado');
-    const checagem = ultimoGate(m).checagens.find((c) => c.chave === 'nao_faremos_preservado')!;
-    assert.equal(checagem.resultado, 'reprovado');
-    assert.ok(checagem.onde.some((o) => o.includes('nf_tiktok')));
+    assert.ok(gatesReprovadosPorItem(m, 'nf_tiktok').length >= 1, 'o Gate pegou a perda');
+    assert.equal(final.status, 'concluida');
+    assert.ok(naoFaremosDaUltimaVersao(m).includes('nf_tiktok'), 'o item voltou');
+    assert.equal(ultimoGate(m).resultado, 'aprovado');
   });
 
   it('com a base preservada, o ajuste conclui', async () => {
@@ -475,21 +482,21 @@ describe('motor: o "não faremos" da vigente não se perde por uma base aberta j
       requestId: 'r',
     });
 
-  it('R1 redige V1 sem o item e reprova; o novo pedido usa V1 como base e V2 também reprova contra a vigente', async () => {
+  it('R1 redige V1 sem o item e o Gate reprova; o servidor o restaura e o novo pedido, com V1 de base, conclui com o item', async () => {
     const m = await montar({ tipo: 'ajustar', roteiro: roteiroPadrao({ plano: semTiktok, ajustado: semTiktok }) });
     m.repositorio.estado.versoes[0]!.status = 'vigente';
     const primeira = await rodarAte(m, m.execucaoId);
-    assert.equal(primeira.erroCodigo, 'gate_reprovado');
+    assert.ok(gatesReprovadosPorItem(m, 'nf_tiktok').length >= 1, 'o Gate pegou a perda contra a vigente');
+    assert.equal(primeira.status, 'concluida');
     const aberta = m.repositorio.estado.versoes.find((v) => v.status === 'rascunho')!;
     assert.equal(aberta.autorTipo, 'agente');
+    assert.ok(naoFaremosDaUltimaVersao(m).includes('nf_tiktok'));
 
     const segunda = await novoPedido(m, aberta.id, 'run-seg-2');
     assert.ok(segunda.ok);
     const final = await rodarAte(m, segunda.value.id);
-    assert.equal(final.erroCodigo, 'gate_reprovado', 'sem a vigente na base, V2 passaria igual a V1');
-    const checagem = ultimoGate(m).checagens.find((c) => c.chave === 'nao_faremos_preservado')!;
-    assert.equal(checagem.resultado, 'reprovado');
-    assert.ok(checagem.onde.some((o) => o.includes('nf_tiktok')));
+    assert.equal(final.status, 'concluida');
+    assert.ok(naoFaremosDaUltimaVersao(m).includes('nf_tiktok'));
   });
 
   it('a pessoa que remove o item por edição manual vale dali em diante: o agente seguinte passa sem ele', async () => {
@@ -589,23 +596,19 @@ describe('motor: bases do "não faremos" pela regra de pessoa, revogação e exe
   }
 
   const roteiroSemTiktok = () => roteiroPadrao({ plano: semTiktok, ajustado: semTiktok });
-  const reprovouPorTiktok = (m: Montagem) => {
-    const checagem = ultimoGate(m).checagens.find((c) => c.chave === 'nao_faremos_preservado')!;
-    assert.equal(checagem.resultado, 'reprovado');
-    assert.ok(checagem.onde.some((o) => o.includes('nf_tiktok')));
-  };
 
   const vigente: Semente = { conteudo: planoCompleto, autor: 'pessoa', status: 'vigente' };
   const afrouxada: Semente = { conteudo: semTiktok, autor: 'agente', status: 'rascunho' };
 
   for (const [status, tipo] of [['rejeitado', 'rejeitada'], ['cancelado', 'cancelada']] as const) {
-    it(`proposta ${status} por pessoa é pulada: a vigente continua nas bases e a versão afrouxada reprova`, async () => {
+    it(`proposta ${status} por pessoa é pulada: a vigente continua nas bases, a versão afrouxada reprova e o servidor restaura o item`, async () => {
       const m = await montar({ roteiro: roteiroSemTiktok() });
       const [, , aberta] = await semear(m, [vigente, { conteudo: planoCompleto, autor: 'agente', status, evento: { tipo, atorTipo: 'usuario' } }, afrouxada]);
       const pedido = await pedirAjuste(m, aberta!);
       const final = await rodar(m, pedido.id);
-      assert.equal(final.erroCodigo, 'gate_reprovado');
-      reprovouPorTiktok(m);
+      assert.ok(gatesReprovadosPorItem(m, 'nf_tiktok').length >= 1, 'a vigente continuou nas bases e o Gate reprovou a versão afrouxada');
+      assert.equal(final.status, 'concluida');
+      assert.ok(naoFaremosDaUltimaVersao(m).includes('nf_tiktok'));
     });
   }
 
@@ -646,8 +649,9 @@ describe('motor: bases do "não faremos" pela regra de pessoa, revogação e exe
       }),
     });
     const final = await ate(m);
-    assert.equal(final.erroCodigo, 'gate_reprovado');
-    reprovouPorTiktok(m);
+    assert.ok(gatesReprovadosPorItem(m, 'nf_tiktok').length >= 1, 'o Gate pegou a perda na cadeia da própria execução');
+    assert.equal(final.status, 'concluida');
+    assert.ok(naoFaremosDaUltimaVersao(m).includes('nf_tiktok'));
   });
 });
 

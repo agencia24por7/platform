@@ -42,7 +42,7 @@ describe('esquemas da mesa', () => {
     assert.equal(lerRodadaDaMesa({ ...mesa1, extra: 1 }).ok, false);
     assert.equal(lerRodadaDaMesa({ ...mesa1, rodada: 3 }).ok, false);
     assert.equal(lerRodadaDaMesa({ ...mesa1, debate: [] }).ok, false);
-    assert.equal(lerRodadaDaMesa({ ...mesa1, debate: [{ ...fala('redator', 'comite'), posicao: 'x'.repeat(401) }] }).ok, false);
+    assert.equal(lerRodadaDaMesa({ ...mesa1, debate: [{ ...fala('redator', 'comite'), posicao: 'x'.repeat(601) }] }).ok, false);
     assert.equal(lerRodadaDaMesa({ ...mesa1, debate: [{ ...fala('redator', 'comite'), extra: true }] }).ok, false);
     const muitas = Array.from({ length: MAXIMO_DE_FALAS_POR_RODADA + 1 }, () => fala('redator', 'comite'));
     assert.equal(lerRodadaDaMesa({ ...mesa1, debate: muitas }).ok, false);
@@ -55,12 +55,12 @@ describe('esquemas da mesa', () => {
     assert.equal(lerRodadaDaMesa({ ...mesa1, divergencias: Array.from({ length: 6 }, () => divergencia) }).ok, false);
     assert.equal(lerRodadaDaMesa({ ...mesa1, divergencias: [{ ...divergencia, membros: ['redator'] }] }).ok, false);
     assert.equal(lerRodadaDaMesa({ ...mesa1, divergencias: [{ ...divergencia, membros: ['redator', 'redator'] }] }).ok, false);
-    assert.equal(lerRodadaDaMesa({ ...mesa1, divergencias: [{ ...divergencia, resumo: 'x'.repeat(301) }] }).ok, false);
+    assert.equal(lerRodadaDaMesa({ ...mesa1, divergencias: [{ ...divergencia, resumo: 'x'.repeat(451) }] }).ok, false);
   });
 
   it('recusa rodada acima do teto de bytes', () => {
-    const gorda = Array.from({ length: MAXIMO_DE_FALAS_POR_RODADA }, () => ({ ...fala('redator', 'comite'), posicao: '€'.repeat(400) }));
-    const resultado = lerRodadaDaMesa({ ...mesa1, debate: gorda, consensos: Array.from({ length: 5 }, () => '€'.repeat(300)) });
+    const gorda = Array.from({ length: MAXIMO_DE_FALAS_POR_RODADA }, () => ({ ...fala('redator', 'comite'), posicao: '€'.repeat(600) }));
+    const resultado = lerRodadaDaMesa({ ...mesa1, debate: gorda, consensos: Array.from({ length: 5 }, () => '€'.repeat(450)) });
     assert.equal(resultado.ok, false);
   });
 });

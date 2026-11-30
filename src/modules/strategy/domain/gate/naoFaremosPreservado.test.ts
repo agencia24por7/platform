@@ -37,6 +37,21 @@ describe('gate: nao_faremos_preservado', () => {
     assert.equal(checarNaoFaremosPreservado(contextoDeTeste({ plano: trocado, planosBase: [planoCompleto()], exigePlanoBase: true })).resultado, 'reprovado');
   });
 
+  it('teste removido com o texto idêntico passa quando o próprio plano viola esse teste, e reprova quando não viola', () => {
+    const base = planoCompleto();
+    base.estrategia.nao_faremos.find((i) => i.id === 'nf_tom')!.teste = { tipo: 'formato_proibido', valor: base.campanhas.campanhas[0]!.formato };
+    const semTeste = planoCompleto();
+    const aprova = checarNaoFaremosPreservado(contextoDeTeste({ plano: semTeste, planosBase: [base], exigePlanoBase: true }));
+    assert.equal(aprova.resultado, 'aprovado');
+    base.estrategia.nao_faremos.find((i) => i.id === 'nf_tom')!.teste = { tipo: 'plataforma_proibida', valor: 'tiktok' };
+    const reprova = checarNaoFaremosPreservado(contextoDeTeste({ plano: semTeste, planosBase: [base], exigePlanoBase: true }));
+    assert.equal(reprova.resultado, 'reprovado');
+    const textoMudou = planoCompleto();
+    textoMudou.estrategia.nao_faremos.find((i) => i.id === 'nf_tom')!.texto = 'Outro texto.';
+    base.estrategia.nao_faremos.find((i) => i.id === 'nf_tom')!.teste = { tipo: 'formato_proibido', valor: base.campanhas.campanhas[0]!.formato };
+    assert.equal(checarNaoFaremosPreservado(contextoDeTeste({ plano: textoMudou, planosBase: [base], exigePlanoBase: true })).resultado, 'reprovado');
+  });
+
   it('a pessoa remove por edição manual: a base passa a ser a versão editada e a checagem aprova', () => {
     const editada = planoCompleto();
     editada.estrategia.nao_faremos = [];

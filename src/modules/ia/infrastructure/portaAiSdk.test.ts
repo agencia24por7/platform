@@ -296,6 +296,7 @@ describe('adaptador do AI SDK (ADR 0063 §3)', () => {
     });
     const r = await p.gerar(
       pedido({
+        modelo: { ...modelo, fornecedor: 'anthropic' },
         orcamento: { passos: 2, tempoMs: 5_000 },
         ferramentas: [{ nome: 'catalogo_ler', descricao: 'Lê.', entrada: z.object({ clienteId: z.string() }).strict(), executar: async () => ({ total: 1 }) }],
       }),
@@ -329,6 +330,7 @@ describe('adaptador do AI SDK (ADR 0063 §3)', () => {
     });
     const r = await p.gerar(
       pedido({
+        modelo: { ...modelo, fornecedor: 'anthropic' },
         ferramentas: [{
           nome: 'catalogo_ler',
           descricao: 'Lê o catálogo.',
@@ -355,6 +357,7 @@ describe('adaptador do AI SDK (ADR 0063 §3)', () => {
     });
     const r = await p.gerar(
       pedido({
+        modelo: { ...modelo, fornecedor: 'anthropic' },
         orcamento: { passos: 2, tempoMs: 5_000 },
         ferramentas: [{ nome: 'catalogo_ler', descricao: 'Lê.', entrada: z.object({ clienteId: z.string() }).strict(), executar: async () => ({}) }],
       }),

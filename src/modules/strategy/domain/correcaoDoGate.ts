@@ -37,7 +37,7 @@ export function restaurarNaoFaremos(plano: Plano, bases: readonly Plano[]): { re
   for (const base of bases) {
     for (const item of base.estrategia.nao_faremos) {
       const posicao = itens.findIndex((atual) => atual.id === item.id);
-      if (problemaDoItem(item, posicao === -1 ? undefined : itens[posicao]) === null) continue;
+      if (problemaDoItem(item, posicao === -1 ? undefined : itens[posicao], plano) === null) continue;
       if (posicao === -1) itens.push(item);
       else itens[posicao] = item;
       restauradas.add(item.id);

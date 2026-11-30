@@ -16,9 +16,33 @@ const texto = (maximo: number) => z.string().min(1).max(maximo).regex(/\S/, 'Tex
 
 export const PADRAO_DO_TRECHO = /^[a-z][a-z0-9_]{0,47}(\/[a-z][a-z0-9_]{0,31})?$/;
 
+const PADRAO_DA_SECAO = /^[a-z][a-z0-9_]{0,47}$/;
+const PADRAO_DO_ITEM = /^[a-z][a-z0-9_]{0,31}$/;
+
+function limparSegmento(segmento: string): string {
+  return segmento.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/[^a-z0-9_]+/g, '_').replace(/_+/g, '_').replace(/^_+|_+$/g, '');
+}
+
+export function normalizarTrecho(bruto: unknown): unknown {
+  if (typeof bruto !== 'string') return bruto;
+  const [secaoBruta, itemBruto] = bruto.split('/');
+  const secao = limparSegmento(secaoBruta ?? '');
+  if (!PADRAO_DA_SECAO.test(secao)) return bruto;
+  const item = limparSegmento(itemBruto ?? '').slice(0, 32).replace(/_+$/, '');
+  return PADRAO_DO_ITEM.test(item) ? `${secao}/${item}` : secao;
+}
+
+export function trechoDoGateDoModelo(bruto: string): string {
+  const semPrefixo = bruto.replace(/^plano[./]/i, '');
+  const [primeiro = '', ...resto] = semPrefixo.split('/');
+  const secao = primeiro.split('.')[0] ?? '';
+  const normalizado = normalizarTrecho(resto.length > 0 ? `${secao}/${resto[0]}` : secao);
+  return typeof normalizado === 'string' && PADRAO_DO_TRECHO.test(normalizado) ? normalizado : '';
+}
+
 export const esquemaPontoDoParecer = z.strictObject({
   id: esquemaId,
-  trecho: z.string().regex(PADRAO_DO_TRECHO, 'Trecho é seção ou seção/id do item.'),
+  trecho: z.preprocess(normalizarTrecho, z.string().regex(PADRAO_DO_TRECHO, 'Trecho é seção ou seção/id do item.')),
   problema: texto(500),
   ajustePedido: texto(500),
   fontes: z
@@ -93,7 +117,7 @@ const comoIdentificador = (valor: string, limite: number): string =>
     .replace(/^_+|_+$/g, '')
     .slice(0, limite);
 
-function normalizarTrecho(bruto: string): string {
+function normalizarTrechoDoPonto(bruto: string): string {
   if (PADRAO_DO_TRECHO.test(bruto)) return bruto;
   const [secao = '', item = ''] = bruto.split(/[/.#:]/, 2);
   const secaoLimpa = comoIdentificador(secao, 48);
@@ -117,7 +141,7 @@ export function separarNotaDoParecer(bruto: ParecerComNota): { readonly parecer:
     const contaminado = procurarPii(ponto.id).length > 0 || procurarPii(ponto.trecho).length > 0;
     const id = normalizarId(contaminado ? '' : ponto.id, posicao, usados);
     usados.add(id);
-    return { ...ponto, id, trecho: contaminado ? TRECHO_GENERICO : normalizarTrecho(ponto.trecho), fontes: ponto.fontes.filter((urn) => lerUrn(urn) !== null).slice(0, 10) };
+    return { ...ponto, id, trecho: contaminado ? TRECHO_GENERICO : normalizarTrechoDoPonto(ponto.trecho), fontes: ponto.fontes.filter((urn) => lerUrn(urn) !== null).slice(0, 10) };
   });
   const parecer = esquemaParecer.parse({ ...resto, pontos: normalizados });
   return { parecer, nota: notaValida(nota) ? nota : null };

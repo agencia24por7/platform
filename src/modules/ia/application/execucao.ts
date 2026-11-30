@@ -3,7 +3,7 @@ import { failure, type Failure } from '@/shared/result/failure';
 import { err, type Result } from '@/shared/result/result';
 import { executarFerramenta, type EscopoDoAgente, type RegistroDeFerramentas } from '../domain/ferramenta.ts';
 import { createHash } from 'node:crypto';
-import { RESERVA_DE_SAIDA_POR_PASSO, entradaDoUsuario, instrucaoDoSistema, prefixoEstavelDaEntrada, type Fornecedor, type Orcamento, type Raciocinio, type Tarefa } from '../domain/tarefa.ts';
+import { RESERVA_DE_SAIDA_POR_PASSO, entradaDoUsuario, ferramentasValemParaOFornecedor, instrucaoDoSistema, prefixoEstavelDaEntrada, type Fornecedor, type Orcamento, type Raciocinio, type Tarefa } from '../domain/tarefa.ts';
 
 export type ModeloResolvido = {
   readonly fornecedor: Fornecedor;
@@ -60,6 +60,8 @@ export type TelemetriaDaChamada = {
   readonly finishReason: string;
   readonly tokensDeSaida: number;
   readonly recusaDoEsquema?: 'schema' | 'constraint' | 'too many states';
+  readonly statusHttp?: number;
+  readonly tipoDoErro?: 'APICallError' | 'NoOutputGeneratedError' | 'RetryError' | 'TimeoutError' | 'AbortError' | 'desconhecido';
 };
 
 export type FalhaDoModelo = Failure & { readonly uso?: Uso };
@@ -219,6 +221,7 @@ export function createExecutor(deps: DependenciasDaExecucao): Executor {
       const { fornecedor, modelo } = escolhido.value;
       if (!deps.fornecedores.includes(fornecedor)) return err(FORNECEDOR_DESLIGADO);
 
+      const dados = entradaDoUsuario(pedido.dados, pedido.instrucaoFinal);
       const reserva = await deps.livro.reservar({
         organizationId: pedido.organizationId,
         tarefa: pedido.tarefa.chave,
@@ -241,7 +244,6 @@ export function createExecutor(deps: DependenciasDaExecucao): Executor {
       }
 
       const sistema = instrucaoDoSistema(pedido.tarefa);
-      const dados = entradaDoUsuario(pedido.dados, pedido.instrucaoFinal);
       const prefixoEstavel = prefixoEstavelDaEntrada(dados, pedido.prefixoEstavelDosDados);
       const resposta = await deps.porta.gerar<S>({
         modelo: { fornecedor, modelo, chave: chave.value },
@@ -252,7 +254,7 @@ export function createExecutor(deps: DependenciasDaExecucao): Executor {
         orcamento: pedido.tarefa.orcamento,
         raciocinio: pedido.tarefa.raciocinio,
         ...(pedido.buscaNaWeb === undefined ? {} : { buscaNaWeb: pedido.buscaNaWeb }),
-        ferramentas: ferramentasDoPedido(pedido.tarefa as Tarefa<unknown>, pedido.agente, deps.registro, avisar),
+        ferramentas: ferramentasValemParaOFornecedor(fornecedor) ? ferramentasDoPedido(pedido.tarefa as Tarefa<unknown>, pedido.agente, deps.registro, avisar) : [],
       });
       await fechar(resposta.ok ? 'ok' : resposta.error.code, resposta.ok ? resposta.value.uso : (resposta.error.uso ?? usoDaFalha(resposta.error)));
       return resposta;

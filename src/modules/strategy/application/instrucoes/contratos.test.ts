@@ -5,6 +5,7 @@ import '../../../../shared/testing/registrarAlias.mjs';
 import { MOEDA, UNIDADES, ValorSchema } from '../../../clients/domain/regras/valor.ts';
 import { esquemaVereditoDoJuiz, MAXIMO_DE_PROVAS_POR_VEREDITO } from '../../domain/comite/juiz.ts';
 import { esquemaRespostaDoAjuste } from '../../domain/comite/ajuste.ts';
+import { esquemaIdEstrito } from '../../domain/plano.ts';
 import { COMITES, PERSONAS_DOS_COMITES } from '../../domain/comite/comites.ts';
 import { esquemaDivergenciaDaMesa, esquemaRodadaDaMesa, MAXIMO_DE_CONSENSOS_POR_RODADA, MAXIMO_DE_DIVERGENCIAS_POR_RODADA, MAXIMO_DE_FALAS_POR_RODADA, TAMANHO_MAXIMO_DA_POSICAO, TAMANHO_MAXIMO_DO_RESUMO_DA_DIVERGENCIA } from '../../domain/comite/mesa.ts';
 import { esquemaParecer, esquemaPontoDoParecer, MAXIMO_DE_PONTOS_POR_PARECER, PADRAO_DO_TRECHO } from '../../domain/comite/parecer.ts';
@@ -122,7 +123,7 @@ describe('contrato: comitê, mesa, juiz e gate', () => {
     limiteConfere(ponto.problema, texto, numeroDo(COMITE, /problema e ajustePedido até (\d+)/), 1);
     limiteConfere(ponto.ajustePedido, texto, numeroDo(COMITE, /problema e ajustePedido até (\d+)/), 1);
     limiteConfere(ponto.fontes, (n) => Array.from({ length: n }, (_, i) => urnDeTeste('regra', `r${i}`)), numeroDo(COMITE, /fontes até (\d+) refs/));
-    limiteConfere(ponto.id, texto, 32, 1);
+    limiteConfere(esquemaIdEstrito, texto, 32, 1);
     assert.ok(COMITE.includes('id único no parecer'));
     const persona = PERSONAS_DOS_COMITES[0]!.chave;
     const motivo = numeroDo(COMITE, /motivo \(até (\d+) caracteres/);
@@ -184,7 +185,7 @@ describe('contrato: diretor de produção', () => {
 
   it('formato de id da instrução é o do esquema', () => {
     const padrao = new RegExp(/\/(\^\[a-z\]\[a-z0-9_\]\{0,\d+\}\$)\//.exec(DIRETOR)![1]!);
-    for (const id of ['a', 'a_1', `a${'b'.repeat(31)}`, `a${'b'.repeat(32)}`, 'A', '1a', 'a-b', '']) assert.equal(padrao.test(id), esquemaId.safeParse(id).success, id);
+    for (const id of ['a', 'a_1', `a${'b'.repeat(31)}`, `a${'b'.repeat(32)}`, 'A', '1a', 'a-b', '']) assert.equal(padrao.test(id), esquemaIdEstrito.safeParse(id).success, id);
   });
 
   it('regras da conferência estão ditas', () => {

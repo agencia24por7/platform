@@ -4,7 +4,7 @@ import { PLATAFORMAS, esquemaChaveDeCampo, esquemaId, type Plataforma } from '..
 export const TIPOS_DE_VALOR_DO_CAMPO = ['texto', 'numero', 'booleano', 'lista', 'escolha'] as const;
 export type TipoDoValor = (typeof TIPOS_DE_VALOR_DO_CAMPO)[number];
 
-export const EVIDENCIAS_DA_API = ['comprovado', 'nao_verificado_pela_api'] as const;
+export const EVIDENCIAS_DA_API = ['comprovado', 'nao_verificado_pela_api', 'dado_externo_ao_plano'] as const;
 export type EvidenciaDaApi = (typeof EVIDENCIAS_DA_API)[number];
 
 export const PAPEIS_DO_CAMPO = ['url_destino', 'utm', 'whatsapp'] as const;
@@ -26,7 +26,7 @@ export const esquemaCampoDoCatalogo = z
   .refine((campo) => (campo.tipoDoValor === 'escolha') === (campo.opcoes !== undefined && campo.opcoes.length > 0), {
     message: 'Só o campo do tipo escolha tem opções, e ele precisa de pelo menos uma.',
   })
-  .refine((campo) => campo.papel === undefined || (campo.evidenciaDaApi !== 'nao_verificado_pela_api' && campo.tipoDoValor === 'texto'), {
+  .refine((campo) => campo.papel === undefined || ((campo.evidenciaDaApi === undefined || campo.evidenciaDaApi === 'comprovado') && campo.tipoDoValor === 'texto'), {
     message: 'Campo com papel de destino é texto e nunca aceita a_confirmar.',
   });
 
@@ -81,4 +81,8 @@ export function campoAplicavel(campo: CampoDoCatalogo, objetivo: string | undefi
 
 export function campoNaoVerificado(campo: CampoDoCatalogo): boolean {
   return campo.evidenciaDaApi === 'nao_verificado_pela_api';
+}
+
+export function campoAceitaAConfirmar(campo: CampoDoCatalogo): boolean {
+  return campo.evidenciaDaApi === 'nao_verificado_pela_api' || campo.evidenciaDaApi === 'dado_externo_ao_plano';
 }

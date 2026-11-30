@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { dataIsoValida } from './datas.ts';
 import { URN_BENCHMARK_B, afirmacao, evidencia, planoCompleto, planoCompletoBruto, planoMinimo, planoMinimoBruto } from './fixturesDeTeste.ts';
-import { SCHEMA_VERSION, SECOES_DO_PLANO, TAMANHO_MAXIMO_DO_PLANO_BYTES, esquemaIntencao, lerPlano, tamanhoDoPlano } from './plano.ts';
+import { SCHEMA_VERSION, SECOES_DO_PLANO, TAMANHO_MAXIMO_DO_PLANO_BYTES, esquemaId, esquemaIntencao, lerPlano, normalizarId, tamanhoDoPlano } from './plano.ts';
 
 const problemas = (bruto: unknown): string[] => {
   const resultado = lerPlano(bruto);
@@ -110,6 +110,7 @@ describe('lerPlano', () => {
     const segmento = planoMinimoBruto();
     segmento.campanhas.campanhas[0]!.segmento_id = 'seg_fantasma';
     assert.ok(problemas(segmento).some((p) => p.includes('Segmento inexistente')));
+    assert.ok(problemas(segmento).some((p) => p.includes('Segmento inexistente') && p.includes('(ids válidos: seg_')));
 
     const meta = planoMinimoBruto();
     meta.campanhas.campanhas[0]!.meta_id = 'm_fantasma';
@@ -117,7 +118,7 @@ describe('lerPlano', () => {
 
     const pai = planoMinimoBruto();
     pai.metas_e_metricas.metas[1]!.pai_id = 'm_canal';
-    assert.ok(problemas(pai).some((p) => p.includes('meta de negócio')));
+    assert.ok(problemas(pai).some((p) => p.includes('nível negocio')));
 
     const raiz = planoMinimoBruto();
     raiz.metas_e_metricas.metas[0]!.pai_id = 'm_canal';
@@ -184,5 +185,27 @@ describe('sem dado pessoal', () => {
     for (const proibida of ['email', 'e_mail', 'telefone', 'celular', 'cpf', 'nome_da_pessoa']) {
       assert.equal(chaves.has(proibida), false, proibida);
     }
+  });
+});
+
+describe('normalização de id', () => {
+  it('converte para o formato exigido sem mudar id que já é válido', () => {
+    assert.equal(normalizarId('segmento_adultos'), 'segmento_adultos');
+    assert.equal(normalizarId('Hipótese 2: Preço'), 'hipotese_2_preco');
+    assert.equal(normalizarId('2a-meta'), 'x_2a_meta');
+    assert.equal((normalizarId('a'.repeat(40)) as string).length, 32);
+    assert.equal(normalizarId('---'), '---');
+    assert.equal(normalizarId('a__b'), 'a__b');
+    const longoUm = normalizarId(`${'x'.repeat(40)}_q1`) as string;
+    const longoDois = normalizarId(`${'x'.repeat(40)}_q2`) as string;
+    assert.ok(longoUm.length <= 32 && longoDois.length <= 32 && longoUm !== longoDois);
+    assert.equal(normalizarId(`${'x'.repeat(40)}_q1`), longoUm);
+    assert.equal(normalizarId(7), 7);
+  });
+
+  it('o esquema aceita o id normalizado e recusa o que não tem como normalizar', () => {
+    assert.equal(esquemaId.parse('Hipótese-1'), 'hipotese_1');
+    assert.equal(esquemaId.safeParse('---').success, false);
+    assert.equal(esquemaId.safeParse(null).success, false);
   });
 });

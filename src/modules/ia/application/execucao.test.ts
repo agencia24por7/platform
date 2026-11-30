@@ -45,7 +45,7 @@ function montar(opcoes: { resolver?: unknown; fornecedores?: readonly string[]; 
     definirFerramenta({ nome: 'outra_ler', descricao: 'Outra.', classe: 'leitura' as const, entrada: z.object({}).strict(), executar: async () => err(failure('not_found', 'Cliente não encontrado.')) }),
   ]);
   const executor = createExecutor({
-    resolver: (typeof opcoes.resolver === 'string' ? async () => ok(escolhido(opcoes.resolver as string)) : (opcoes.resolver ?? (async () => ok(escolhido('google'))))) as never,
+    resolver: (typeof opcoes.resolver === 'string' ? async () => ok(escolhido(opcoes.resolver as string)) : (opcoes.resolver ?? (async () => ok(escolhido('anthropic'))))) as never,
     porta: {
       async gerar(pedido: Record<string, unknown>) {
         pedidos.push(pedido);
@@ -54,7 +54,7 @@ function montar(opcoes: { resolver?: unknown; fornecedores?: readonly string[]; 
       },
     } as never,
     registro,
-    fornecedores: (opcoes.fornecedores ?? ['google']) as never,
+    fornecedores: (opcoes.fornecedores ?? ['anthropic', 'google']) as never,
     livro: {
       async reservar(reserva) {
         if (opcoes.bloqueio) return err(opcoes.bloqueio);
@@ -112,7 +112,7 @@ describe('execução de tarefa de IA (ADR 0063 §1, §7 e §8)', () => {
   it('registra uso só com contagens, sem chave, sem dado e sem resposta', async () => {
     const { executor, usos, reservas } = montar();
     await executor.executar({ organizationId: ORG, tarefa: tarefa(), dados: { segredoDoCliente: 'faturamento confidencial' }, requestId: 'req-1' });
-    assert.deepEqual(reservas[0], { organizationId: ORG, tarefa: 'resumo_de_teste', fornecedor: 'google', modelo: 'modelo-x', tokensReservados: RESERVA_DE_SAIDA_POR_PASSO * orcamento.passos, requestId: 'req-1' });
+    assert.deepEqual(reservas[0], { organizationId: ORG, tarefa: 'resumo_de_teste', fornecedor: 'anthropic', modelo: 'modelo-x', tokensReservados: RESERVA_DE_SAIDA_POR_PASSO * orcamento.passos, requestId: 'req-1' });
     assert.deepEqual(usos[0], { organizationId: ORG, reservaId: 'reserva-1', resultado: 'ok', uso: { tokensDeEntrada: 10, tokensDeEntradaEmCache: 6, tokensDeSaida: 4, passos: 1 }, duracaoMs: 0 });
     const texto = JSON.stringify([usos, reservas]);
     for (const proibido of [CHAVE_DO_FORNECEDOR, 'faturamento confidencial', 'feito']) assert.equal(texto.includes(proibido), false);
@@ -186,7 +186,7 @@ describe('execução de tarefa de IA (ADR 0063 §1, §7 e §8)', () => {
     const { executor, pedidos, aberturas } = montar();
     await executor.executar({ organizationId: ORG, tarefa: tarefa(), dados: {}, requestId: 'r1' });
     assert.equal(aberturas(), 1);
-    assert.deepEqual(pedidos[0]!.modelo, { fornecedor: 'google', modelo: 'modelo-x', chave: CHAVE_DO_FORNECEDOR });
+    assert.deepEqual(pedidos[0]!.modelo, { fornecedor: 'anthropic', modelo: 'modelo-x', chave: CHAVE_DO_FORNECEDOR });
   });
 
   it('sem agente, ou tarefa sem ferramentas, o modelo não recebe ferramenta nenhuma', async () => {

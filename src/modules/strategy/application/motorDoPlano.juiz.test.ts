@@ -156,6 +156,28 @@ describe('juiz do Comitê no motor', () => {
     assert.equal(ajuste.find((r) => r.pontoId === 'p2')!.motivo, 'Juiz: Motivo de p2.');
   });
 
+  it('resposta faltando a um ponto do ajuste é pedida de novo com o ponto citado e o ajuste conclui', async () => {
+    const m = await montar(
+      roteiro({
+        comite: comPontos,
+        juiz: (dados) => ({ vereditos: pontosDoLote(dados).map((p) => vereditoDe(p.persona, p.pontoId, 'aceito')) }),
+        ajusteDoGrupo: (pedido) => {
+          const secoes = secoesDoGrupoDaChave(pedido.chaveDeIdempotencia);
+          const todas = respostasAcatando(pedido.dados);
+          const ehReparo = pedido.chaveDeIdempotencia.endsWith(':respostas');
+          return { secoes, respostas: ehReparo ? todas : [] };
+        },
+      }),
+    );
+    const final = await ate(m);
+    assert.equal(final.status, 'concluida', JSON.stringify(final));
+    const reparos = chamadas(m, 'strategy_plan').filter((p) => p.chaveDeIdempotencia.endsWith(':respostas'));
+    assert.ok(reparos.length > 0, 'houve pedido de reparo das respostas');
+    assert.ok(JSON.stringify(reparos[0]!.dados).includes('Falta a resposta ao ponto'));
+    const respostas = eventosDe(m, 'ajuste')[0]!.payload.respostas as { pontoId: string; decisao: string }[];
+    assert.deepEqual(respostas.map((r) => [r.pontoId, r.decisao]).sort(), [['p1', 'acatado'], ['p2', 'acatado']]);
+  });
+
   it('sem pedido de mudança do Comitê não há chamada ao juiz', async () => {
     const m = await montar(roteiro());
     await ate(m);

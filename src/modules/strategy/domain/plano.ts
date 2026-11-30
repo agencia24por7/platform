@@ -94,7 +94,42 @@ export type SecaoDoPlano = (typeof SECOES_DO_PLANO)[number];
 const texto = (maximo: number) => z.string().min(1).max(maximo).regex(/\S/, 'Texto não pode ser vazio.');
 const lista = <T extends z.ZodType>(item: T, maximo: number) => z.array(item).max(maximo);
 
-export const esquemaId = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/, 'Id curto em minúsculas, dígitos e _ (até 32).');
+const ID_ESTRITO = /^[a-z][a-z0-9_]{0,31}$/;
+
+function sufixoEstavel(texto: string): string {
+  let hash = 2166136261;
+  for (const caractere of texto) hash = Math.imul(hash ^ caractere.charCodeAt(0), 16777619) >>> 0;
+  return hash.toString(36).padStart(4, '0').slice(-4);
+}
+
+function idsDentroDoOrcamento(ids: readonly string[]): string {
+  const escolhidos: string[] = [];
+  let usado = 0;
+  for (const id of ids) {
+    if (usado + id.length + 2 > 100 && escolhidos.length > 0) break;
+    escolhidos.push(id);
+    usado += id.length + 2;
+  }
+  return escolhidos.join(', ');
+}
+
+export function normalizarId(valor: unknown): unknown {
+  if (typeof valor !== 'string') return valor;
+  if (ID_ESTRITO.test(valor)) return valor;
+  const base = valor
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  if (base === '') return valor;
+  const comLetra = /^[a-z]/.test(base) ? base : `x_${base}`;
+  if (comLetra.length <= 32) return comLetra;
+  return `${comLetra.slice(0, 27).replace(/_+$/, '')}_${sufixoEstavel(comLetra)}`;
+}
+
+export const esquemaIdEstrito =z.string().regex(ID_ESTRITO, 'Id curto em minúsculas, dígitos e _ (até 32).');
+export const esquemaId = z.preprocess(normalizarId, esquemaIdEstrito) as unknown as z.ZodType<string>;
 
 export const esquemaUrn = z
   .string()
@@ -410,7 +445,7 @@ export type RegraDaLacuna = z.infer<typeof esquemaRegraDaLacuna>;
 const esquemaValorDaSugestao = z.union([ValorSchema, z.strictObject({ texto: texto(400) })]);
 export type ValorDaSugestao = z.infer<typeof esquemaValorDaSugestao>;
 
-const esquemaSugestaoDaLacuna = z
+export const esquemaSugestaoDaLacuna = z
   .strictObject({
     valor: esquemaValorDaSugestao.nullable(),
     origem: z.enum(ORIGENS_DA_SUGESTAO),
@@ -583,41 +618,46 @@ function problemasDeIntegridade(plano: SecoesParciaisDoPlano): Problema[] {
   const segmentos = plano.publico_alvo ? new Set(plano.publico_alvo.segmentos.map((s) => s.id)) : null;
   const canais = plano.canais_e_plataformas ? new Set(plano.canais_e_plataformas.canais.map((c) => c.id)) : null;
   const metas = plano.metas_e_metricas ? new Map(plano.metas_e_metricas.metas.map((m) => [m.id, m])) : null;
+  const validos = (ids: Iterable<string> | undefined) => {
+    const lista = [...(ids ?? [])].slice(0, 8).map((id) => ecoSeguro(id));
+    return lista.length === 0 ? '' : ` (ids válidos: ${lista.join(', ')})`;
+  };
 
   plano.comunidades_alvo?.comunidades.forEach((c, i) => {
     if (segmentos && c.segmento_id !== undefined && !segmentos.has(c.segmento_id)) {
-      registrar(['comunidades_alvo', 'comunidades', i, 'segmento_id'], `Segmento inexistente: ${ecoSeguro(c.segmento_id)}.`);
+      registrar(['comunidades_alvo', 'comunidades', i, 'segmento_id'], `Segmento inexistente: ${ecoSeguro(c.segmento_id)}.${validos(segmentos ?? undefined)}`);
     }
   });
   plano.estrategia?.nao_faremos.forEach((n, i) => {
     if (segmentos && n.teste?.tipo === 'publico_proibido' && !segmentos.has(n.teste.valor)) {
-      registrar(['estrategia', 'nao_faremos', i, 'teste', 'valor'], `Segmento inexistente: ${ecoSeguro(n.teste.valor)}.`);
+      registrar(['estrategia', 'nao_faremos', i, 'teste', 'valor'], `Segmento inexistente: ${ecoSeguro(n.teste.valor)}.${validos(segmentos ?? undefined)}`);
     }
   });
   plano.campanhas?.campanhas.forEach((c, i) => {
-    if (segmentos && !segmentos.has(c.segmento_id)) registrar(['campanhas', 'campanhas', i, 'segmento_id'], `Segmento inexistente: ${ecoSeguro(c.segmento_id)}.`);
-    if (metas && !metas.has(c.meta_id)) registrar(['campanhas', 'campanhas', i, 'meta_id'], `Meta inexistente: ${ecoSeguro(c.meta_id)}.`);
+    if (segmentos && !segmentos.has(c.segmento_id)) registrar(['campanhas', 'campanhas', i, 'segmento_id'], `Segmento inexistente: ${ecoSeguro(c.segmento_id)}.${validos(segmentos ?? undefined)}`);
+    if (metas && !metas.has(c.meta_id)) registrar(['campanhas', 'campanhas', i, 'meta_id'], `Meta inexistente: ${ecoSeguro(c.meta_id)}.${validos(metas?.keys())}`);
   });
   plano.orcamento?.por_canal.forEach((p, i) => {
-    if (canais && !canais.has(p.canal_id)) registrar(['orcamento', 'por_canal', i, 'canal_id'], `Canal inexistente: ${ecoSeguro(p.canal_id)}.`);
+    if (canais && !canais.has(p.canal_id)) registrar(['orcamento', 'por_canal', i, 'canal_id'], `Canal inexistente: ${ecoSeguro(p.canal_id)}.${validos(canais ?? undefined)}`);
   });
   const escolhidas = plano.intencao?.plataformas === undefined ? null : new Set<string>(plano.intencao.plataformas);
+  const dicaDasEscolhidas = escolhidas === null ? '' : ` (plataformas escolhidas: ${[...escolhidas].join(', ')}; remova ou troque)`;
   if (escolhidas) {
     plano.canais_e_plataformas?.canais.forEach((c, i) => {
       if (c.plataforma !== undefined && !escolhidas.has(c.plataforma)) {
-        registrar(['canais_e_plataformas', 'canais', i, 'plataforma'], `Plataforma não escolhida: ${ecoSeguro(c.plataforma)}.`);
+        registrar(['canais_e_plataformas', 'canais', i, 'plataforma'], `Plataforma não escolhida: ${ecoSeguro(c.plataforma)}.${dicaDasEscolhidas}`);
       }
     });
     plano.campanhas?.campanhas.forEach((c, i) => {
       if (c.plataforma !== undefined && !escolhidas.has(c.plataforma)) {
-        registrar(['campanhas', 'campanhas', i, 'plataforma'], `Plataforma não escolhida: ${ecoSeguro(c.plataforma)}.`);
+        registrar(['campanhas', 'campanhas', i, 'plataforma'], `Plataforma não escolhida: ${ecoSeguro(c.plataforma)}.${dicaDasEscolhidas}`);
       }
     });
   }
   const midia = plano.plano_de_midia?.plataformas ?? [];
   midia.forEach((entrada, i) => {
     if (escolhidas && !escolhidas.has(entrada.plataforma)) {
-      registrar(['plano_de_midia', 'plataformas', i, 'plataforma'], `Plataforma não escolhida: ${ecoSeguro(entrada.plataforma)}.`);
+      registrar(['plano_de_midia', 'plataformas', i, 'plataforma'], `Plataforma não escolhida: ${ecoSeguro(entrada.plataforma)}.${dicaDasEscolhidas}`);
     }
     const chaves = entrada.secoes.flatMap((secao) => secao.campos.map((campo) => campo.campo));
     for (const repetido of idsRepetidos(chaves)) registrar(['plano_de_midia', 'plataformas', i, 'secoes'], `Campo repetido: ${ecoSeguro(repetido)}.`);
@@ -631,10 +671,12 @@ function problemasDeIntegridade(plano: SecoesParciaisDoPlano): Problema[] {
   }
   plano.metas_e_metricas?.metas.forEach((m, i) => {
     if (m.nivel === 'negocio' && m.pai_id !== null) {
-      registrar(['metas_e_metricas', 'metas', i, 'pai_id'], 'Meta de negócio não tem pai.');
+      registrar(['metas_e_metricas', 'metas', i, 'pai_id'], 'Meta de nível negocio não tem pai: pai_id deve ser null.');
     }
     if (m.nivel === 'canal' && (m.pai_id === null || metas?.get(m.pai_id)?.nivel !== 'negocio')) {
-      registrar(['metas_e_metricas', 'metas', i, 'pai_id'], 'Meta de canal aponta para uma meta de negócio.');
+      const idsDeNegocio = [...(metas?.values() ?? [])].filter((outra) => outra.nivel === 'negocio').map((outra) => outra.id);
+      const opcoes = idsDeNegocio.length > 0 ? `use um destes: ${idsDentroDoOrcamento(idsDeNegocio)}` : 'crie antes uma meta de nível negocio';
+      registrar(['metas_e_metricas', 'metas', i, 'pai_id'], `Meta de nível canal precisa de pai_id igual ao id de uma meta de nível negocio (${opcoes}).`);
     }
   });
   plano.medicao?.itens.forEach((item, i) => {

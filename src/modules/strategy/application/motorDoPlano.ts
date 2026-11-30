@@ -10,7 +10,12 @@ import {
   SCHEMA_VERSION,
   comitesConvocados,
   comitesDesligados,
+  alinharSecoesAoCatalogo,
+  mesclarCorrecaoPorCampo,
   conferirMesa,
+  detalheSeguroDaMesa,
+  diagnosticoDaFalha,
+  motivoDaExcecaoDoExecutor,
   esquemaParecerDeMembro,
   esquemaRodadaDaMesa,
   personaDoComite,
@@ -45,6 +50,7 @@ import {
   esquemaParecerComNota,
   separarNotaDoParecer,
   PADRAO_DO_TRECHO,
+  PADRAO_DO_CODIGO_CURTO,
   esquemaRespostaDoAjuste,
   gruposDaPendenciaDoGate,
   grupoDoTrecho,
@@ -83,6 +89,15 @@ import {
   abreviarUrnsParaCodigos,
   codigosDoPacote,
   esquemaQueAceitaCodigos,
+  esquemaQueApara,
+  reconciliarOrcamento,
+  reconciliarOrcamentoDaMidia,
+  declararLimitesAusentes,
+  medidasDeLimiteNaoDeclaradas,
+  trechoDoGateDoModelo,
+  reconciliarTestesDoAjuste,
+  reconciliarRascunho,
+  normalizarReferenciasDeSegmento,
   type CodigosDoPacote,
   type FocoDoPlano,
   urnsDoFoco,
@@ -201,7 +216,7 @@ export const esquemaDoGateDoModelo = z
   .strictObject({
     resultado: z.enum(['aprovado', 'reprovado']),
     problemas: z
-      .array(z.strictObject({ trecho: z.string().min(1).max(80), problema: z.string().min(1).max(300) }))
+      .array(z.strictObject({ trecho: z.string().min(1).max(80), problema: z.string().min(1).max(300), gravidade: z.enum(['bloqueia', 'aviso']).optional() }))
       .max(MAXIMO_DE_PROBLEMAS_DO_GATE),
   })
   .refine((saida) => saida.resultado !== 'reprovado' || saida.problemas.length > 0, {
@@ -265,6 +280,16 @@ function idsReferenciaveis(plano: Record<string, unknown>) {
   };
 }
 
+const PALAVRAS_DA_PLATAFORMA: Readonly<Record<string, RegExp>> = {
+  google: /(^|[^a-z])(google|pmax|performance_max|demand_gen)([^a-z]|$)/i,
+  meta: /(^|[^a-z])(meta_ads|facebook|instagram|advantage)([^a-z]|$)/i,
+};
+
+function plataformaCitadaNoTexto(texto: string, candidatas: readonly Plataforma[]): Plataforma | null {
+  const citadas = candidatas.filter((plataforma) => PALAVRAS_DA_PLATAFORMA[plataforma]?.test(texto) === true);
+  return citadas.length === 1 ? citadas[0]! : null;
+}
+
 function plataformaDoTrecho(trecho: string, escolhidas: readonly Plataforma[]): Plataforma | null {
   const [secao, plataforma] = trecho.split('/');
   return secao === 'plano_de_midia' && escolhidas.includes(plataforma as Plataforma) ? (plataforma as Plataforma) : null;
@@ -311,6 +336,8 @@ class FalhaDaEtapa extends Error {
   readonly motivo: string | null;
   readonly problemas: readonly string[];
   readonly truncada: boolean;
+  tarefa: string | null = null;
+  chamada: string | null = null;
 
   constructor(codigo: CodigoDeErroDaExecucao, transitoria: boolean, perdida = false, motivo: string | null = null, problemas: readonly string[] = [], truncada = false) {
     super(codigo);
@@ -323,7 +350,7 @@ class FalhaDaEtapa extends Error {
   }
 }
 
-type ChamadaDeIaNaAuditoria = TelemetriaDeIA & { readonly tarefa: string };
+type ChamadaDeIaNaAuditoria = TelemetriaDeIA & { readonly tarefa: string; readonly chamada: string; readonly duracaoMs: number; readonly resultado: 'ok' | 'falha' };
 
 type UsoDoPasso = { chamadas: number; tokensDeEntrada: number; tokensDeEntradaEmCache: number; tokensDeSaida: number; msDeIA: number; maiorChamadaMs: number };
 
@@ -339,6 +366,14 @@ type Contexto = {
   corrigir?: readonly ProblemaParaCorrigir[];
   truncada?: boolean;
   telemetria?: ChamadaDeIaNaAuditoria[];
+  iniciouEmMs?: number;
+  refsDescartados?: number;
+  refsMalformadas?: Record<string, number>;
+  camposRealocados?: number;
+  valoresNormalizados?: number;
+  recuperacoesDaSaida?: Record<string, number>;
+  camposPreservadosNaCorrecao?: number;
+  reparos?: number;
   readonly ficha: number;
   readonly limiteMs?: number;
 };
@@ -358,6 +393,8 @@ function falhaDeIA(codigo: CodigoDeErroDeIA, motivo: string | MotivoDaFalha | nu
 }
 
 const MAXIMO_DE_PROBLEMAS_DEVOLVIDOS = 10;
+const AVISO_DE_CORRECAO_DA_MIDIA =
+  'A entrada traz "problemasDeIntegridade": a versão anterior desta plataforma ficou inconsistente com o catálogo ou com a intenção. "planoDeMidiaAnterior" é essa versão: devolva a plataforma completa mantendo os campos que os problemas não citam exatamente como estão, e altere, adicione ou remova só os campos citados. Em "secao" use SEMPRE uma chave de seção de "catalogosDeCampos" e coloque cada campo na seção do catálogo; nunca invente nome de seção.';
 const AVISO_DE_CORRECAO_DE_INTEGRIDADE =
   'A entrada traz "problemasDeIntegridade": a versão anterior deste grupo ficou inconsistente com as seções já redigidas ou com ela mesma. Devolva o grupo corrigido, citando só ids que existem em "secoesJaRedigidas" ou neste grupo.';
 
@@ -367,9 +404,9 @@ const LIMITE_DO_ONDE_NO_MOTIVO = 48;
 const LIMITE_DO_PORQUE_NO_MOTIVO = 200;
 export const MAXIMO_DE_PROBLEMAS_PARA_CORRIGIR = 8;
 export const MENSAGEM_DE_TRUNCAMENTO = 'a resposta anterior foi cortada por tamanho: seja mais conciso, mantenha só o pedido';
-const MAXIMO_DE_CHAMADAS_NA_AUDITORIA = 8;
+const MAXIMO_DE_CHAMADAS_NA_AUDITORIA = 24;
 export const LIMITE_DE_CARACTERES_DO_CORRIGIR = 800;
-const LIMITE_DO_PROBLEMA = 220;
+const LIMITE_DO_PROBLEMA = 300;
 
 type ProblemaBruto = { readonly caminho: string; readonly mensagem: string };
 
@@ -422,7 +459,7 @@ export function motivoDaIntegridade(problemas: readonly ProblemaBruto[]): Motivo
 }
 
 const DICA_DO_TIPO_DE_PROBLEMA: Readonly<Record<string, string>> = {
-  too_big: 'valor ou texto grande demais',
+  too_big: 'valor ou texto grande demais: reescreva mais curto (campo texto de afirmação: até 600 caracteres, cerca de 100 palavras)',
   too_small: 'valor ou texto pequeno demais',
   invalid_type: 'tipo errado',
   invalid_value: 'valor fora das opções',
@@ -431,9 +468,18 @@ const DICA_DO_TIPO_DE_PROBLEMA: Readonly<Record<string, string>> = {
   custom: 'viola uma regra do esquema',
 };
 
+const DICA_DO_CAMPO_URN = 'urn deve ser um único ref de "refsValidos", ex.: e12';
+const DICA_DO_CAMPO_ID = 'id em minúsculas, dígitos e _, começa por letra, até 32 caracteres';
+
+function dicaDoProblema(caminho: string, tipo: string): string {
+  if (/(^|\.)urn$/.test(caminho)) return DICA_DO_CAMPO_URN;
+  if (tipo === 'invalid_format' && /(^|\.|_)id$/.test(caminho)) return DICA_DO_CAMPO_ID;
+  return DICA_DO_TIPO_DE_PROBLEMA[tipo] ?? 'fora do esquema';
+}
+
 function problemaDoEsquema(caminho: string, tipo: string): string {
   const limpo = caminho.replace(/[^a-z0-9_.]/gi, '').slice(0, 60) || 'raiz';
-  return `${limpo} (${DICA_DO_TIPO_DE_PROBLEMA[tipo] ?? 'fora do esquema'})`;
+  return `${limpo} (${dicaDoProblema(limpo, tipo)})`;
 }
 
 function motivoDoEsquema(erro: { readonly issues: readonly { readonly path: readonly PropertyKey[]; readonly code?: string }[] }): MotivoDaFalha {
@@ -515,6 +561,26 @@ export function corrigirDaChamada(problemas: readonly ProblemaParaCorrigir[], ch
   return escolhidos;
 }
 
+const MAXIMO_DE_REFS_VALIDOS = 200;
+const REGRA_DO_REPARO = '- Em "dados.corrigir" estão os problemas da sua resposta anterior, recusada pelo esquema: gere o JSON de novo sem repeti-los, respeitando o formato dos ids, o tamanho dos textos e o limite de itens descritos no esquema.';
+
+function urnsDoPacoteDaChamada(dados: unknown): string[] {
+  if (typeof dados !== 'object' || dados === null) return [];
+  const pacote = (dados as { pacote?: unknown }).pacote;
+  const entradas = Array.isArray(pacote) ? pacote : (pacote as { entradas?: unknown } | undefined)?.entradas;
+  const catalogo = Array.isArray(pacote) ? [] : (pacote as { catalogo?: unknown } | undefined)?.catalogo;
+  return [entradas, catalogo].flatMap((lista) => (Array.isArray(lista) ? lista : [])).flatMap((item) => {
+    const urn = (item as { urn?: unknown } | null)?.urn;
+    return typeof urn === 'string' && PADRAO_DO_CODIGO_CURTO.test(urn) ? [urn] : [];
+  });
+}
+
+export function dadosComRefsValidos(dados: unknown): unknown {
+  if (typeof dados !== 'object' || dados === null || Array.isArray(dados)) return dados;
+  const refs = [...new Set(urnsDoPacoteDaChamada(dados))].slice(0, MAXIMO_DE_REFS_VALIDOS);
+  return refs.length === 0 ? dados : { ...dados, refsValidos: refs };
+}
+
 function dadosComCorrigir(dados: unknown, corrigir: readonly string[]): unknown {
   if (corrigir.length === 0) return dados;
   if (typeof dados === 'object' && dados !== null && !Array.isArray(dados)) return { ...dados, corrigir };
@@ -524,6 +590,11 @@ function dadosComCorrigir(dados: unknown, corrigir: readonly string[]): unknown 
 function falhaDoBanco(erro: ErroDeEstrategia): FalhaDaEtapa {
   if (erro.codigo === 'execucao_perdida') return new FalhaDaEtapa('interno', false, true);
   return new FalhaDaEtapa('interno', false);
+}
+
+export function modeloAprova(modelo: SaidaDoGateDoModelo): boolean {
+  if (modelo.resultado === 'aprovado') return true;
+  return modelo.problemas.length > 0 && modelo.problemas.every((problema) => problema.gravidade === 'aviso');
 }
 
 export function truncarPayloadDoGate(
@@ -708,7 +779,59 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     codigos?: CodigosDoPacote,
     extras: ExtrasDaChamada = {},
   ): Promise<T> {
-    const esquemaDaChamada = codigos === undefined ? esquema : esquemaQueAceitaCodigos(esquema, codigos);
+    const anotar = (falha: FalhaDaEtapa, chaveDaChamada: string) => {
+      if (falha.tarefa !== null) return;
+      falha.tarefa = tarefa;
+      falha.chamada = nomeDaChamada(execucao, chaveDaChamada);
+    };
+    try {
+      return await chamarIA(execucao, contexto, tarefa, instrucoes, dados, esquema, chave, codigos, undefined, extras);
+    } catch (erro) {
+      if (!(erro instanceof FalhaDaEtapa)) throw erro;
+      const semTempoParaReparar = contexto.limiteMs !== undefined && relogio.agora().getTime() + (ORCAMENTO_DA_IA[tarefa]?.tempoMaximoMs ?? 0) > contexto.limiteMs;
+      const reparavel = erro.codigo === 'ia_saida_invalida' && !erro.perdida && !erro.truncada && erro.problemas.length > 0 && !semTempoParaReparar;
+      if (!reparavel) {
+        anotar(erro, chave);
+        throw erro;
+      }
+      contexto.reparos = (contexto.reparos ?? 0) + 1;
+      const chaveDoReparo = `${chave}:reparo`;
+      try {
+        return await chamarIA(execucao, contexto, tarefa, instrucoes, dados, esquema, chaveDoReparo, codigos, erro.problemas, extras);
+      } catch (segundo) {
+        if (segundo instanceof FalhaDaEtapa) anotar(segundo, chaveDoReparo);
+        throw segundo;
+      }
+    }
+  }
+
+  function nomeDaChamada(execucao: Execucao, chave: string): string {
+    return chave.startsWith(`${execucao.id}:`) ? chave.slice(execucao.id.length + 1) : chave;
+  }
+
+  async function chamarIA<T>(
+    execucao: Execucao,
+    contexto: Contexto,
+    tarefa: TarefaDeIA,
+    instrucoes: string,
+    dados: unknown,
+    esquema: z.ZodType<T>,
+    chave: string,
+    codigos?: CodigosDoPacote,
+    reparo?: readonly string[],
+    extras: ExtrasDaChamada = {},
+  ): Promise<T> {
+    const esquemaComCodigos = codigos === undefined ? esquema : esquemaQueAceitaCodigos(esquema, codigos, (quantidade) => { contexto.refsDescartados = (contexto.refsDescartados ?? 0) + quantidade; }, (formas) => {
+      const acumulado = (contexto.refsMalformadas ??= {});
+      for (const [forma, quantidade] of Object.entries(formas)) acumulado[forma] = (acumulado[forma] ?? 0) + quantidade;
+    }, (recuperacoes) => {
+      const acumulado = (contexto.recuperacoesDaSaida ??= {});
+      for (const [forma, quantidade] of Object.entries(recuperacoes)) if (quantidade > 0) acumulado[forma] = (acumulado[forma] ?? 0) + quantidade;
+    });
+    const esquemaDaChamada = esquemaQueApara(esquema, esquemaComCodigos, (quantidade) => {
+      const acumulado = (contexto.recuperacoesDaSaida ??= {});
+      acumulado['textosAparados'] = (acumulado['textosAparados'] ?? 0) + quantidade;
+    });
     if ((ORCAMENTO_DA_IA[tarefa] as OrcamentoDaChamada | undefined) === undefined) throw new FalhaDaEtapa('interno', false, false, `tarefa_sem_orcamento:${tarefa}`.slice(0, 80));
     await renovarLease(execucao, contexto);
     const uso = (contexto.uso ??= usoZerado());
@@ -723,9 +846,15 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     try {
       resposta = await executorDeIA.executar<T>({
         tarefa,
-        instrucoes,
         ...extras,
-        dados: tarefa === 'strategy_plan' ? dadosComCorrigir(dados, corrigirDaChamada(contexto.corrigir ?? [], chave)) : dados,
+        instrucoes: reparo === undefined ? instrucoes : `${instrucoes}\n${REGRA_DO_REPARO}`,
+        dados: dadosComRefsValidos(
+          reparo !== undefined
+            ? dadosComCorrigir(dados, [...new Set([...reparo, ...(tarefa === 'strategy_plan' ? corrigirDaChamada(contexto.corrigir ?? [], chave.replace(/:reparo$/, '')) : [])])].slice(0, MAXIMO_DE_PROBLEMAS_PARA_CORRIGIR))
+            : tarefa === 'strategy_plan'
+              ? dadosComCorrigir(dados, corrigirDaChamada(contexto.corrigir ?? [], chave))
+              : dados,
+        ),
         esquema: esquemaDaChamada,
         orcamento: orcamentoDaChamada(tarefa),
         organizacaoId: execucao.organizationId,
@@ -733,10 +862,10 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
         execucaoId: execucao.id,
         chaveDeIdempotencia: chave,
       } satisfies PedidoDeIA<T>);
-    } catch {
+    } catch (excecao) {
       medirDuracao();
       await renovarLease(execucao, contexto);
-      throw new FalhaDaEtapa('ia_falha', true);
+      throw new FalhaDaEtapa('ia_falha', true, false, motivoDaExcecaoDoExecutor(excecao instanceof Error ? excecao.name : null));
     }
     medirDuracao();
     if (resposta.ok) {
@@ -746,7 +875,9 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     }
     await renovarLease(execucao, contexto);
     const telemetria = resposta.ok ? resposta.value.telemetria : resposta.error.telemetria;
-    if (telemetria !== undefined && (contexto.telemetria?.length ?? 0) < MAXIMO_DE_CHAMADAS_NA_AUDITORIA) (contexto.telemetria ??= []).push({ tarefa, ...telemetria });
+    if (telemetria !== undefined && (contexto.telemetria?.length ?? 0) < MAXIMO_DE_CHAMADAS_NA_AUDITORIA) {
+      (contexto.telemetria ??= []).push({ tarefa, chamada: nomeDaChamada(execucao, chave), duracaoMs: relogio.agora().getTime() - inicio, resultado: resposta.ok ? 'ok' : 'falha', ...telemetria });
+    }
     if (!resposta.ok) throw falhaDeIA(resposta.error.codigo, motivoDaFalhaDeIA(resposta.error));
     const lida = esquemaDaChamada.safeParse(resposta.value.saida);
     if (!lida.success) throw falhaDeIA('saida_invalida', motivoDoEsquema(lida.error));
@@ -792,6 +923,46 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     const versao = await repositorio.lerVersao(execucao.organizationId, alvo);
     if (!versao || versao.status !== 'rascunho') throw new FalhaDaEtapa('interno', false);
     return versao;
+  }
+
+  function aplicarCorrecaoPorCampo<P extends { readonly plataforma: string; readonly secoes: readonly { readonly secao: string; readonly campos: readonly { readonly campo: string }[] }[] }>(
+    contexto: Contexto,
+    anterior: P,
+    corrigida: P,
+    mensagens: readonly string[],
+  ): P {
+    const mesclada = mesclarCorrecaoPorCampo(anterior, corrigida, mensagens);
+    contexto.camposPreservadosNaCorrecao = (contexto.camposPreservadosNaCorrecao ?? 0) + mesclada.preservados;
+    return mesclada.plataforma;
+  }
+
+  function alinharMidia<M extends { readonly plataformas: readonly { readonly plataforma: string; readonly secoes: readonly { readonly secao: string; readonly campos: readonly { readonly campo: string }[] }[] }[] }>(
+    midia: M,
+    catalogo: CatalogoDeCampos,
+    contexto: Contexto,
+  ): M {
+    const alinhada = alinharSecoesAoCatalogo(midia, catalogo);
+    contexto.camposRealocados = (contexto.camposRealocados ?? 0) + alinhada.realocados;
+    contexto.valoresNormalizados = (contexto.valoresNormalizados ?? 0) + alinhada.valoresNormalizados;
+    anotarRecuperacao(contexto, 'aConfirmarOmitidos', alinhada.aConfirmarOmitidos);
+    anotarRecuperacao(contexto, 'foraDoCatalogoRemovidos', alinhada.foraDoCatalogoRemovidos);
+    anotarRecuperacao(contexto, 'inaplicaveisRemovidos', alinhada.inaplicaveisRemovidos);
+    return alinhada.midia;
+  }
+
+  function normalizarSegmentosDasSecoes<R extends Record<string, unknown>>(contexto: Contexto, secoes: R): R {
+    const normalizado = normalizarReferenciasDeSegmento(secoes);
+    anotarRecuperacao(contexto, 'campanhasReatribuidas', normalizado.campanhasReatribuidas);
+    anotarRecuperacao(contexto, 'testesDePublicoRemovidos', normalizado.testesDePublicoRemovidos);
+    if (normalizado.secoes === secoes) return secoes;
+    Object.assign(secoes, normalizado.secoes);
+    return secoes;
+  }
+
+  function anotarRecuperacao(contexto: Contexto, chave: string, quantidade: number): void {
+    if (quantidade <= 0) return;
+    const acumulado = (contexto.recuperacoesDaSaida ??= {});
+    acumulado[chave] = (acumulado[chave] ?? 0) + quantidade;
   }
 
   function planoDe(conteudo: unknown): Plano {
@@ -921,13 +1092,13 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     for (const [posicao, plataforma] of comCatalogo.entries()) {
       const catalogo = catalogoDaPlataforma(catalogos, plataforma)!;
       const baseDaPlataforma = entrada.planoBase?.plano_de_midia.plataformas.find((item) => item.plataforma === plataforma);
-      const chamar = (problemasAnteriores: readonly { readonly caminho: string; readonly mensagem: string }[]) => {
+      const chamar = (problemasAnteriores: readonly { readonly caminho: string; readonly mensagem: string }[], anterior?: unknown) => {
         const jaEscrito = secoesParaOPlanoDeMidia(secoes, plataforma);
         return executarIA(
           execucao,
           contexto,
           'strategy_plan',
-          instrucaoDoPlanoDeMidia(problemasAnteriores.length === 0 ? tarefa : `${tarefa}\n${AVISO_DE_CORRECAO_DE_INTEGRIDADE}`, plataforma, posicao + 1, comCatalogo.length),
+          instrucaoDoPlanoDeMidia(problemasAnteriores.length === 0 ? tarefa : `${tarefa}\n${AVISO_DE_CORRECAO_DA_MIDIA}`, plataforma, posicao + 1, comCatalogo.length),
           {
             ...(abreviarUrnsParaCodigos(
               {
@@ -935,6 +1106,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
                 plataforma,
                 ...(entrada.instrucaoDaPessoa === null ? {} : { instrucaoDaPessoa: entrada.instrucaoDaPessoa }),
                 ...(baseDaPlataforma === undefined ? {} : { planoDeMidiaBase: baseDaPlataforma }),
+                ...(anterior === undefined ? {} : { planoDeMidiaAnterior: anterior }),
                 secoesJaRedigidas: jaEscrito,
               },
               codigos,
@@ -950,10 +1122,19 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
           codigos,
         );
       };
-      let saida = await chamar([]);
+      const chamarAlinhado = async (problemasAnteriores: readonly { readonly caminho: string; readonly mensagem: string }[], anterior?: unknown) => {
+        const bruta = await chamar(problemasAnteriores, anterior);
+        return { ...bruta, plano_de_midia: alinharMidia(bruta.plano_de_midia, catalogo, contexto) };
+      };
+      let saida = await chamarAlinhado([]);
       let problemas = problemasDaMidia(saida, catalogo, intencao, secoes, midia);
       if (problemas.length > 0) {
-        saida = await chamar(problemas);
+        const anterior = saida.plano_de_midia.plataformas[0];
+        const corrigida = await chamarAlinhado(problemas, anterior);
+        const nova = corrigida.plano_de_midia.plataformas[0];
+        saida = anterior === undefined || nova === undefined
+          ? corrigida
+          : { ...corrigida, plano_de_midia: { ...corrigida.plano_de_midia, plataformas: [aplicarCorrecaoPorCampo(contexto, anterior, nova, problemas.map((problema) => problema.mensagem))] } };
         problemas = problemasDaMidia(saida, catalogo, intencao, secoes, midia);
       }
       if (problemas.length > 0) throw falhaDeIA('saida_invalida', motivoDaIntegridade(problemas));
@@ -984,7 +1165,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
           indice,
           { secoes, base: doGrupo },
           {
-            ...(abreviarUrnsParaCodigos({ ...doGrupo, secoesJaRedigidas: { ...secoes } }, codigos) as Record<string, unknown>),
+            ...(abreviarUrnsParaCodigos({ ...doGrupo, secoesJaRedigidas: { ...secoes }, idsDisponiveis: idsReferenciaveis(secoes) }, codigos) as Record<string, unknown>),
             ...(problemasAnteriores.length === 0 ? {} : { problemasDeIntegridade: problemasAnteriores.slice(0, MAXIMO_DE_PROBLEMAS_DEVOLVIDOS) }),
             ...tiposDoGrupo,
           },
@@ -1004,16 +1185,24 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
         );
       };
       Object.assign(secoes, await redigirGrupo([]));
+      normalizarSegmentosDasSecoes(contexto, secoes);
       let problemas = problemasDoRascunho(secoes);
       if (problemas.length > 0) {
         Object.assign(secoes, await redigirGrupo(problemas));
+        normalizarSegmentosDasSecoes(contexto, secoes);
         problemas = problemasDoRascunho(secoes);
       }
       if (problemas.length > 0) throw falhaDeIA('saida_invalida', motivoDaIntegridade(problemas));
     }
     const lido = lerPlano(montarPlanoDeSecoes(intencaoConfiavel, secoes));
     if (!lido.ok) throw falhaDeIA('saida_invalida', motivoDoPlano('plano_fora_do_esquema', lido.error.problemas));
-    const plano = lido.value;
+    const reconciliado = reconciliarRascunho(lido.value);
+    anotarRecuperacao(contexto, 'orcamentoPorCanalRecalculado', reconciliado.orcamentoPorCanalRecalculado ? 1 : 0);
+    anotarRecuperacao(contexto, 'campanhasEscaladas', reconciliado.campanhasEscaladas ? 1 : 0);
+    anotarRecuperacao(contexto, 'testesContraditoriosRemovidos', reconciliado.testesContraditoriosRemovidos);
+    const midiaReconciliada = reconciliarOrcamentoDaMidia(reconciliado.plano);
+    anotarRecuperacao(contexto, 'orcamentosDaMidiaRecalculados', midiaReconciliada.camposRecalculados);
+    const plano = midiaReconciliada.plano;
     if (!planoSemDadoPessoal(plano, catalogos, intencaoConfiavel.whatsapp).ok) throw falhaDeIA('saida_invalida', 'dado_pessoal_no_plano');
     const referencias = referenciasConferidas(plano, execucao, await pacoteComAsCitadas(execucao, contexto, plano, pacote));
     const estado = await estadoDoPlano(execucao);
@@ -1120,7 +1309,10 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
 
   function motivoDoComite(comite: Comite, falha: FalhaDaEtapa): FalhaDaEtapa {
     if (falha.perdida) return falha;
-    return new FalhaDaEtapa(falha.codigo, falha.transitoria, false, `comite:${comite.chave}:${falha.motivo ?? falha.codigo}`.slice(0, 200));
+    const nova = new FalhaDaEtapa(falha.codigo, falha.transitoria, false, `comite:${comite.chave}:${falha.motivo ?? falha.codigo}`.slice(0, 200), falha.problemas, falha.truncada);
+    nova.tarefa = falha.tarefa;
+    nova.chamada = falha.chamada;
+    return nova;
   }
 
   function lerGuardada<T>(esquema: z.ZodType<T>, deliberacao: Deliberacao): T {
@@ -1165,7 +1357,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     readonly limitar: <T>(trabalho: () => Promise<T>) => Promise<T>;
     readonly aposAquecer: <T>(trabalho: () => Promise<T>) => Promise<T>;
     readonly coorte: CoorteDosMembros;
-    readonly contagem: { chamadas: number; reaproveitadas: number; fontesDescartadas: number };
+    readonly contagem: { chamadas: number; reaproveitadas: number; fontesDescartadas: number; pontosDeDivergenciaDescartados: number };
   };
 
   async function parecerDoMembro(entrada: EntradaDoComite, comite: Comite, membro: MembroDoComite): Promise<ParecerDeMembro> {
@@ -1214,8 +1406,25 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     return lerGuardada(esquemaParecerDeMembro, gravada);
   }
 
-  function falhaDaMesa(codigos: readonly string[]): FalhaDaEtapa {
-    return falhaDeIA('saida_invalida', `mesa_invalida:${[...new Set(codigos)].slice(0, 4).join(',')}`);
+  function falhaDaMesa(problemas: readonly { readonly codigo: string; readonly detalhe: string }[]): FalhaDaEtapa {
+    const codigos = [...new Set(problemas.map((problema) => problema.codigo))].slice(0, 4).join(',');
+    const detalhes = problemas.slice(0, MAXIMO_DE_PROBLEMAS_PARA_CORRIGIR).map((problema) => `mesa:${problema.codigo}:${detalheSeguroDaMesa(problema.detalhe)}`.slice(0, LIMITE_DO_PROBLEMA));
+    return falhaDeIA('saida_invalida', { motivo: `mesa_invalida:${codigos}`, problemas: detalhes });
+  }
+
+  function mesaSemPontoDesconhecido(mesa: RodadaDaMesa, pareceres: readonly ParecerDeMembro[]): { readonly mesa: RodadaDaMesa; readonly descartados: number } {
+    let descartados = 0;
+    const divergencias = mesa.divergencias.map((divergencia) => {
+      if (divergencia.pontoId === undefined) return divergencia;
+      const citado = pareceres
+        .filter((parecer) => divergencia.membros.includes(parecer.persona))
+        .some((parecer) => parecer.pontos.some((ponto) => ponto.id === divergencia.pontoId));
+      if (citado) return divergencia;
+      descartados += 1;
+      const { pontoId: _descartado, ...semPonto } = divergencia;
+      return semPonto;
+    });
+    return { mesa: { ...mesa, divergencias }, descartados };
   }
 
   async function rodadaDaMesa(
@@ -1246,15 +1455,17 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     const dados = rodada === 1 ? comunsAsDuasRodadas : comMesa1(abreviarUrnsParaCodigos(anteriores[0], codigos));
     const prefixoEstavel = executorDeIA.prefixoEstavel?.([comunsAsDuasRodadas, comMesa1(null)]) ?? 0;
     const chave = `${execucao.id}:deliberacao:${comite.chave}:${rodada}`;
-    const mesa = await limitar(() =>
+    const devolvida = await limitar(() =>
       executarIA(execucao, contexto, comite.tarefa as TarefaDeIA, instrucaoComumDaMesa(comite), dados, esquemaRodadaDaMesa, chave, undefined, {
         instrucaoFinal: instrucaoFinalDaMesa(rodada),
         ...(prefixoEstavel > 0 ? { prefixoEstavelDosDados: prefixoEstavel } : {}),
       }),
     );
     contagem.chamadas += 1;
+    const { mesa, descartados } = mesaSemPontoDesconhecido(devolvida, pareceres);
+    contagem.pontosDeDivergenciaDescartados += descartados;
     const conferida = conferirMesa(comite, pareceres, [...anteriores, mesa]);
-    if (!conferida.ok) throw falhaDaMesa(conferida.error.problemas.map((problema) => problema.codigo));
+    if (!conferida.ok) throw falhaDaMesa(conferida.error.problemas);
     const textos = { posicoes: mesa.debate.map((fala) => fala.posicao), consensos: mesa.consensos, divergencias: mesa.divergencias.map((d) => d.resumo) };
     if (!planoSemDadoPessoal(textos).ok) throw falhaDeIA('saida_invalida', 'dado_pessoal_na_mesa');
     const gravada = await gravarDeliberacao(execucao, contexto, versao, comite, rodada, null, mesa);
@@ -1296,7 +1507,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
       return entrada === null ? [] : [entrada];
     });
     const sinteses = sintetizarComitesComCota(entradas);
-    if (!sinteses.ok) throw falhaDaMesa(sinteses.error.problemas.map((problema) => problema.codigo));
+    if (!sinteses.ok) throw falhaDaMesa(sinteses.error.problemas);
     let registrados = 0;
     for (const { comite } of entradas) {
       if (jaOpinaram.has(comite.chave)) continue;
@@ -1338,7 +1549,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     const jaDeliberaram = new Set(deliberacoes.filter((d) => d.rodada === 2).map((d) => d.comite));
     const fila = convocados.filter((comite) => !jaOpinaram.has(comite.chave) && !jaDeliberaram.has(comite.chave));
     const faltavamPareceres = convocados.some((comite) => !jaOpinaram.has(comite.chave));
-    const contagem = { chamadas: 0, reaproveitadas: 0, fontesDescartadas: 0 };
+    const contagem = { chamadas: 0, reaproveitadas: 0, fontesDescartadas: 0, pontosDeDivergenciaDescartados: 0 };
     const total = fila.length;
     if (fila.length > 0) {
       const pacote = await lerPacote(execucao, contexto, false);
@@ -1420,13 +1631,52 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     let chamadas = 0;
     const gruposDePacoteCompleto = [...pontosPorGrupo.keys()].filter((indice) => perfilDoGrupo(indice) === 'completo').length;
 
-    const validarRespostas =(indice: number, plataforma: Plataforma | null, esperadas: ReadonlySet<string>, dadas: readonly RespostaDoAjuste[]) => {
-      const chaves = dadas.map((r) => `${r.persona}/${r.pontoId}`);
-      if (new Set(chaves).size !== chaves.length || chaves.length !== esperadas.size || chaves.some((d) => !esperadas.has(d))) {
-        throw falhaDeIA('saida_invalida', `respostas_do_grupo:g${indice}${plataforma ? `:${plataforma}` : ''}:esperadas${esperadas.size}:dadas${chaves.length}`);
+    const validarRespostas = (indice: number, plataforma: Plataforma | null, esperadas: ReadonlySet<string>, recebidas: readonly RespostaDoAjuste[]): RespostaDoAjuste[] => {
+      const vistas = new Set<string>();
+      const dadas = recebidas.filter((resposta) => {
+        const chave = `${resposta.persona}/${resposta.pontoId}`;
+        if (!esperadas.has(chave) || vistas.has(chave)) return false;
+        vistas.add(chave);
+        return true;
+      });
+      const excedentes = recebidas.length - dadas.length;
+      if (excedentes > 0) {
+        const acumulado = (contexto.recuperacoesDaSaida ??= {});
+        acumulado['respostasExcedentes'] = (acumulado['respostasExcedentes'] ?? 0) + excedentes;
       }
-      if (dadas.some((r) => r.decisao !== 'acatado')) {
-        throw falhaDeIA('saida_invalida', `ponto_a_aplicar_nao_acatado:g${indice}${plataforma ? `:${plataforma}` : ''}`);
+      const alvo = `g${indice}${plataforma ? `:${plataforma}` : ''}`;
+      const faltantes = [...esperadas].filter((chave) => !vistas.has(chave));
+      const naoAcatadas = dadas.filter((r) => r.decisao !== 'acatado').map((r) => `${r.persona}/${r.pontoId}`);
+      const problemas = [
+        ...faltantes.map((chave) => `Falta a resposta ao ponto ${chave}: responda a todos os pontos pedidos, uma resposta por ponto.`),
+        ...naoAcatadas.map((chave) => `O ponto ${chave} é para aplicar: aplique a mudança no plano e responda com decisao "acatado".`),
+      ];
+      if (faltantes.length > 0) throw falhaDeIA('saida_invalida', { motivo: `respostas_do_grupo:${alvo}:esperadas${esperadas.size}:dadas${dadas.length}`, problemas });
+      if (naoAcatadas.length > 0) throw falhaDeIA('saida_invalida', { motivo: `ponto_a_aplicar_nao_acatado:${alvo}`, problemas });
+      return dadas;
+    };
+    const comReparoDasRespostas = async <S extends { readonly respostas: readonly RespostaDoAjuste[] }>(
+      primeira: S,
+      indice: number,
+      plataforma: Plataforma | null,
+      esperadas: ReadonlySet<string>,
+      refazer: (problemas: readonly string[]) => Promise<S>,
+      integridade: (saida: S) => readonly { readonly caminho: string; readonly mensagem: string }[] = () => [],
+    ): Promise<{ readonly saida: S; readonly respostas: RespostaDoAjuste[] }> => {
+      const conferir = (saida: S) => {
+        const respostas = validarRespostas(indice, plataforma, esperadas, saida.respostas);
+        const problemas = integridade(saida);
+        if (problemas.length > 0) throw falhaDeIA('saida_invalida', motivoDaIntegridade(problemas));
+        return { saida, respostas };
+      };
+      try {
+        return conferir(primeira);
+      } catch (erro) {
+        if (!(erro instanceof FalhaDaEtapa) || erro.problemas.length === 0) throw erro;
+        contexto.reparos = (contexto.reparos ?? 0) + 1;
+        const segunda = await refazer(erro.problemas);
+        chamadas += 1;
+        return conferir(segunda);
       }
     };
     const esperadasDe = (argumentos: readonly Argumento[]) => new Set(argumentos.flatMap((argumento) => argumento.pontos.map((p) => `${p.persona}/${p.pontoId}`)));
@@ -1436,9 +1686,9 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
         const comCatalogo = intencao.plataformas.filter((plataforma) => catalogoDaPlataforma(catalogos, plataforma) !== undefined);
         if (comCatalogo.length === 0) throw falhaDeIA('saida_invalida', 'plano_de_midia_sem_catalogo');
         for (const [posicao, plataforma] of comCatalogo.entries()) {
-          const daPlataforma = (trecho: string) => (plataformaDoTrecho(trecho, intencao.plataformas) ?? comCatalogo[0]) === plataforma;
-          const argumentos = pontos.argumentos.filter((argumento) => daPlataforma(argumento.trecho));
-          const obrigatorias = pontos.obrigatorias.filter((pendencia) => daPlataforma(pendencia.trecho));
+          const daPlataforma = (trecho: string, texto = '') => (plataformaDoTrecho(trecho, intencao.plataformas) ?? plataformaCitadaNoTexto(texto, comCatalogo) ?? comCatalogo[0]) === plataforma;
+          const argumentos = pontos.argumentos.filter((argumento) => daPlataforma(argumento.trecho, `${argumento.pontos.map((ponto) => ponto.pontoId).join(' ')} ${argumento.problemas.join(' ')}`));
+          const obrigatorias = pontos.obrigatorias.filter((pendencia) => daPlataforma(pendencia.trecho, pendencia.pontoId));
           const doGate = pontos.pendenciasDoGate
             .filter((pendencia) => {
               const alvos = (pendencia.trechos ?? []).map((trecho) => plataformaDoTrecho(trecho, intencao.plataformas)).filter((alvo): alvo is Plataforma => alvo !== null);
@@ -1449,27 +1699,43 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
           const catalogo = catalogoDaPlataforma(catalogos, plataforma)!;
           const baseDaPlataforma = (corrente.plano_de_midia as Plano['plano_de_midia'] | undefined)?.plataformas.find((item) => item.plataforma === plataforma);
           const planoAtual = baseDaPlataforma === undefined ? {} : { plano_de_midia: { plataformas: [baseDaPlataforma] } };
+          const dadosDaPlataforma = {
+            ...(abreviarUrnsParaCodigos({ intencao, planoAtual, pontos: argumentos, pendenciasObrigatorias: obrigatorias, pendenciasDoGate: doGate }, codigos) as Record<string, unknown>),
+            catalogosDeCampos: [catalogoParaModelo(catalogo)],
+            pacote: pacoteDoGrupo(pacote, 'regras', { planoAtual, argumentos }),
+          };
           const saida = await executarIA(
             execucao,
             contexto,
             'strategy_plan',
             instrucaoDoPlanoDeMidia(tarefa, plataforma, posicao + 1, comCatalogo.length, true),
-            {
-              ...(abreviarUrnsParaCodigos({ intencao, planoAtual, pontos: argumentos, pendenciasObrigatorias: obrigatorias, pendenciasDoGate: doGate }, codigos) as Record<string, unknown>),
-              catalogosDeCampos: [catalogoParaModelo(catalogo)],
-              pacote: pacoteDoGrupo(pacote, 'regras', { planoAtual, argumentos }),
-            },
+            dadosDaPlataforma,
             esquemaDoAjusteDaMidia(plataforma),
             `${execucao.id}:${prefixoDaChave}:${execucao.rodada}:g${indice}:${plataforma}`,
             codigos,
           );
           chamadas += 1;
-          validarRespostas(indice, plataforma, esperadasDe(argumentos), saida.respostas);
-          const mesclado = mesclarMidiaDaPlataforma(corrente.plano_de_midia as { plataformas: { plataforma: string }[] } | undefined, saida.secoes.plano_de_midia, intencao.plataformas);
-          const problemasDaPlataformaAjustada = problemasDaPlataforma(saida.secoes.plano_de_midia.plataformas[0], catalogo, intencao);
+          const esperadasDaPlataforma = esperadasDe(argumentos);
+          const conferida = await comReparoDasRespostas(saida, indice, plataforma, esperadasDaPlataforma, (problemas) =>
+            chamarIA(
+              execucao,
+              contexto,
+              'strategy_plan',
+              instrucaoDoPlanoDeMidia(tarefa, plataforma, posicao + 1, comCatalogo.length, true),
+              dadosDaPlataforma,
+              esquemaDoAjusteDaMidia(plataforma),
+              `${execucao.id}:${prefixoDaChave}:${execucao.rodada}:g${indice}:${plataforma}:respostas`,
+              codigos,
+              problemas,
+            ),
+          );
+          const respostasDaPlataforma = conferida.respostas;
+          const midiaAlinhada = alinharMidia(conferida.saida.secoes.plano_de_midia, catalogo, contexto);
+          const mesclado = mesclarMidiaDaPlataforma(corrente.plano_de_midia as { plataformas: { plataforma: string }[] } | undefined, midiaAlinhada, intencao.plataformas);
+          const problemasDaPlataformaAjustada = problemasDaPlataforma(midiaAlinhada.plataformas[0], catalogo, intencao);
           if (problemasDaPlataformaAjustada.length > 0) throw falhaDeIA('saida_invalida', motivoDaIntegridade(problemasDaPlataformaAjustada.map((mensagem) => ({ caminho: 'plano_de_midia', mensagem }))));
           corrente = { ...corrente, plano_de_midia: mesclado };
-          respostas.push(...saida.respostas);
+          respostas.push(...respostasDaPlataforma);
         }
         continue;
       }
@@ -1498,9 +1764,24 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
         pedido.extras,
       );
       chamadas += 1;
-      validarRespostas(indice, null, esperadasDe(pontos.argumentos), doGrupo.respostas);
-      corrente = { ...corrente, ...doGrupo.secoes };
-      respostas.push(...doGrupo.respostas);
+      const conferidaDoGrupo = await comReparoDasRespostas(doGrupo, indice, null, esperadasDe(pontos.argumentos), (problemas) =>
+        chamarIA(
+          execucao,
+          contexto,
+          'strategy_plan',
+          pedido.instrucoes,
+          pedido.dados,
+          esquemaDoAjusteDoGrupo(indice),
+          `${execucao.id}:${prefixoDaChave}:${execucao.rodada}:g${indice}:respostas`,
+          codigos,
+          problemas,
+          pedido.extras,
+        ),
+        (saida) => problemasDoRascunho({ ...corrente, ...saida.secoes } as SecoesRedigidas),
+      );
+      const respostasDoGrupo = conferidaDoGrupo.respostas;
+      corrente = { ...corrente, ...conferidaDoGrupo.saida.secoes };
+      respostas.push(...respostasDoGrupo);
     }
     return { corrente, respostas, chamadas };
   }
@@ -1585,11 +1866,35 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     const destinos = destinosDosPontos(pareceres, vereditos, personas);
     if (!destinos.ok) throw falhaDeIA('saida_invalida', `juiz_sem_veredito:${destinos.error.length}`);
     const aplicar = argumentosParaAplicar(consolidacao.argumentos, destinos.value);
-    const doGate = reprovouNoGate ? pendenciasDoGate(eventos) : [];
+    let doGate = reprovouNoGate ? pendenciasDoGate(eventos) : [];
+    let planoParaAjustar = plano;
+    let basesDoNaoFaremos: Plano[] = [];
+    if (doGate.some((pendencia) => pendencia.texto.startsWith(`${CHAVE_NAO_FAREMOS_PRESERVADO}:`))) {
+      const bases = await planosBaseParaRestaurar(execucao, versao);
+      basesDoNaoFaremos = bases;
+      const restaurado = restaurarNaoFaremos(plano, bases);
+      if (restaurado.restauradas.length > 0 && restaurarNaoFaremos(restaurado.plano, bases).restauradas.length === 0) {
+        planoParaAjustar = restaurado.plano;
+        doGate = doGate.filter((pendencia) => !pendencia.texto.startsWith(`${CHAVE_NAO_FAREMOS_PRESERVADO}:`));
+        anotarRecuperacao(contexto, 'naoFaremosRestaurados', restaurado.restauradas.length);
+      }
+    }
+    const limitesPendentes = doGate.filter((pendencia) => pendencia.texto.startsWith('limites_do_cliente:'));
+    const medidasSemLimite = medidasDeLimiteNaoDeclaradas(limitesPendentes.flatMap((pendencia) => pendencia.trechos ?? []));
+    const declaracao = declararLimitesAusentes(planoParaAjustar, medidasSemLimite);
+    if (declaracao.declaradas.length > 0) {
+      planoParaAjustar = declaracao.plano;
+      anotarRecuperacao(contexto, 'lacunasDeLimiteDeclaradas', declaracao.declaradas.length);
+      doGate = doGate.flatMap((pendencia) => {
+        if (!pendencia.texto.startsWith('limites_do_cliente:')) return [pendencia];
+        const restantes = (pendencia.trechos ?? []).filter((trecho) => medidasDeLimiteNaoDeclaradas([trecho]).every((medida) => !declaracao.declaradas.includes(medida)));
+        return restantes.length === 0 ? [] : [{ ...pendencia, trechos: restantes }];
+      });
+    }
     const haPontos = aplicar.length > 0 || consolidacao.pendenciasObrigatorias.length > 0 || doGate.length > 0;
     const pontosPorGrupo = haPontos ? distribuirPontos(aplicar, consolidacao.pendenciasObrigatorias, doGate) : new Map<number, PontosDoGrupo>();
 
-    const ajustado = await ajustarGrupos({ execucao, contexto, plano, pacote, codigos, pontosPorGrupo, tarefa: TAREFA_PARA_AJUSTAR_AO_COMITE, prefixoDaChave: 'ajustar' });
+    const ajustado = await ajustarGrupos({ execucao, contexto, plano: planoParaAjustar, pacote, codigos, pontosPorGrupo, tarefa: TAREFA_PARA_AJUSTAR_AO_COMITE, prefixoDaChave: 'ajustar' });
     const respostas = ajustarRespostasAoTamanho(versao.id, [...ajustado.respostas, ...respostasDeRecusaDoJuiz(destinos.value)]);
 
     const chave = `${execucao.id}:ajustar:${execucao.rodada}`;
@@ -1599,9 +1904,21 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     if (!validarAjuste(pareceres, validado.data, personas).ok) throw falhaDeIA('saida_invalida', 'ajuste_nao_responde_aos_pontos');
     if (conferirAjusteContraOJuiz(pareceres, validado.data, vereditos, personas).length > 0) throw falhaDeIA('saida_invalida', 'ajuste_contra_o_veredito_do_juiz');
     if (!respostasDoAjusteSemDadoPessoal(validado.data.respostas).ok) throw falhaDeIA('saida_invalida', 'dado_pessoal_no_ajuste');
-    const lido = lerPlano(ajustado.corrente);
+    const lido = lerPlano(normalizarSegmentosDasSecoes(contexto, ajustado.corrente));
     if (!lido.ok) throw falhaDeIA('saida_invalida', motivoDoPlano('plano_ajustado_fora_do_esquema', lido.error.problemas));
-    const planoAjustado = lido.value;
+    const orcamentoReconciliado = reconciliarOrcamento(lido.value);
+    anotarRecuperacao(contexto, 'orcamentoPorCanalRecalculado', orcamentoReconciliado.orcamentoPorCanalRecalculado ? 1 : 0);
+    anotarRecuperacao(contexto, 'campanhasEscaladas', orcamentoReconciliado.campanhasEscaladas ? 1 : 0);
+    const midiaReconciliada = reconciliarOrcamentoDaMidia(orcamentoReconciliado.plano);
+    anotarRecuperacao(contexto, 'orcamentosDaMidiaRecalculados', midiaReconciliada.camposRecalculados);
+    const testesReconciliados = reconciliarTestesDoAjuste(midiaReconciliada.plano, plano);
+    anotarRecuperacao(contexto, 'testesContraditoriosRemovidosNoAjuste', testesReconciliados.removidos);
+    const aposRestauracao = basesDoNaoFaremos.length > 0 ? restaurarNaoFaremos(testesReconciliados.plano, basesDoNaoFaremos) : null;
+    if (aposRestauracao !== null) anotarRecuperacao(contexto, 'naoFaremosRestaurados', aposRestauracao.restauradas.length);
+    const aposRestauracaoDoPlano = aposRestauracao === null ? testesReconciliados.plano : aposRestauracao.plano;
+    const limitesDeclarados = declararLimitesAusentes(aposRestauracaoDoPlano, medidasSemLimite);
+    anotarRecuperacao(contexto, 'lacunasDeLimiteDeclaradas', limitesDeclarados.declaradas.length);
+    const planoAjustado = limitesDeclarados.plano;
     if (!planoSemDadoPessoal(planoAjustado, catalogos, plano.intencao.whatsapp).ok) throw falhaDeIA('saida_invalida', 'dado_pessoal_no_plano_ajustado');
     const referencias = referenciasConferidas(planoAjustado, execucao, await pacoteComAsCitadas(execucao, contexto, planoAjustado, pacote));
     const estado = await estadoDoPlano(execucao);
@@ -1797,10 +2114,10 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
           .map((e) => ({ urn: e.urn, tipo: e.tipo, titulo: e.titulo, resumo: e.resumo.slice(0, 600) })),
       };
       const doModelo = await executarIA(execucao, contexto, 'gate', INSTRUCAO_DO_GATE_POR_MODELO, dadosDoGate, esquemaDoGateDoModelo, chave);
-      modelo = { ...doModelo, problemas: doModelo.problemas.map((p) => ({ ...p, trecho: PADRAO_DO_TRECHO.test(p.trecho) ? p.trecho : '' })) };
+      modelo = { ...doModelo, problemas: doModelo.problemas.map((p) => ({ ...p, trecho: PADRAO_DO_TRECHO.test(p.trecho) ? p.trecho : trechoDoGateDoModelo(p.trecho) })) };
       if (!problemasDoGateSemDadoPessoal(modelo.problemas).ok) throw falhaDeIA('saida_invalida', 'dado_pessoal_no_gate');
     }
-    const resultado: 'aprovado' | 'reprovado' = veredito.resultado === 'aprovado' && modelo?.resultado === 'aprovado' ? 'aprovado' : 'reprovado';
+    const resultado: 'aprovado' | 'reprovado' = veredito.resultado === 'aprovado' && (modelo === null || modeloAprova(modelo)) ? 'aprovado' : 'reprovado';
     const payload = truncarPayloadDoGate({ ...payloadDoGate(veredito), resultado }, modelo);
     return payload;
   }
@@ -1887,6 +2204,13 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     return {
       ...(contexto.telemetria !== undefined && contexto.telemetria.length > 0 ? { ia: contexto.telemetria } : {}),
       ...(contexto.uso !== undefined && contexto.uso.chamadas > 0 ? { uso: { ...contexto.uso } } : {}),
+      ...(contexto.refsDescartados !== undefined && contexto.refsDescartados > 0 ? { refsDescartados: contexto.refsDescartados } : {}),
+      ...(contexto.reparos !== undefined && contexto.reparos > 0 ? { reparosNaChamada: contexto.reparos } : {}),
+      ...(contexto.refsMalformadas !== undefined && Object.keys(contexto.refsMalformadas).length > 0 ? { refsMalformadas: contexto.refsMalformadas } : {}),
+      ...(contexto.camposRealocados !== undefined && contexto.camposRealocados > 0 ? { camposRealocados: contexto.camposRealocados } : {}),
+      ...(contexto.recuperacoesDaSaida !== undefined && Object.keys(contexto.recuperacoesDaSaida).length > 0 ? { recuperacoesDaSaida: contexto.recuperacoesDaSaida } : {}),
+      ...(contexto.valoresNormalizados !== undefined && contexto.valoresNormalizados > 0 ? { valoresNormalizados: contexto.valoresNormalizados } : {}),
+      ...(contexto.camposPreservadosNaCorrecao !== undefined && contexto.camposPreservadosNaCorrecao > 0 ? { camposPreservadosNaCorrecao: contexto.camposPreservadosNaCorrecao } : {}),
     };
   }
 
@@ -1914,7 +2238,9 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
       : { status: 'falhou', falhas: execucao.falhas + 1, erroCodigo: falha.codigo, leaseAte: null };
     const resultado = await aplicar(execucao, mudanca, ficha);
     if ('estado' in resultado) return resultado;
-    await auditar(execucao, execucao.etapa, reintentar ? 'adiada' : 'falhou', { codigo: falha.codigo, transitoria: falha.transitoria, ...(falha.motivo === null ? {} : { motivo: falha.motivo }), ...(falha.problemas.length === 0 ? {} : { problemas: falha.problemas }), ...(falha.truncada ? { truncada: true } : {}), ...telemetriaParaAuditar(contexto) });
+    const diagnostico = diagnosticoDaFalha({ etapa: execucao.etapa, codigo: falha.codigo, motivo: falha.motivo, tarefa: falha.tarefa });
+    const duracaoMs = contexto.iniciouEmMs === undefined ? undefined : relogio.agora().getTime() - contexto.iniciouEmMs;
+    await auditar(execucao, execucao.etapa, reintentar ? 'adiada' : 'falhou', { codigo: falha.codigo, transitoria: falha.transitoria, diagnostico, ...(falha.chamada === null ? {} : { chamada: falha.chamada }), ...(duracaoMs === undefined ? {} : { duracaoMs }), ...(falha.motivo === null ? {} : { motivo: falha.motivo }), ...(falha.problemas.length === 0 ? {} : { problemas: falha.problemas }), ...(falha.truncada ? { truncada: true } : {}), ...telemetriaParaAuditar(contexto) });
     return { estado: reintentar ? 'adiado' : 'final', execucao: resultado };
   }
 
@@ -1935,6 +2261,14 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     contexto.truncada = anterior?.truncada ?? false;
     contexto.repeticoes = anterior?.repeticoes ?? 0;
     contexto.telemetria = [];
+    contexto.iniciouEmMs = relogio.agora().getTime();
+    contexto.refsDescartados = 0;
+    contexto.reparos = 0;
+    contexto.refsMalformadas = {};
+    contexto.camposRealocados = 0;
+    contexto.valoresNormalizados = 0;
+    contexto.recuperacoesDaSaida = {};
+    contexto.camposPreservadosNaCorrecao = 0;
     contexto.uso = usoZerado();
     let efeito: Efeito;
     try {

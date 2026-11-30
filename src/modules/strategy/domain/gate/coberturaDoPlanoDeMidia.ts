@@ -1,4 +1,4 @@
-import { campoAplicavel, campoNaoVerificado, catalogoDaPlataforma, objetivoDoValor, VALOR_A_CONFIRMAR, type CampoDoCatalogo, type CatalogoDeCampos, type PapelDoCampo } from '../catalogo/tipos.ts';
+import { campoAceitaAConfirmar, campoAplicavel, catalogoDaPlataforma, objetivoDoValor, VALOR_A_CONFIRMAR, type CampoDoCatalogo, type CatalogoDeCampos, type PapelDoCampo } from '../catalogo/tipos.ts';
 import { problemasDeDependenciaDaMeta } from './dependenciasDaMeta.ts';
 import { problemasDeDependenciaDoGoogle } from './dependenciasDoGoogle.ts';
 import type { CampoDeMidia, IntencaoDoPlano, MidiaDaPlataforma, Plataforma } from '../plano.ts';
@@ -74,7 +74,7 @@ function problemasDoDestino(catalogo: CatalogoDeCampos, porChave: ReadonlyMap<st
 }
 
 function ehAConfirmar(campo: CampoDoCatalogo, valor: CampoDeMidia['valor']): boolean {
-  return valor === VALOR_A_CONFIRMAR && campoNaoVerificado(campo) && campo.papel === undefined;
+  return valor === VALOR_A_CONFIRMAR && campoAceitaAConfirmar(campo) && campo.papel === undefined;
 }
 
 export type AnaliseDaPlataforma = { readonly problemas: string[]; readonly pendencias: string[] };
@@ -102,7 +102,7 @@ export function analisarPlataforma(entrada: MidiaDaPlataforma | undefined, catal
     if (achado.secao !== campo.secao) problemas.push(`${local(campo.chave)} (na seção ${secoesDoCatalogo.has(achado.secao) ? achado.secao : 'fora do catálogo'}; o catálogo pede ${campo.secao})`);
     if (achado.campo.justificativa.trim().length === 0) problemas.push(`${local(campo.chave)} (sem justificativa)`);
     if (ehAConfirmar(campo, achado.campo.valor)) {
-      pendencias.push(`${local(campo.chave)} (a confirmar; a API não verifica este campo)`);
+      pendencias.push(`${local(campo.chave)} (${campo.evidenciaDaApi === 'dado_externo_ao_plano' ? 'a confirmar; ID ou ativo da plataforma que o plano e o Brain ainda não têm' : 'a confirmar; a API não verifica este campo'})`);
       continue;
     }
     if (achado.campo.valor === VALOR_A_CONFIRMAR) {

@@ -207,7 +207,7 @@ describe('dependencias do app (Multi Channel)', () => {
   });
 
   it('campos de outro canal reprovam no app', () => {
-    assert.deepEqual(problemas('multi_channel', { ad_final_url: 'https://x.com' }), ['plano_de_midia/google/ad_final_url (não se aplica ao objetivo multi_channel)']);
+    assert.deepEqual(problemas('multi_channel', { ad_final_url: 'https://x.com' }), ['plano_de_midia/google/ad_final_url (não se aplica ao objetivo multi_channel; remova o campo)']);
     assert.equal(problemas('multi_channel', { campaign_bidding_strategy: 'MANUAL_CPC' }).length, 1);
   });
 });
