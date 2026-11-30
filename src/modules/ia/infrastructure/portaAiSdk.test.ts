@@ -67,6 +67,24 @@ describe('adaptador do AI SDK (ADR 0063 §3)', () => {
     }
   });
 
+  it('regra customizada que reprova leva a própria mensagem da regra, sem o valor do modelo', async () => {
+    const { porta: q } = porta(async () => texto('{"ok":true,"nota":7}'));
+    const r = await q.gerar(pedido({ saida: z.object({ ok: z.boolean(), nota: z.number() }).refine((v) => v.nota < 0, 'Nota precisa ser negativa neste teste.') }));
+    assert.equal(r.ok, false);
+    if (!r.ok) {
+      assert.match(r.error.message, /\[esquema:raiz:custom\]$/);
+      assert.equal(r.error.details?.['primeiroProblema'], 'Nota precisa ser negativa neste teste.');
+      assert.equal(JSON.stringify(r.error).includes('"nota":7'), false);
+    }
+  });
+
+  it('só a mensagem de regra customizada sai; a mensagem de tipo do esquema não leva o valor nem o texto do fornecedor', async () => {
+    const { porta: q } = porta(async () => texto('{"ok":"SEGREDO-DO-CLIENTE","nota":1}'));
+    const r = await q.gerar(pedido());
+    assert.equal(r.ok, false);
+    if (!r.ok) assert.equal(r.error.details?.['primeiroProblema'], undefined);
+  });
+
   it('erro do fornecedor vira falha genérica por código e nunca carrega a chave nem o corpo', async () => {
     const casos: [number, string][] = [[401, 'unauthorized'], [403, 'unauthorized'], [404, 'not_found'], [429, 'rate_limited'], [400, 'unavailable'], [500, 'unavailable']];
     for (const [status, codigo] of casos) {

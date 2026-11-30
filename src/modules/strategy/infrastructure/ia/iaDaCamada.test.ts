@@ -13,7 +13,7 @@ Object.assign(process.env, {
   LOG_LEVEL: 'error',
 });
 
-const { criarIaDaCamada, orcamentoDaCamada, codigoDeIaDaFalha, MARGEM_DA_CAMADA_MS } = await import('./iaDaCamada.ts');
+const { criarIaDaCamada, orcamentoDaCamada, codigoDeIaDaFalha, telemetriaDosDetalhes, MARGEM_DA_CAMADA_MS } = await import('./iaDaCamada.ts');
 const { ORCAMENTO_DA_IA } = await import('../../application/motorDoPlano.ts');
 const { MENSAGEM_DO_BLOQUEIO } = await import('../../../ia/domain/modelos.ts');
 const { COMITE_DA_ESTRATEGIA, GATE_DA_ESTRATEGIA, JUIZ_DA_ESTRATEGIA, PLANO_DE_ESTRATEGIA } = await import('../../../ia/domain/tarefasInternas.ts');
@@ -156,6 +156,14 @@ describe('iaDaCamada', () => {
   it('mensagem do fornecedor não vaza em falha_do_fornecedor', async () => {
     const r = await criarIaDaCamada(falso(err(failure('unavailable', 'segredo-xyz'))).executor).executar(pedido());
     assert.ok(!r.ok && !r.error.mensagem.includes('segredo-xyz'));
+  });
+
+  it('a telemetria da falha leva a mensagem da regra, limpa e limitada', () => {
+    const base = { caminho: 'json_livre', finishReason: 'stop', tokensDeSaida: '9' };
+    assert.equal(telemetriaDosDetalhes({ ...base, primeiroProblema: 'Soma das verbas diferente do total.' })?.primeiroProblema, 'Soma das verbas diferente do total.');
+    assert.equal(telemetriaDosDetalhes({ ...base, primeiroProblema: '<script>x</script>{a}' })?.primeiroProblema, '<script>x</script>a');
+    assert.equal(telemetriaDosDetalhes({ ...base, primeiroProblema: 'a'.repeat(500) })?.primeiroProblema?.length, 160);
+    assert.equal('primeiroProblema' in (telemetriaDosDetalhes(base) ?? {}), false);
   });
 
   it('o tempo enviado à camada deixa margem para o timeout do SDK disparar antes do prazo do nosso comValidacao', () => {

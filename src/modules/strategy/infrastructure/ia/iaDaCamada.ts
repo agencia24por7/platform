@@ -62,11 +62,13 @@ const RECUSAS_CONHECIDAS = ['schema', 'constraint', 'too many states'];
 export function telemetriaDosDetalhes(detalhes: Readonly<Record<string, string>> | undefined): TelemetriaDeIA | undefined {
   if (!detalhes || !CAMINHOS_CONHECIDOS.includes(detalhes['caminho'] ?? '')) return undefined;
   const recusa = detalhes['recusaDoEsquema'];
+  const regra = (detalhes['primeiroProblema'] ?? '').replace(/[^\p{L}\p{N} _.,:;'"()/<>=|+\-]/gu, '').slice(0, 160);
   return {
     caminho: detalhes['caminho']!,
     finishReason: (detalhes['finishReason'] ?? 'desconhecido').replace(/[^a-z_-]/gi, '').slice(0, 30),
     tokensDeSaida: Number(detalhes['tokensDeSaida']) || 0,
     ...(recusa !== undefined && RECUSAS_CONHECIDAS.includes(recusa) ? { recusaDoEsquema: recusa } : {}),
+    ...(regra === '' ? {} : { primeiroProblema: regra }),
   };
 }
 

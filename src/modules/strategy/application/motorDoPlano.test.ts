@@ -1215,6 +1215,14 @@ describe('motor do plano: truncamento, teto elástico e telemetria', () => {
     assert.ok(!JSON.stringify(adiada.metadata).includes('devolveu'));
   });
 
+  it('a repetição leva ao modelo a mensagem da regra que reprovou a saída', async () => {
+    const telemetria = { caminho: 'json_livre', finishReason: 'stop', tokensDeSaida: 10, primeiroProblema: 'Soma das verbas diferente do total.' };
+    const m = await montar({ roteiro: roteiroQueFalhaUmaVez({ codigo: 'saida_invalida', mensagem: 'O modelo devolveu uma resposta fora do formato esperado. [esquema:raiz:custom]', telemetria }) });
+    await ate(m);
+    const chamadas = m.ia.pedidos.filter((p) => p.tarefa === 'strategy_plan');
+    assert.deepEqual((chamadas[1]!.dados as { corrigir?: string[] }).corrigir, ['raiz (viola uma regra do esquema): Soma das verbas diferente do total.']);
+  });
+
   it('pendências do gate ignoram comite_completo e mantêm as demais checagens e o modelo', () => {
     const gate = (checagens: unknown[], modelo: unknown) => [{ tipo: 'gate', payload: { resultado: 'reprovado', checagens, modelo } }] as never;
     const soComite = pendenciasDoGate(gate([{ chave: 'comite_completo', resultado: 'reprovado', motivo: 'Comitê incompleto.', onde: ['comite/ajuste'] }], null));
