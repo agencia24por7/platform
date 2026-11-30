@@ -43,7 +43,7 @@ describe('apify', () => {
     const sinais = await corridas.buscarNoGoogle('mercado pet', 'TOKEN-FALSO', hoje);
     assert.equal(sinais.length, 1);
     const [chamada] = chamadas;
-    assert.ok(chamada?.url.startsWith('https://api.apify.com/v2/acts/apify~google-search-scraper/run-sync-get-dataset-items?timeout=80'));
+    assert.ok(chamada?.url.startsWith('https://api.apify.com/v2/acts/apify~google-search-scraper/run-sync-get-dataset-items?timeout=100'));
     assert.equal(chamada?.url.includes('TOKEN-FALSO'), false);
     assert.equal((chamada?.init?.headers as Record<string, string>)['Authorization'], 'Bearer TOKEN-FALSO');
     assert.equal(chamada?.init?.redirect, 'error');
