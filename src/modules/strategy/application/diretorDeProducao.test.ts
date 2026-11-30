@@ -136,6 +136,39 @@ describe('Production Director (motor do plano de produção)', () => {
     assert.equal(ia.pedidos.length, 2);
   });
 
+  it('saída fora do esquema leva à segunda chamada os caminhos e códigos reais do SDK', async () => {
+    let chamadas = 0;
+    const roteiro = (pedido: Pedido) => {
+      if (campanhaDo(pedido) !== 'cp_busca') return producaoDoSocial();
+      chamadas += 1;
+      if (chamadas === 1) return { codigo: 'saida_invalida', mensagem: 'saída inválida [esquema:a.b:invalid_format,c:too_big]' };
+      return producaoDaBusca();
+    };
+    const { ia, diretor } = await montar({ roteiro });
+    await diretor.avancar({ limite: 5 });
+    const correcao = ia.pedidos.find((pedido) => 'erros' in (pedido.dados as object))!;
+    const dados = correcao.dados as { erros: { caminho: string; codigo: string }[]; pedido?: string };
+    assert.deepEqual(dados.erros, [
+      { caminho: 'a.b', codigo: 'invalid_format' },
+      { caminho: 'c', codigo: 'too_big' },
+    ]);
+    assert.equal(dados.pedido, undefined);
+  });
+
+  it('saída truncada leva à segunda chamada o pedido de concisão', async () => {
+    let chamadas = 0;
+    const roteiro = (pedido: Pedido) => {
+      if (campanhaDo(pedido) !== 'cp_busca') return producaoDoSocial();
+      chamadas += 1;
+      if (chamadas === 1) return { codigo: 'saida_invalida', mensagem: 'saída inválida [saida:truncada]' };
+      return producaoDaBusca();
+    };
+    const { ia, diretor } = await montar({ roteiro });
+    await diretor.avancar({ limite: 5 });
+    const correcao = ia.pedidos.find((pedido) => 'erros' in (pedido.dados as object))!;
+    assert.match((correcao.dados as { pedido: string }).pedido, /conciso/);
+  });
+
   it('IA não configurada falha sem nova tentativa; falha do fornecedor adia e conta a falha', async () => {
     const naoConfigurada = await montar({ roteiro: () => ({ codigo: 'nao_configurada', mensagem: 'sem modelo' }) });
     await naoConfigurada.diretor.avancar({ limite: 5 });
