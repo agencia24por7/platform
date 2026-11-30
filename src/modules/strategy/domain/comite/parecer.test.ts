@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { URN_BENCHMARK_B, urnDeTeste } from '../fixturesDeTeste.ts';
 import { parecer, ponto } from './fixturesDeParecer.ts';
-import { MAXIMO_DE_PONTOS_POR_PARECER, TAMANHO_MAXIMO_DO_PARECER_BYTES, lerParecer, normalizarTrecho, tamanhoDoParecer } from './parecer.ts';
+import { MAXIMO_DE_PONTOS_POR_PARECER, TAMANHO_MAXIMO_DO_PARECER_BYTES, lerParecer, normalizarTrecho, tamanhoDoParecer, trechoDoGateDoModelo } from './parecer.ts';
 
 describe('lerParecer', () => {
   it('aceita parecer válido nos três vereditos', () => {
@@ -52,4 +52,15 @@ describe('lerParecer', () => {
     assert.ok(tamanhoDoParecer(grande) > TAMANHO_MAXIMO_DO_PARECER_BYTES);
     assert.equal(lerParecer(grande).ok, false);
   });
+
+describe('trecho do gate por modelo', () => {
+  it('converte caminho com ponto e prefixo plano na seção, mantém seção/item e zera o que não casa', () => {
+    assert.equal(trechoDoGateDoModelo('plano.diagnostico.historico_de_desempenho'), 'diagnostico');
+    assert.equal(trechoDoGateDoModelo('metas_e_metricas.metas.0'), 'metas_e_metricas');
+    assert.equal(trechoDoGateDoModelo('plano_de_midia/meta'), 'plano_de_midia/meta');
+    assert.equal(trechoDoGateDoModelo('Campanhas/Meta Ativação'), 'campanhas/meta_ativacao');
+    assert.equal(trechoDoGateDoModelo('   '), '');
+    assert.equal(trechoDoGateDoModelo('###'), '');
+  });
+});
 });

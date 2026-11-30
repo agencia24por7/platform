@@ -89,6 +89,7 @@ import {
   esquemaQueAceitaCodigos,
   esquemaQueApara,
   reconciliarOrcamento,
+  trechoDoGateDoModelo,
   reconciliarTestesDoAjuste,
   reconciliarRascunho,
   normalizarReferenciasDeSegmento,
@@ -265,6 +266,16 @@ function idsReferenciaveis(plano: Record<string, unknown>) {
     canais: ids(plano.canais_e_plataformas, 'canais'),
     metas: ids(plano.metas_e_metricas, 'metas'),
   };
+}
+
+const PALAVRAS_DA_PLATAFORMA: Readonly<Record<string, RegExp>> = {
+  google: /(^|[^a-z])(google|pmax|performance_max|demand_gen)([^a-z]|$)/i,
+  meta: /(^|[^a-z])(meta_ads|facebook|instagram|advantage)([^a-z]|$)/i,
+};
+
+function plataformaCitadaNoTexto(texto: string, candidatas: readonly Plataforma[]): Plataforma | null {
+  const citadas = candidatas.filter((plataforma) => PALAVRAS_DA_PLATAFORMA[plataforma]?.test(texto) === true);
+  return citadas.length === 1 ? citadas[0]! : null;
 }
 
 function plataformaDoTrecho(trecho: string, escolhidas: readonly Plataforma[]): Plataforma | null {
@@ -1634,9 +1645,9 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
         const comCatalogo = intencao.plataformas.filter((plataforma) => catalogoDaPlataforma(catalogos, plataforma) !== undefined);
         if (comCatalogo.length === 0) throw falhaDeIA('saida_invalida', 'plano_de_midia_sem_catalogo');
         for (const [posicao, plataforma] of comCatalogo.entries()) {
-          const daPlataforma = (trecho: string) => (plataformaDoTrecho(trecho, intencao.plataformas) ?? comCatalogo[0]) === plataforma;
-          const argumentos = pontos.argumentos.filter((argumento) => daPlataforma(argumento.trecho));
-          const obrigatorias = pontos.obrigatorias.filter((pendencia) => daPlataforma(pendencia.trecho));
+          const daPlataforma = (trecho: string, texto = '') => (plataformaDoTrecho(trecho, intencao.plataformas) ?? plataformaCitadaNoTexto(texto, comCatalogo) ?? comCatalogo[0]) === plataforma;
+          const argumentos = pontos.argumentos.filter((argumento) => daPlataforma(argumento.trecho, `${argumento.pontos.map((ponto) => ponto.pontoId).join(' ')} ${argumento.problemas.join(' ')}`));
+          const obrigatorias = pontos.obrigatorias.filter((pendencia) => daPlataforma(pendencia.trecho, pendencia.pontoId));
           const doGate = pontos.pendenciasDoGate
             .filter((pendencia) => {
               const alvos = (pendencia.trechos ?? []).map((trecho) => plataformaDoTrecho(trecho, intencao.plataformas)).filter((alvo): alvo is Plataforma => alvo !== null);
@@ -2031,7 +2042,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
           .map((e) => ({ urn: e.urn, tipo: e.tipo, titulo: e.titulo, resumo: e.resumo.slice(0, 600) })),
       };
       const doModelo = await executarIA(execucao, contexto, 'gate', INSTRUCAO_DO_GATE_POR_MODELO, dadosDoGate, esquemaDoGateDoModelo, chave);
-      modelo = { ...doModelo, problemas: doModelo.problemas.map((p) => ({ ...p, trecho: PADRAO_DO_TRECHO.test(p.trecho) ? p.trecho : '' })) };
+      modelo = { ...doModelo, problemas: doModelo.problemas.map((p) => ({ ...p, trecho: PADRAO_DO_TRECHO.test(p.trecho) ? p.trecho : trechoDoGateDoModelo(p.trecho) })) };
       if (!problemasDoGateSemDadoPessoal(modelo.problemas).ok) throw falhaDeIA('saida_invalida', 'dado_pessoal_no_gate');
     }
     const resultado: 'aprovado' | 'reprovado' = veredito.resultado === 'aprovado' && modelo?.resultado === 'aprovado' ? 'aprovado' : 'reprovado';

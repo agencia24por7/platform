@@ -30,6 +30,14 @@ export function normalizarTrecho(bruto: unknown): unknown {
   return PADRAO_DO_ITEM.test(item) ? `${secao}/${item}` : secao;
 }
 
+export function trechoDoGateDoModelo(bruto: string): string {
+  const semPrefixo = bruto.replace(/^plano[./]/i, '');
+  const [primeiro = '', ...resto] = semPrefixo.split('/');
+  const secao = primeiro.split('.')[0] ?? '';
+  const normalizado = normalizarTrecho(resto.length > 0 ? `${secao}/${resto[0]}` : secao);
+  return typeof normalizado === 'string' && PADRAO_DO_TRECHO.test(normalizado) ? normalizado : '';
+}
+
 export const esquemaPontoDoParecer = z.strictObject({
   id: esquemaId,
   trecho: z.preprocess(normalizarTrecho, z.string().regex(PADRAO_DO_TRECHO, 'Trecho é seção ou seção/id do item.')),
