@@ -181,10 +181,10 @@ describe('Mercado: pesquisador (migração 0156)', { concurrency: false, skip: d
   });
 
   describe('achados (client_market_findings)', () => {
-    it('só o worker grava; o app e o viewer não têm INSERT', () => {
+    it('só o worker grava; o app e o viewer são recusados pelo gatilho', () => {
       assert.ok(achado());
-      assert.match(recusa(() => comoApp(ids.orgA, '*', ids.dono, `INSERT INTO core.client_market_findings ${colunas} VALUES ${valores()}`)) ?? '', /permission denied/);
-      assert.match(recusa(() => comoApp(ids.orgA, '*', ids.leitor, `INSERT INTO core.client_market_findings ${colunas} VALUES ${valores()}`)) ?? '', /permission denied/);
+      assert.match(recusa(() => comoApp(ids.orgA, '*', ids.dono, `INSERT INTO core.client_market_findings ${colunas} VALUES ${valores()}`)) ?? '', /só o worker grava achado de mercado/);
+      assert.match(recusa(() => comoApp(ids.orgA, '*', ids.leitor, `INSERT INTO core.client_market_findings ${colunas} VALUES ${valores()}`)) ?? '', /só o worker grava achado de mercado/);
       assert.ok(Number(comoApp(ids.orgA, '*', ids.leitor, `SELECT count(*) FROM core.client_market_findings WHERE client_id = '${ids.cliA}'`)) >= 1);
     });
 
@@ -377,12 +377,13 @@ describe('Mercado: pesquisador (migração 0156)', { concurrency: false, skip: d
     assert.equal(dono(`SELECT count(*) FROM core.market_research_runs WHERE id = '${run}'`), '0');
   });
 
-  it('privilégios: ninguém tem DELETE; o app não insere achado; RLS forçada nas duas tabelas', () => {
+  it('privilégios: ninguém tem DELETE; o INSERT do app é recusado pelo gatilho (o worker herda o privilégio); RLS forçada nas duas tabelas', () => {
     for (const tabela of ['core.client_market_findings', 'core.market_research_runs']) {
       assert.equal(dono(`SELECT has_table_privilege('orla_app', '${tabela}', 'DELETE') OR has_table_privilege('orla_worker', '${tabela}', 'DELETE') OR has_table_privilege('orla_app', '${tabela}', 'TRUNCATE')`), 'f');
       assert.equal(dono(`SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid = '${tabela}'::regclass`), 't');
     }
-    assert.equal(dono("SELECT has_table_privilege('orla_app', 'core.client_market_findings', 'INSERT')"), 'f');
+    assert.equal(dono("SELECT has_table_privilege('orla_app', 'core.client_market_findings', 'INSERT')"), 't');
+    assert.equal(dono("SELECT has_table_privilege('orla_worker', 'core.client_market_findings', 'INSERT') AND NOT EXISTS (SELECT 1 FROM information_schema.table_privileges WHERE grantee = 'orla_worker' AND table_name = 'client_market_findings')"), 't');
     assert.equal(dono("SELECT has_table_privilege('orla_app', 'core.client_market_findings', 'UPDATE')"), 'f');
     assert.equal(dono("SELECT has_column_privilege('orla_app', 'core.client_market_findings', 'arquivado_em', 'UPDATE')"), 't');
     assert.equal(dono("SELECT has_table_privilege('orla_app', 'core.market_research_runs', 'UPDATE')"), 'f');
