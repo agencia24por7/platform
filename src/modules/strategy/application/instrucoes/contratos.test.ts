@@ -29,7 +29,7 @@ const diretor = await import('./diretorDeProducao.ts');
 const gate = await import('./gate.ts');
 const juiz = await import('./juiz.ts');
 const mesa = await import('./mesa.ts');
-const { MAXIMO_DE_PROBLEMAS_DO_GATE } = await import('../motorDoPlano.ts');
+const { MAXIMO_DE_PROBLEMAS_DO_GATE, esquemaDoGateDoModelo } = await import('../motorDoPlano.ts');
 
 const PLANO = agente.INSTRUCAO_DO_AGENTE_DE_PLANO;
 const MIDIA = agente.INSTRUCAO_DO_PLANO_DE_MIDIA;
@@ -152,6 +152,10 @@ describe('contrato: comitê, mesa, juiz e gate', () => {
     assert.ok(GATE.includes(PADRAO_DO_TRECHO.source));
     assert.ok(GATE.includes(`problemas (até ${MAXIMO_DE_PROBLEMAS_DO_GATE})`));
     assert.ok(GATE.includes('até 80 caracteres') && GATE.includes('problema (até 300)'));
+    assert.ok(GATE.includes('reprovado exige ao menos um problema'));
+    assert.equal(esquemaDoGateDoModelo.safeParse({ resultado: 'reprovado', problemas: [] }).success, false);
+    assert.ok(esquemaDoGateDoModelo.safeParse({ resultado: 'reprovado', problemas: [{ trecho: 'metas', problema: 'x' }] }).success);
+    assert.ok(esquemaDoGateDoModelo.safeParse({ resultado: 'aprovado', problemas: [] }).success);
   });
 });
 

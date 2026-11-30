@@ -193,12 +193,17 @@ const CODIGO_DA_FALHA_DE_IA: Readonly<Record<CodigoDeErroDeIA, CodigoDeErroDaExe
 
 const ESTADOS_FINAIS = ['concluida', 'falhou', 'cancelada'];
 
-const esquemaDoGateDoModelo = z.strictObject({
-  resultado: z.enum(['aprovado', 'reprovado']),
-  problemas: z
-    .array(z.strictObject({ trecho: z.string().min(1).max(80), problema: z.string().min(1).max(300) }))
-    .max(MAXIMO_DE_PROBLEMAS_DO_GATE),
-});
+export const esquemaDoGateDoModelo = z
+  .strictObject({
+    resultado: z.enum(['aprovado', 'reprovado']),
+    problemas: z
+      .array(z.strictObject({ trecho: z.string().min(1).max(80), problema: z.string().min(1).max(300) }))
+      .max(MAXIMO_DE_PROBLEMAS_DO_GATE),
+  })
+  .refine((saida) => saida.resultado !== 'reprovado' || saida.problemas.length > 0, {
+    path: ['problemas'],
+    message: 'Gate reprovado exige ao menos um problema.',
+  });
 type SaidaDoGateDoModelo = z.infer<typeof esquemaDoGateDoModelo>;
 
 const esquemaDoAjusteDoGrupo = (indice: number) =>

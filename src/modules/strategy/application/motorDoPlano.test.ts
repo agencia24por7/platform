@@ -180,7 +180,7 @@ describe('motor do plano: caminho feliz', () => {
   });
 
   it('as versões de ajuste também levam as referências implícitas', async () => {
-    const m = await montar({ roteiro: roteiroPadrao({ gate: (n) => (n === 1 ? { resultado: 'reprovado', problemas: [] } : { resultado: 'aprovado', problemas: [] }) }) });
+    const m = await montar({ roteiro: roteiroPadrao({ gate: (n) => (n === 1 ? { resultado: 'reprovado', problemas: [{ trecho: 'metas', problema: 'Meta fora do histórico.' }] } : { resultado: 'aprovado', problemas: [] }) }) });
     await ate(m);
     const ultima = m.repositorio.estado.versoes.at(-1)!;
     assert.ok(ultima.referencias.some((r) => r.urn === urnDeTeste('limite', 'teto-mensal') && r.papel === 'premissa'));
@@ -247,7 +247,7 @@ describe('motor do plano: ajuste do Comitê e Gates', () => {
 
   it('ajuste do Comitê seguido de gate reprovado encadeia v1 → v2 → v3 e a cadeia é aceita', async () => {
     const m = await montar({
-      roteiro: roteiroPadrao({ comite: comAjuste, gate: (n) => (n === 1 ? { resultado: 'reprovado', problemas: [] } : { resultado: 'aprovado', problemas: [] }) }),
+      roteiro: roteiroPadrao({ comite: comAjuste, gate: (n) => (n === 1 ? { resultado: 'reprovado', problemas: [{ trecho: 'metas', problema: 'Meta fora do histórico.' }] } : { resultado: 'aprovado', problemas: [] }) }),
     });
     const final = await ate(m);
     assert.equal(final.status, 'concluida');
