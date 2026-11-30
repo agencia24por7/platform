@@ -647,6 +647,12 @@ describe('Estratégia: lista de planos e página do plano (ADR 0055 e 0065 §10)
   });
 
   it('o formulário de novo plano valida no servidor, mostra a prévia de UTM e cria a execução', async () => {
+    for (const [chave, categoria, titulo, valor] of [
+      ['investimento.teto_mensal', 'investimento', 'Teto mensal de investimento', '{"valor":"500000","unidade":"brl_centavos"}'],
+      ['eficiencia.cpl_maximo', 'eficiencia', 'Custo por lead máximo', '{"valor":"5000","unidade":"brl_centavos"}'],
+    ]) {
+      dono(`INSERT INTO core.client_decisions (organization_id, client_id, origin, status, scope, decided_by, category, nature, key, definition_key, definition_version, title, context, value) VALUES ('${ids.org}', '${clientes.semPlano}', 'agencia', 'vigente', 'cliente', '${ids.admin}', '${categoria}', 'limite', '${chave}', '${chave}', 1, '${titulo}', 'Limite para a prontidão do pedido', '${valor}'::jsonb)`);
+    }
     const caminho = rota(clientes.semPlano, '?novo=1');
     const campos = { clienteId: clientes.semPlano, acao: 'criar', tipoDePlano: 'aquisicao', plataformas: 'meta', landingPageId: ids.landing, focoMarca: '1', objetivo: 'Gerar leads qualificados', inicio: '2026-12-01', fim: '2027-02-28', ousadia: 'moderado', retorno: '300 leads por mês', verba: '15.000,00' };
     const invalido = await postarFormulario(caminho, ids.operador, 'objetivo', { ...campos, objetivo: 'a', fim: '2026-11-01', verba: 'abc' });
