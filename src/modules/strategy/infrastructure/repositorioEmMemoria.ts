@@ -16,6 +16,7 @@ import type {
   VersaoResumo,
 } from '@/modules/strategy/application/portas';
 import { vereditosDoEvento } from '@/modules/strategy/domain/index';
+import { CONFIGURACAO_PADRAO_DA_RETOMADA, type ConfiguracaoDaRetomada } from '@/modules/strategy/domain/repeticaoDaExecucao';
 import {
   passouPeloComite,
   podeAplicar,
@@ -36,6 +37,7 @@ export type RepositorioEmMemoria = RepositorioDeEstrategia & {
     readonly execucoes: ExecucaoInterna[];
     readonly deliberacoes: Deliberacao[];
     readonly removidos: Set<string>;
+    retomada: ConfiguracaoDaRetomada;
   };
   criarPlano(escopo: { readonly organizationId: string; readonly clientId: string }, tipo: string, destino?: Partial<Pick<Plano, 'plataformas' | 'whatsapp' | 'landingPageId' | 'foco'>>): Promise<Result<Plano, ErroDeEstrategia>>;
   falharProxima(metodo: keyof RepositorioDeEstrategia, erro: ErroDeEstrategia): void;
@@ -58,6 +60,7 @@ export function criarRepositorioEmMemoria(): RepositorioEmMemoria {
   const execucoes: ExecucaoInterna[] = [];
   const deliberacoes: Deliberacao[] = [];
   const removidos = new Set<string>();
+  const estado = { planos, versoes, eventos, execucoes, deliberacoes, removidos, retomada: CONFIGURACAO_PADRAO_DA_RETOMADA as ConfiguracaoDaRetomada };
   const ativo = (planoId: string) => !removidos.has(planoId);
   const falhas = new Map<string, ErroDeEstrategia[]>();
   const chamadas = new Map<string, number>();
@@ -419,6 +422,22 @@ export function criarRepositorioEmMemoria(): RepositorioEmMemoria {
       execucao.status = 'cancelada';
       return ok({ ...execucao });
     },
+    async retomarExecucao(_org, execucaoId) {
+      const execucao = execucoes.find((e) => e.id === execucaoId && ativo(e.planoId));
+      if (!execucao) return err(erro('nao_encontrado', 'execução'));
+      if (execucao.status !== 'falhou' && execucao.status !== 'cancelada') return err(erro('transicao_invalida', 'execução não está em estado final retomável'));
+      if (execucoes.some((e) => e.planoId === execucao.planoId && (e.status === 'pendente' || e.status === 'rodando'))) {
+        return err(erro('execucao_ativa', 'já há execução ativa'));
+      }
+      execucao.status = 'pendente';
+      execucao.falhas = 0;
+      execucao.erroCodigo = null;
+      execucao.leaseAte = null;
+      return ok({ ...execucao });
+    },
+    async configuracaoDaRetomada() {
+      return estado.retomada;
+    },
     async atualizarExecucao(_org, execucaoId, mudanca, ficha) {
       const falha = entrada('atualizarExecucao');
       if (falha) return err(falha);
@@ -484,7 +503,7 @@ export function criarRepositorioEmMemoria(): RepositorioEmMemoria {
 
   return {
     ...repositorio,
-    estado: { planos, versoes, eventos, execucoes, deliberacoes, removidos },
+    estado,
     async criarPlano(escopo, tipo, destino = {}) {
       const plano: Plano = {
         id: id(),

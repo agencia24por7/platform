@@ -1109,6 +1109,34 @@ describe('motor do plano: reparo guiado', () => {
     assert.ok(!JSON.stringify(chamadas.map((c) => c.dados)).includes(MODELO_ESCREVEU));
   });
 
+  it('depois da falha e da retomada, o primeiro passo recebe "corrigir" da última falha e a cota de repetições recomeça', async () => {
+    const mensagem = `O modelo devolveu uma resposta fora do formato esperado. [esquema:${secaoDoGrupo0}.itens.1.valor:custom]`;
+    const base = roteiroPadrao();
+    let chamadasQueFalham = 3;
+    const m = await montar({
+      roteiro: (pedido) => {
+        if (pedido.tarefa === 'strategy_plan' && chamadasQueFalham > 0) {
+          chamadasQueFalham -= 1;
+          return { codigo: 'saida_invalida', mensagem } as never;
+        }
+        return base(pedido);
+      },
+    });
+    const falhou = await ate(m);
+    assert.equal(falhou.status, 'falhou');
+    assert.equal(falhou.erroCodigo, 'ia_saida_invalida');
+    const chamadasAntes = m.ia.pedidos.filter((p) => p.tarefa === 'strategy_plan').length;
+
+    const retomada = await m.repositorio.retomarExecucao(ORGANIZACAO_ID, m.execucaoId, 'r');
+    assert.ok(retomada.ok);
+    m.auditorias.push({ action: 'strategy.run.step', targetId: m.execucaoId, metadata: { etapa: falhou.etapa, rodada: falhou.rodada, status: 'retomada' } } as never);
+
+    const final = await ate(m);
+    assert.equal(final.status, 'concluida');
+    const depois = m.ia.pedidos.filter((p) => p.tarefa === 'strategy_plan').slice(chamadasAntes);
+    assert.deepEqual((depois[0]!.dados as { corrigir?: string[] }).corrigir, [`${secaoDoGrupo0}.itens.1.valor (viola uma regra do esquema)`]);
+  });
+
   it('sem falha anterior nenhuma chamada recebe "corrigir"', async () => {
     const m = await montar();
     await ate(m);
@@ -1169,6 +1197,37 @@ describe('motor do plano: corrigir só da tentativa imediatamente anterior', () 
     assert.deepEqual(estadoDaEtapaNaAuditoria(linhas, 'redigir', 0).problemas.map((p) => p.texto), ['campo_b (regra)']);
     assert.deepEqual(estadoDaEtapaNaAuditoria(linhas, 'redigir', 1).problemas, []);
     assert.deepEqual(estadoDaEtapaNaAuditoria(linhas, 'comite', 0).problemas, []);
+  });
+});
+
+describe('motor do plano: retomada da execução na etapa em que parou', () => {
+  const em = (minuto: number) => new Date(Date.UTC(2026, 10, 30, 12, minuto));
+  const linha = (etapa: string, status: string, rodada: number, minuto: number, extra: Record<string, unknown> = {}) => ({ metadata: { etapa, status, rodada, ...extra }, occurredAt: em(minuto) });
+
+  it('a retomada zera a conta de repetições da etapa e mantém os problemas da última falha', () => {
+    const linhas = [
+      linha('ajustar', 'adiada', 0, 1, { problemas: ['campo_a (regra)'] }),
+      linha('ajustar', 'adiada', 0, 2, { problemas: ['campo_b (regra)'] }),
+      linha('ajustar', 'falhou', 0, 3, { problemas: ['campo_c (regra)'], truncada: true }),
+      linha('ajustar', 'retomada', 0, 4),
+    ];
+    const estado = estadoDaEtapaNaAuditoria(linhas, 'ajustar', 0);
+    assert.equal(estado.repeticoes, 0);
+    assert.deepEqual(estado.problemas.map((p) => p.texto), ['campo_c (regra)']);
+    assert.equal(estado.truncada, true);
+  });
+
+  it('repetições depois da retomada voltam a contar, e sem retomada a falha final não entrega problemas', () => {
+    const linhas = [
+      linha('ajustar', 'adiada', 0, 1),
+      linha('ajustar', 'falhou', 0, 2, { problemas: ['campo_c (regra)'] }),
+      linha('ajustar', 'retomada', 0, 3),
+      linha('ajustar', 'adiada', 0, 4, { problemas: ['campo_d (regra)'] }),
+    ];
+    const estado = estadoDaEtapaNaAuditoria(linhas, 'ajustar', 0);
+    assert.equal(estado.repeticoes, 1);
+    assert.deepEqual(estado.problemas.map((p) => p.texto), ['campo_d (regra)']);
+    assert.deepEqual(estadoDaEtapaNaAuditoria(linhas.slice(0, 2), 'ajustar', 0), { repeticoes: 1, problemas: [], truncada: false });
   });
 });
 

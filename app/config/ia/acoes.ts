@@ -83,6 +83,12 @@ export async function definirTetosDaPesquisa(formData: FormData): Promise<void> 
   voltar(await modules().ia.modelos.definirTetosDePesquisa(quem, tetos, await atorAtual()), 'Tetos da pesquisa de mercado atualizados.');
 }
 
+export async function definirRetomada(formData: FormData): Promise<void> {
+  const quem = await quemConfigura();
+  const entrada = { ligada: text(formData, 'ligada') === 'sim', validadeEmDias: Number(text(formData, 'validadeEmDias')) };
+  voltar(await modules().ia.modelos.definirRetomada(quem, entrada, await atorAtual()), 'Retomada da execução atualizada.');
+}
+
 export async function testarModelo(_anterior: EstadoDoTeste, _formData: FormData): Promise<EstadoDoTeste> {
   const quem = await quemConfigura();
   const painel = await modules().ia.modelos.painel(quem);
