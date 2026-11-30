@@ -1637,7 +1637,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
           });
 
     const lido = lerPlano(ajustado.corrente);
-    if (!lido.ok) throw falhaDeIA('saida_invalida', 'plano_corrigido_fora_do_esquema');
+    if (!lido.ok) throw falhaDeIA('saida_invalida', motivoDoPlano('plano_corrigido_fora_do_esquema', lido.error.problemas));
     const planoCorrigido = lido.value;
     if (!planoSemDadoPessoal(planoCorrigido, catalogos, planoBase.intencao.whatsapp).ok) throw falhaDeIA('saida_invalida', 'dado_pessoal_no_plano_corrigido');
     const referencias = referenciasConferidas(planoCorrigido, execucao, await pacoteComAsCitadas(execucao, contexto, planoCorrigido, pacote));
