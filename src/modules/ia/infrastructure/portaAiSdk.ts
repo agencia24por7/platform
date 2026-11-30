@@ -303,7 +303,7 @@ export function fontesConsultadas(fontes: readonly { readonly sourceType?: strin
   return [...vistas.values()];
 }
 
-export type BuscadorHttp = (entrada: string, opcoes: RequestInit) => Promise<Response>;
+export type BuscadorHttp = (url: string, opcoes: RequestInit) => Promise<Response>;
 export type FonteBruta = { readonly sourceType?: string; readonly url?: string; readonly title?: string };
 
 const HOST_DO_REDIRECIONAMENTO_DO_GOOGLE = 'vertexaisearch.cloud.google.com';
@@ -563,7 +563,7 @@ async function gerarEmJsonLivre<S>(pedido: PedidoInterno<S>, fabricar: FabricaDe
   };
 }
 
-export function criarPortaAiSdk(fabricar: FabricaDeModelo = modeloDoFornecedor, buscar: BuscadorHttp = (entrada, opcoes) => globalThis.fetch(entrada, opcoes)): PortaDeModelo {
+export function criarPortaAiSdk(fabricar: FabricaDeModelo = modeloDoFornecedor, buscar: BuscadorHttp = (url, opcoes) => globalThis.fetch(url, opcoes)): PortaDeModelo {
   const completoRecusado = new Map<string, RecusaDoEsquema | undefined>();
   const lembrarRecusa = (chave: string | null, recusa: RecusaDoEsquema | undefined) => {
     if (chave === null) return;

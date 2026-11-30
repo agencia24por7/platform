@@ -183,7 +183,7 @@ BEGIN
 
   EXECUTE format('GRANT SELECT ON core.client_market_findings TO %I', papel);
   EXECUTE format('GRANT UPDATE (arquivado_em) ON core.client_market_findings TO %I', papel);
-  GRANT INSERT ON core.client_market_findings TO orla_worker;
+  EXECUTE format('GRANT INSERT ON core.client_market_findings TO %I', papel);
 END $$;
 
 CREATE OR REPLACE FUNCTION core.market_research_run_escrita()
@@ -316,7 +316,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION core.client_market_finding_escrita IS
-  'BEFORE INSERT OR UPDATE de core.client_market_findings, sem SECURITY DEFINER. INSERT so pelo worker (o app nem tem o privilegio), com organizacao e cliente iguais aos da sessao; observado_em nao passa de amanha (America/Sao_Paulo). UPDATE so aceita arquivar, uma vez, por pessoa com papel owner, admin ou operator (o worker herda o papel do app e por isso tambem passa pelo mesmo gatilho: sem usuario na sessao nao arquiva). Superusuario e dono passam direto (migracao e testes).';
+  'BEFORE INSERT OR UPDATE de core.client_market_findings, sem SECURITY DEFINER. INSERT so pelo worker (o gatilho recusa o app; o privilegio e do papel do app, que o worker herda, ADR 0043), com organizacao e cliente iguais aos da sessao; observado_em nao passa de amanha (America/Sao_Paulo). UPDATE so aceita arquivar, uma vez, por pessoa com papel owner, admin ou operator (o worker herda o papel do app e por isso tambem passa pelo mesmo gatilho: sem usuario na sessao nao arquiva). Superusuario e dono passam direto (migracao e testes).';
 
 DROP TRIGGER IF EXISTS client_market_findings_escrita ON core.client_market_findings;
 CREATE TRIGGER client_market_findings_escrita BEFORE INSERT OR UPDATE ON core.client_market_findings
