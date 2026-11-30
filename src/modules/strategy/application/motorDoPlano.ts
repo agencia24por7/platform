@@ -197,12 +197,17 @@ const CODIGO_DA_FALHA_DE_IA: Readonly<Record<CodigoDeErroDeIA, CodigoDeErroDaExe
 
 const ESTADOS_FINAIS = ['concluida', 'falhou', 'cancelada'];
 
-const esquemaDoGateDoModelo = z.strictObject({
-  resultado: z.enum(['aprovado', 'reprovado']),
-  problemas: z
-    .array(z.strictObject({ trecho: z.string().min(1).max(80), problema: z.string().min(1).max(300) }))
-    .max(MAXIMO_DE_PROBLEMAS_DO_GATE),
-});
+export const esquemaDoGateDoModelo = z
+  .strictObject({
+    resultado: z.enum(['aprovado', 'reprovado']),
+    problemas: z
+      .array(z.strictObject({ trecho: z.string().min(1).max(80), problema: z.string().min(1).max(300) }))
+      .max(MAXIMO_DE_PROBLEMAS_DO_GATE),
+  })
+  .refine((saida) => saida.resultado !== 'reprovado' || saida.problemas.length > 0, {
+    path: ['problemas'],
+    message: 'Gate reprovado exige ao menos um problema.',
+  });
 type SaidaDoGateDoModelo = z.infer<typeof esquemaDoGateDoModelo>;
 
 const esquemaDoAjusteDoGrupo = (indice: number) =>
@@ -455,6 +460,28 @@ function motivoDaFalhaDeIA(erro: { readonly codigo: string; readonly mensagem: s
       return corte < 0 ? problemaDoEsquema(item, '') : problemaDoEsquema(item.slice(0, corte), item.slice(corte + 1));
     });
   return { motivo: `ia:${erro.codigo}:${caminhos}`, problemas };
+}
+
+export function pendenciasDoGate(eventos: readonly EventoDaVersao[]): PendenciaDoGate[] {
+  const ultimo = [...eventos].reverse().find((e) => e.tipo === 'gate');
+  if (!ultimo) return [];
+  const checagens = Array.isArray(ultimo.payload.checagens)
+    ? (ultimo.payload.checagens as { chave?: unknown; resultado?: unknown; motivo?: unknown; onde?: unknown }[])
+    : [];
+  const reprovadas = checagens
+    .filter((c) => c.resultado !== 'aprovado')
+    .map((c): ChecagemReprovada => ({ chave: String(c.chave), motivo: String(c.motivo), onde: Array.isArray(c.onde) ? c.onde.map(String) : [] }));
+  const doCodigo = checagensCorrigiveis({ checagens: reprovadas, modelo: [] }).map((c) => ({
+    texto: `${c.chave}: ${c.motivo}`,
+    grupos: gruposDaPendenciaDoGate(c.chave, c.onde),
+    trechos: [...c.onde],
+  }));
+  const modelo = ultimo.payload.modelo as { problemas?: { trecho?: unknown; problema?: unknown }[] } | null | undefined;
+  const doModelo = (modelo?.problemas ?? []).map((p) => ({
+    texto: `${String(p.trecho)}: ${String(p.problema)}`,
+    grupos: [grupoDoTrecho(String(p.trecho))],
+  }));
+  return [...doCodigo, ...doModelo];
 }
 
 type ProblemaParaCorrigir = { readonly texto: string; readonly secao: string | null; readonly plataforma: string | null };
@@ -1350,27 +1377,6 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     return [...new Set([...gravados, CHAVE_DO_COMITE_OBRIGATORIO])];
   }
 
-  function pendenciasDoGate(eventos: readonly EventoDaVersao[]): PendenciaDoGate[] {
-    const ultimo = [...eventos].reverse().find((e) => e.tipo === 'gate');
-    if (!ultimo) return [];
-    const checagens = Array.isArray(ultimo.payload.checagens)
-      ? (ultimo.payload.checagens as { chave?: unknown; resultado?: unknown; motivo?: unknown; onde?: unknown }[])
-      : [];
-    const doCodigo = checagens
-      .filter((c) => c.resultado !== 'aprovado')
-      .map((c) => ({
-        texto: `${String(c.chave)}: ${String(c.motivo)}`,
-        grupos: gruposDaPendenciaDoGate(String(c.chave), Array.isArray(c.onde) ? c.onde.map(String) : []),
-        trechos: Array.isArray(c.onde) ? c.onde.map(String) : [],
-      }));
-    const modelo = ultimo.payload.modelo as { problemas?: { trecho?: unknown; problema?: unknown }[] } | null | undefined;
-    const doModelo = (modelo?.problemas ?? []).map((p) => ({
-      texto: `${String(p.trecho)}: ${String(p.problema)}`,
-      grupos: [grupoDoTrecho(String(p.trecho))],
-    }));
-    return [...doCodigo, ...doModelo];
-  }
-
   function pendenciasDeFalhas(checagens: readonly ChecagemReprovada[], modelo: readonly ProblemaDoModelo[]): PendenciaDoGate[] {
     const doCodigo = checagens.map((c) => ({
       texto: `${c.chave}: ${c.motivo}`,
@@ -1650,7 +1656,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
           });
 
     const lido = lerPlano(ajustado.corrente);
-    if (!lido.ok) throw falhaDeIA('saida_invalida', 'plano_corrigido_fora_do_esquema');
+    if (!lido.ok) throw falhaDeIA('saida_invalida', motivoDoPlano('plano_corrigido_fora_do_esquema', lido.error.problemas));
     const planoCorrigido = lido.value;
     if (!planoSemDadoPessoal(planoCorrigido, catalogos, planoBase.intencao.whatsapp).ok) throw falhaDeIA('saida_invalida', 'dado_pessoal_no_plano_corrigido');
     const referencias = referenciasConferidas(planoCorrigido, execucao, await pacoteComAsCitadas(execucao, contexto, planoCorrigido, pacote));
