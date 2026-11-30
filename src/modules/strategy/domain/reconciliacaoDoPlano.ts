@@ -1,9 +1,25 @@
 import { dinheiroDeCentavos, somaDeCentavos } from './dinheiro.ts';
 import type { Plano } from './plano.ts';
 
-export type Reconciliacao = { readonly plano: Plano; readonly orcamentoPorCanalRecalculado: boolean; readonly testesDePublicoRemovidos: number };
+export type Reconciliacao = { readonly plano: Plano; readonly orcamentoPorCanalRecalculado: boolean; readonly campanhasEscaladas: boolean; readonly testesDePublicoRemovidos: number };
+
+export const TOLERANCIA_DO_TOTAL_EM_PERCENTUAL = 5n;
 
 const chaveDoCanal = (canal: string, plataforma: string | undefined) => `${canal}/${plataforma ?? ''}`;
+
+function repartir(total: bigint, pesos: readonly bigint[]): bigint[] | null {
+  const somaDosPesos = pesos.reduce((acumulado, peso) => acumulado + peso, 0n);
+  if (somaDosPesos === 0n) return null;
+  const partes = pesos.map((peso) => (peso * total) / somaDosPesos);
+  let resto = total - partes.reduce((acumulado, parte) => acumulado + parte, 0n);
+  const porPeso = pesos.map((_, indice) => indice).sort((a, b) => Number(pesos[b]! - pesos[a]!));
+  for (const indice of porPeso) {
+    if (resto === 0n) break;
+    partes[indice] = partes[indice]! + 1n;
+    resto -= 1n;
+  }
+  return partes;
+}
 
 function porCanalDasCampanhas(plano: Plano): Plano['orcamento']['por_canal'] | null {
   const { por_canal: porCanal } = plano.orcamento;
@@ -13,17 +29,43 @@ function porCanalDasCampanhas(plano: Plano): Plano['orcamento']['por_canal'] | n
     const chave = chaveDoCanal(canal.canal, canal.plataforma);
     canaisPorChave.set(chave, [...(canaisPorChave.get(chave) ?? []), canal.id]);
   }
-  const verbasPorCanal = new Map<string, Plano['campanhas']['campanhas'][number]['verba'][]>();
+  const totalPorChave = new Map<string, bigint>();
   for (const campanha of plano.campanhas.campanhas) {
-    const ids = canaisPorChave.get(chaveDoCanal(campanha.canal, campanha.plataforma));
-    if (ids === undefined || ids.length !== 1) return null;
-    verbasPorCanal.set(ids[0]!, [...(verbasPorCanal.get(ids[0]!) ?? []), campanha.verba]);
+    const chave = chaveDoCanal(campanha.canal, campanha.plataforma);
+    if (!canaisPorChave.has(chave)) return null;
+    totalPorChave.set(chave, (totalPorChave.get(chave) ?? 0n) + BigInt(campanha.verba.centavos));
   }
-  const ordem = [...new Set([...porCanal.map((item) => item.canal_id), ...verbasPorCanal.keys()])];
+  const declarado = new Map(porCanal.map((item) => [item.canal_id, BigInt(item.valor.centavos)]));
+  const valorPorCanal = new Map<string, bigint>();
+  for (const [chave, totalDaChave] of totalPorChave) {
+    const ids = canaisPorChave.get(chave)!;
+    const partes = ids.length === 1 ? [totalDaChave] : repartir(totalDaChave, ids.map((id) => declarado.get(id) ?? 0n));
+    if (partes === null) return null;
+    ids.forEach((id, indice) => valorPorCanal.set(id, partes[indice]!));
+  }
+  const ordem = [...new Set([...porCanal.map((item) => item.canal_id), ...valorPorCanal.keys()])];
   const recalculado = ordem
-    .filter((canalId) => verbasPorCanal.has(canalId))
-    .map((canalId) => ({ canal_id: canalId, valor: dinheiroDeCentavos(somaDeCentavos(verbasPorCanal.get(canalId)!)) }));
+    .filter((canalId) => (valorPorCanal.get(canalId) ?? 0n) > 0n)
+    .map((canalId) => ({ canal_id: canalId, valor: dinheiroDeCentavos(valorPorCanal.get(canalId)!) }));
   return recalculado.length > 12 ? null : recalculado;
+}
+
+export function escalarCampanhasAoTotal(plano: Plano): { readonly plano: Plano; readonly escalado: boolean } {
+  const campanhas = plano.campanhas.campanhas;
+  const total = BigInt(plano.orcamento.total.centavos);
+  const soma = somaDeCentavos(campanhas.map((campanha) => campanha.verba));
+  if (campanhas.length === 0 || soma === 0n || soma === total) return { plano, escalado: false };
+  const diferenca = soma > total ? soma - total : total - soma;
+  if (diferenca * 100n > total * TOLERANCIA_DO_TOTAL_EM_PERCENTUAL) return { plano, escalado: false };
+  const proporcionais = repartir(total, campanhas.map((campanha) => BigInt(campanha.verba.centavos)))!;
+  const escaladas = campanhas.map((campanha, indice) => ({ ...campanha, verba: dinheiroDeCentavos(proporcionais[indice]!) }));
+  return { plano: { ...plano, campanhas: { ...plano.campanhas, campanhas: escaladas } }, escalado: true };
+}
+
+export function reconciliarOrcamento(plano: Plano): { readonly plano: Plano; readonly campanhasEscaladas: boolean; readonly orcamentoPorCanalRecalculado: boolean } {
+  const escalado = escalarCampanhasAoTotal(plano);
+  const porCanal = reconciliarOrcamentoPorCanal(escalado.plano);
+  return { plano: porCanal.plano, campanhasEscaladas: escalado.escalado, orcamentoPorCanalRecalculado: porCanal.recalculado };
 }
 
 export function reconciliarOrcamentoPorCanal(plano: Plano): { readonly plano: Plano; readonly recalculado: boolean } {
@@ -49,7 +91,7 @@ export function removerTestesDePublicoQueContradizemCampanhas(plano: Plano): { r
 }
 
 export function reconciliarRascunho(plano: Plano): Reconciliacao {
-  const orcamento = reconciliarOrcamentoPorCanal(plano);
+  const orcamento = reconciliarOrcamento(plano);
   const testes = removerTestesDePublicoQueContradizemCampanhas(orcamento.plano);
-  return { plano: testes.plano, orcamentoPorCanalRecalculado: orcamento.recalculado, testesDePublicoRemovidos: testes.removidos };
+  return { plano: testes.plano, orcamentoPorCanalRecalculado: orcamento.orcamentoPorCanalRecalculado, campanhasEscaladas: orcamento.campanhasEscaladas, testesDePublicoRemovidos: testes.removidos };
 }

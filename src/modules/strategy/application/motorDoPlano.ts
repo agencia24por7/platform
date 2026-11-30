@@ -88,7 +88,7 @@ import {
   codigosDoPacote,
   esquemaQueAceitaCodigos,
   esquemaQueApara,
-  reconciliarOrcamentoPorCanal,
+  reconciliarOrcamento,
   reconciliarRascunho,
   normalizarReferenciasDeSegmento,
   type CodigosDoPacote,
@@ -880,6 +880,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     const alinhada = alinharSecoesAoCatalogo(midia, catalogo);
     contexto.camposRealocados = (contexto.camposRealocados ?? 0) + alinhada.realocados;
     contexto.valoresNormalizados = (contexto.valoresNormalizados ?? 0) + alinhada.valoresNormalizados;
+    anotarRecuperacao(contexto, 'aConfirmarOmitidos', alinhada.aConfirmarOmitidos);
     return alinhada.midia;
   }
 
@@ -1131,6 +1132,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     if (!lido.ok) throw falhaDeIA('saida_invalida', motivoDoPlano('plano_fora_do_esquema', lido.error.problemas));
     const reconciliado = reconciliarRascunho(lido.value);
     anotarRecuperacao(contexto, 'orcamentoPorCanalRecalculado', reconciliado.orcamentoPorCanalRecalculado ? 1 : 0);
+    anotarRecuperacao(contexto, 'campanhasEscaladas', reconciliado.campanhasEscaladas ? 1 : 0);
     anotarRecuperacao(contexto, 'testesDePublicoRemovidos', reconciliado.testesDePublicoRemovidos);
     const plano = reconciliado.plano;
     if (!planoSemDadoPessoal(plano, catalogos, intencaoConfiavel.whatsapp).ok) throw falhaDeIA('saida_invalida', 'dado_pessoal_no_plano');
@@ -1813,8 +1815,9 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     if (!respostasDoAjusteSemDadoPessoal(validado.data.respostas).ok) throw falhaDeIA('saida_invalida', 'dado_pessoal_no_ajuste');
     const lido = lerPlano(normalizarSegmentosDasSecoes(contexto, ajustado.corrente));
     if (!lido.ok) throw falhaDeIA('saida_invalida', motivoDoPlano('plano_ajustado_fora_do_esquema', lido.error.problemas));
-    const orcamentoReconciliado = reconciliarOrcamentoPorCanal(lido.value);
-    anotarRecuperacao(contexto, 'orcamentoPorCanalRecalculado', orcamentoReconciliado.recalculado ? 1 : 0);
+    const orcamentoReconciliado = reconciliarOrcamento(lido.value);
+    anotarRecuperacao(contexto, 'orcamentoPorCanalRecalculado', orcamentoReconciliado.orcamentoPorCanalRecalculado ? 1 : 0);
+    anotarRecuperacao(contexto, 'campanhasEscaladas', orcamentoReconciliado.campanhasEscaladas ? 1 : 0);
     const planoAjustado = orcamentoReconciliado.plano;
     if (!planoSemDadoPessoal(planoAjustado, catalogos, plano.intencao.whatsapp).ok) throw falhaDeIA('saida_invalida', 'dado_pessoal_no_plano_ajustado');
     const referencias = referenciasConferidas(planoAjustado, execucao, await pacoteComAsCitadas(execucao, contexto, planoAjustado, pacote));

@@ -77,4 +77,11 @@ describe('alinhar a seção do campo à seção do catálogo', () => {
     assert.equal(valores['adset_attr_engaged_video'], 'ok');
     assert.equal(alinhada.valoresNormalizados, 3);
   });
+  it('omite a_confirmar em campo opcional que a API verifica e mantém nos que a toleram', () => {
+    const aConfirmar = (chave: string) => ({ campo: chave, valor: 'a_confirmar', justificativa: 'j', evidencias: [] });
+    const midia = { plataformas: [{ plataforma: 'meta', secoes: [{ secao: 'adset', campos: [aConfirmar('adset_po_pixel_rule'), aConfirmar('adset_po_pixel_id'), campo('adset_name')] }] }] };
+    const { midia: alinhada, aConfirmarOmitidos } = alinharSecoesAoCatalogo(midia, catalogo);
+    assert.equal(aConfirmarOmitidos, 1);
+    assert.deepEqual(alinhada.plataformas[0]!.secoes[0]!.campos.map((c) => c.campo), ['adset_po_pixel_id', 'adset_name']);
+  });
 });

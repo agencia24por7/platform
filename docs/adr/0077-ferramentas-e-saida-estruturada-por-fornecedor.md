@@ -131,3 +131,12 @@ O gate reprovou nos três ciclos por conteúdo que o modelo não corrigia. As ca
 - **Prazo total rígido por chamada de IA.** Três chamadas do `ajustar` levaram 968 a 1.030 segundos (as demais, 14 a 16) e a execução falhou com `ia_tempo` depois de 17 minutos: o `AbortSignal.timeout` do SDK não cortou a conexão travada. `comPrazoTotal` (`portaAiSdk.ts`) corre a chamada contra um temporizador de `tempoMs` mais 5 segundos de margem, aborta o sinal e rejeita com `TimeoutError`, que o adaptador já classifica como indisponível por tempo.
 - **Orçamento por canal.** O recálculo de `por_canal` passa a incluir o canal que tem campanha e não constava no orçamento (a causa provável de a soma por canal ficar 10% abaixo do total) e a tirar o canal sem campanha. Continua exigindo que as campanhas fechem o total, que cada campanha case com um único canal por (canal, plataforma) e no máximo 12 canais.
 - **Segmento desconhecido.** Com um único segmento no plano, a campanha que cita outro id passa para ele (`campanhasReatribuidas`): não há outro destino possível. Com vários segmentos nada é adivinhado e o reparo guiado segue valendo. Teste de público proibido com segmento que não existe é removido e o texto do "não faremos" fica (`testesDePublicoRemovidos`), na redação e no ajuste; se a base tinha o teste, o `nao_faremos_preservado` continua barrando o afrouxamento.
+
+## Orçamento que não fecha e a_confirmar em campo opcional (rodada 24)
+
+A estrutura do plano reprovado na rodada 24 mostrou o que o gate via: total 1.500.000, campanhas somando 1.540.000 e `por_canal` somando 1.275.000 (o total menos a `verba_de_teste`, ou seja, o modelo somou a verba de teste por fora). Duas campanhas Google casavam com dois canais de mesmo tipo e plataforma.
+
+- **Instrução:** campanhas e `por_canal` somam exatamente o total; a `verba_de_teste` está dentro do total.
+- **Campanhas ao total:** quando a soma das campanhas difere do total em até 5%, a verba de cada campanha é escalada proporcionalmente (resto em centavos para as maiores), com contagem em `campanhasEscaladas`. Acima de 5%, nada muda e o Gate reprova. Risco aceito: a divisão entre campanhas muda em até 5% sem o modelo decidir.
+- **`por_canal` pelas campanhas:** vários canais de mesmo tipo e plataforma dividem o total da chave na proporção que o plano declarou para eles. Sem proporção declarada, nada muda.
+- **`a_confirmar` em campo opcional que a API verifica** (ex.: `adset_po_pixel_rule`): o campo é omitido (`aConfirmarOmitidos`). Campo obrigatório ou que tolera `a_confirmar` não é tocado.

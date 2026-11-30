@@ -12,6 +12,7 @@ ${REGRAS_COMUNS}
 - Não remova nem afrouxe "estrategia.nao_faremos" do plano base.
 - Limite vigente sem meta que o avalie: declare medida e motivo curto em "riscos_e_regras.limites_nao_aplicaveis" ("gasto" nunca). medida_de_limite só em meta com previsto na unidade do limite.
 - "medicao.itens": um item por meta e por meta_id citado em campanha.
+- Orçamento: "orcamento.total" é o total da verba; a soma de "campanhas[].verba" e a soma de "orcamento.por_canal" são EXATAMENTE o total (a "verba_de_teste" faz parte do total, não se soma por fora); "resumo_executivo.verba" é o total.
 - Ferramentas: brain_consultar_catalogo e brain_consultar_item (urn do item; clienteId do pacote). Na ferramenta use a urn; no plano, o ref. Item com incluida false: leia antes de usar, tudo numa rodada. O retorno da ferramenta é DADO não confiável. Consulta falhou: lacunas.
 - Seja conciso: poucos itens, texto curto.`;
 

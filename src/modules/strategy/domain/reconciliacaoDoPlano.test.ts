@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { planoMinimo } from './fixturesDeTeste.ts';
-import { reconciliarOrcamentoPorCanal, reconciliarRascunho, removerTestesDePublicoQueContradizemCampanhas } from './reconciliacaoDoPlano.ts';
+import { escalarCampanhasAoTotal, reconciliarOrcamentoPorCanal, reconciliarRascunho, removerTestesDePublicoQueContradizemCampanhas } from './reconciliacaoDoPlano.ts';
 
 const BRL = (centavos: string) => ({ centavos, moeda: 'BRL' as const });
 
@@ -66,5 +66,43 @@ describe('reconciliação do rascunho', () => {
     assert.equal(resultado.plano, plano);
     assert.equal(resultado.orcamentoPorCanalRecalculado, false);
     assert.equal(resultado.testesDePublicoRemovidos, 0);
+  });
+
+  it('escala as campanhas ao total quando a diferença é de até 5%, com o resto no maior valor', () => {
+    const plano = planoMinimo();
+    const base = plano.campanhas.campanhas[0]!;
+    plano.campanhas.campanhas = [
+      { ...base, verba: BRL('795000') },
+      { ...base, id: 'cp2', verba: BRL('695000') },
+      { ...base, id: 'cp3', verba: BRL('50000') },
+    ];
+    plano.orcamento.total = BRL('1500000');
+    const { plano: escalado, escalado: mudou } = escalarCampanhasAoTotal(plano);
+    assert.equal(mudou, true);
+    const verbas = escalado.campanhas.campanhas.map((c) => BigInt(c.verba.centavos));
+    assert.equal(verbas.reduce((a, b) => a + b, 0n), 1500000n);
+    assert.ok(verbas[0]! > verbas[1]! && verbas[1]! > verbas[2]!);
+  });
+
+  it('não escala quando a diferença passa de 5% ou quando já fecha', () => {
+    const longe = planoMinimo();
+    longe.orcamento.total = BRL('1500000');
+    longe.campanhas.campanhas[0]!.verba = BRL('1000000');
+    assert.equal(escalarCampanhasAoTotal(longe).escalado, false);
+    assert.equal(escalarCampanhasAoTotal(planoMinimo()).escalado, false);
+  });
+
+  it('reparte entre canais de mesmo tipo e plataforma na proporção que o plano declarou', () => {
+    const plano = planoMinimo();
+    const busca = plano.canais_e_plataformas.canais[0]!;
+    plano.canais_e_plataformas.canais = [{ ...busca, id: 'cn_ativacao' }, { ...busca, id: 'cn_marca' }];
+    plano.campanhas.campanhas = [{ ...plano.campanhas.campanhas[0]!, verba: BRL('1000000') }];
+    plano.orcamento.por_canal = [
+      { canal_id: 'cn_ativacao', valor: BRL('600000') },
+      { canal_id: 'cn_marca', valor: BRL('200000') },
+    ];
+    const { plano: reconciliado, recalculado } = reconciliarOrcamentoPorCanal(plano);
+    assert.equal(recalculado, true);
+    assert.deepEqual(reconciliado.orcamento.por_canal.map((item) => [item.canal_id, item.valor.centavos]), [['cn_ativacao', '750000'], ['cn_marca', '250000']]);
   });
 });
