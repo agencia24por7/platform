@@ -60,8 +60,8 @@ function saidaTruncada(telemetria: TelemetriaDaChamada): Failure {
   return failure('validation', `${MENSAGEM_DE_SAIDA_INVALIDA}${DETALHE_DE_TRUNCAMENTO}`, detalhesDaTelemetria(telemetria));
 }
 
-function falhaDe(erro: unknown, caminho: TelemetriaDaChamada['caminho'], tetoDeSaida: number, recusa?: RecusaDoEsquema): Failure {
-  const telemetriaDoErro = (finishReason: unknown, usage: { outputTokens?: number } | undefined) => telemetriaDe(caminho, finishReason, usage?.outputTokens, tetoDeSaida, recusa);
+function falhaDe(erro: unknown, caminho: TelemetriaDaChamada['caminho'], recusa?: RecusaDoEsquema): Failure {
+  const telemetriaDoErro = (finishReason: unknown, usage: { outputTokens?: number } | undefined) => telemetriaDe(caminho, finishReason, usage?.outputTokens, recusa);
   const detalhes = detalhesDaTelemetria(telemetriaDoErro(undefined, undefined));
   if (NoObjectGeneratedError.isInstance(erro)) {
     const telemetria = telemetriaDoErro(erro.finishReason, erro.usage);
@@ -161,14 +161,12 @@ function telemetriaDe(
   caminho: TelemetriaDaChamada['caminho'],
   finishReason: unknown,
   tokensDeSaida: number | undefined,
-  tetoDeSaida: number,
   recusaDoEsquema: RecusaDoEsquema | undefined,
 ): TelemetriaDaChamada {
   return {
     caminho,
     finishReason: typeof finishReason === 'string' ? finishReason.replace(/[^a-z_-]/gi, '').slice(0, 30) : 'desconhecido',
     tokensDeSaida: tokensDeSaida ?? 0,
-    tetoDeSaida,
     ...(recusaDoEsquema === undefined ? {} : { recusaDoEsquema }),
   };
 }
@@ -178,7 +176,6 @@ function detalhesDaTelemetria(telemetria: TelemetriaDaChamada): Record<string, s
     caminho: telemetria.caminho,
     finishReason: telemetria.finishReason,
     tokensDeSaida: String(telemetria.tokensDeSaida),
-    tetoDeSaida: String(telemetria.tetoDeSaida),
     ...(telemetria.recusaDoEsquema === undefined ? {} : { recusaDoEsquema: telemetria.recusaDoEsquema }),
   };
 }
@@ -239,7 +236,6 @@ function opcoesComuns<S>(pedido: PedidoAoModelo<S>, fabricar: FabricaDeModelo) {
     ...(pedido.ferramentas.length > 0 && pedido.orcamento.passos > 1
       ? { prepareStep: ({ stepNumber }: { stepNumber: number }) => (stepNumber >= pedido.orcamento.passos - 1 ? { toolChoice: 'none' as const } : undefined) }
       : {}),
-    maxOutputTokens: pedido.orcamento.tokensDeSaida,
     maxRetries: TENTATIVAS_EXTRAS,
     abortSignal: AbortSignal.timeout(pedido.orcamento.tempoMs),
     ...(pedido.raciocinio ? { reasoning: pedido.raciocinio } : {}),
@@ -265,12 +261,11 @@ async function gerarEstruturado<S>(pedido: PedidoAoModelo<S>, fabricar: FabricaD
   return {
     saida: resposta.output,
     uso: usoDaResposta(resposta.usage, resposta.steps.length),
-    telemetria: telemetriaDe(caminho, resposta.finishReason, tokensDeSaida, pedido.orcamento.tokensDeSaida, recusa),
+    telemetria: telemetriaDe(caminho, resposta.finishReason, tokensDeSaida, recusa),
   };
 }
 
 async function gerarEmJsonLivre<S>(pedido: PedidoAoModelo<S>, fabricar: FabricaDeModelo, sistema: string, recusa: RecusaDoEsquema | undefined): Promise<Tentativa<S>> {
-  const teto = pedido.orcamento.tokensDeSaida;
   let texto: string;
   let finishReason: unknown;
   let usage: UsoDoSdk | undefined;
@@ -287,7 +282,7 @@ async function gerarEmJsonLivre<S>(pedido: PedidoAoModelo<S>, fabricar: FabricaD
     finishReason = erro.finishReason;
     usage = erro.usage;
   }
-  const telemetria = telemetriaDe('json_livre', finishReason, usage?.outputTokens, teto, recusa);
+  const telemetria = telemetriaDe('json_livre', finishReason, usage?.outputTokens, recusa);
   if (finishReason === FINALIZACAO_POR_TAMANHO) return { falha: saidaTruncada(telemetria) };
   let bruto: unknown;
   try {
@@ -316,7 +311,6 @@ export function criarPortaAiSdk(fabricar: FabricaDeModelo = modeloDoFornecedor):
 
   return {
     async gerar(pedido) {
-      const teto = pedido.orcamento.tokensDeSaida;
       const impressao = impressaoDoEsquema(pedido.saida);
       const chave = impressao === null ? null : `${pedido.modelo.fornecedor}|${pedido.modelo.modelo}|${impressao}`;
       const relaxado = esquemaRelaxado(pedido.saida);
@@ -330,7 +324,7 @@ export function criarPortaAiSdk(fabricar: FabricaDeModelo = modeloDoFornecedor):
         try {
           return ok(await gerarEstruturado(pedido, fabricar));
         } catch (erro) {
-          if (!fornecedorRecusouOEsquema(erro)) return err(falhaDe(erro, 'estruturado', teto));
+          if (!fornecedorRecusouOEsquema(erro)) return err(falhaDe(erro, 'estruturado'));
           recusa = classeDaRecusa(erro);
           lembrarRecusa(chave, recusa);
           recusado = true;
@@ -341,17 +335,17 @@ export function criarPortaAiSdk(fabricar: FabricaDeModelo = modeloDoFornecedor):
         try {
           return ok(await gerarEstruturado(pedido, fabricar, relaxado, recusa));
         } catch (erro) {
-          if (!fornecedorRecusouOEsquema(erro)) return err(falhaDe(erro, 'estruturado_relaxado', teto, recusa));
+          if (!fornecedorRecusouOEsquema(erro)) return err(falhaDe(erro, 'estruturado_relaxado', recusa));
         }
       }
 
       const sistema = sistemaComEsquema(pedido.sistema, pedido.saida);
-      if (sistema === null) return err(falhaDe(new Error('sem esquema'), 'json_livre', teto, recusa));
+      if (sistema === null) return err(falhaDe(new Error('sem esquema'), 'json_livre', recusa));
       try {
         const tentativa = await gerarEmJsonLivre(pedido, fabricar, sistema, recusa);
         return 'resposta' in tentativa ? ok(tentativa.resposta) : err(tentativa.falha);
       } catch (segundo) {
-        return err(falhaDe(segundo, 'json_livre', teto, recusa));
+        return err(falhaDe(segundo, 'json_livre', recusa));
       }
     },
   };

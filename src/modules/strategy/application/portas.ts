@@ -318,7 +318,6 @@ export type TelemetriaDeIA = {
   readonly caminho: string;
   readonly finishReason: string;
   readonly tokensDeSaida: number;
-  readonly tetoDeSaida: number;
   readonly recusaDoEsquema?: string;
 };
 
@@ -348,7 +347,7 @@ export type PedidoDeIA<T> = {
   readonly dados: unknown;
   readonly prefixoEstavelDosDados?: number;
   readonly esquema: z.ZodType<T>;
-  readonly orcamento: { readonly tokensMaximos: number; readonly tempoMaximoMs: number; readonly elastico?: boolean };
+  readonly orcamento: { readonly tempoMaximoMs: number };
   readonly organizacaoId: string;
   readonly clienteId: string;
   readonly execucaoId: string;

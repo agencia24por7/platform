@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 
 await import('../../brain/testes/ganchos.ts');
 const { createModelosService } = await import('./modelosService.ts');
-const { CONFIGURACAO_PADRAO, bloqueioDoDia, modelosDeTexto, aadDaChave, estadoDaTarefa } = await import('../domain/modelos.ts');
+const { CONFIGURACAO_PADRAO, bloqueioDoDia, reservaDentroDoTeto, modelosDeTexto, aadDaChave, estadoDaTarefa } = await import('../domain/modelos.ts');
 const { ok, err } = await import('../../../shared/result/result.ts');
 const { failure } = await import('../../../shared/result/failure.ts');
 
@@ -282,12 +282,20 @@ describe('recifragem das chaves de IA depois da rotação do KMS (ADR 0064)', ()
 });
 
 describe('teto diário e lista de modelos', () => {
-  it('bloqueia por desligada, por chamadas e por tokens contando a reserva', () => {
+  it('bloqueia por desligada, por chamadas e por tokens só quando não resta folga no teto do cliente', () => {
     const config = { ligada: true, chamadasPorDia: 10, tokensPorDia: 1000 };
-    assert.equal(bloqueioDoDia({ ...config, ligada: false }, { chamadas: 0, tokens: 0 }, 1), 'desligada');
-    assert.equal(bloqueioDoDia(config, { chamadas: 10, tokens: 0 }, 1), 'teto_de_chamadas');
-    assert.equal(bloqueioDoDia(config, { chamadas: 9, tokens: 900 }, 101), 'teto_de_tokens');
-    assert.equal(bloqueioDoDia(config, { chamadas: 9, tokens: 900 }, 100), null);
+    assert.equal(bloqueioDoDia({ ...config, ligada: false }, { chamadas: 0, tokens: 0 }), 'desligada');
+    assert.equal(bloqueioDoDia(config, { chamadas: 10, tokens: 0 }), 'teto_de_chamadas');
+    assert.equal(bloqueioDoDia(config, { chamadas: 9, tokens: 1000 }), 'teto_de_tokens');
+    assert.equal(bloqueioDoDia(config, { chamadas: 9, tokens: 999 }), null);
+  });
+
+  it('a reserva nunca bloqueia chamada que o teto do cliente ainda permite: é limitada à folga que resta', () => {
+    const config = { ligada: true, chamadasPorDia: 10, tokensPorDia: 1000 };
+    assert.equal(reservaDentroDoTeto(config, { chamadas: 0, tokens: 0 }, 48_000), 1000);
+    assert.equal(reservaDentroDoTeto(config, { chamadas: 0, tokens: 900 }, 48_000), 100);
+    assert.equal(reservaDentroDoTeto(config, { chamadas: 0, tokens: 0 }, 500), 500);
+    assert.equal(reservaDentroDoTeto(config, { chamadas: 0, tokens: 999 }, 48_000), 1);
   });
 
   it('lista de modelos: sem repetição, sem modelo que não gera texto, sem id fora do padrão', () => {
