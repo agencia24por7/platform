@@ -271,7 +271,11 @@ export function createPesquisadorService(dependencias: DependenciasDoPesquisador
       dados: briefing.dados,
       instrucaoFinal: briefing.sistema,
       requestId: `pesquisa:${execucao.id}:${lente}`,
-      buscaNaWeb: { maxBuscas: Math.max(1, Math.min(restante, MAXIMO_DE_BUSCAS_POR_LENTE)), dominiosBloqueados: DOMINIOS_BLOQUEADOS },
+      buscaNaWeb: {
+        maxBuscas: Math.max(1, Math.min(restante, MAXIMO_DE_BUSCAS_POR_LENTE)),
+        dominiosBloqueados: DOMINIOS_BLOQUEADOS,
+        fontesDeApoio: sinaisParaOBriefing(sinais).map((sinal) => ({ url: sinal.url, titulo: sinal.titulo })),
+      },
     });
 
     const comFalha = (uso: UsoDaLente, codigoDaFalha?: string): ResultadoDaLente => ({

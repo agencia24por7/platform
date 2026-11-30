@@ -634,9 +634,12 @@ export function criarPortaAiSdk(fabricar: FabricaDeModelo = modeloDoFornecedor, 
       if (erro instanceof BuscaInterrompida) return err({ ...falhaDe(erro.causa, 'busca_na_web'), uso: erro.uso });
       return err(falhaDe(erro, 'busca_na_web'));
     }
-    const vazia = encontrado.buscas === 0 || encontrado.fontes.length === 0 ? pedido.saida.safeParse({ achados: [] }) : null;
+    const apoio = busca.fontesDeApoio ?? [];
+    const vazia = (encontrado.buscas === 0 || encontrado.fontes.length === 0) && apoio.length === 0 ? pedido.saida.safeParse({ achados: [] }) : null;
     if (vazia?.success === true) return ok({ saida: vazia.data, uso: encontrado.uso, fontes: encontrado.fontes });
-    if (encontrado.texto.trim() === '') return err({ ...failure('unavailable', 'A busca na web não devolveu texto.'), uso: encontrado.uso });
+    if (encontrado.texto.trim() === '' && apoio.length === 0) return err({ ...failure('unavailable', 'A busca na web não devolveu texto.'), uso: encontrado.uso });
+    const vistas = new Set(encontrado.fontes.map((fonte) => fonte.url));
+    const fontesDaEstruturacao = [...encontrado.fontes, ...apoio.filter((fonte) => !vistas.has(fonte.url))];
     const restanteMs = Math.max(Math.floor(pedido.orcamento.tempoMs * FRACAO_DO_PRAZO_PARA_A_EXTRACAO), pedido.orcamento.tempoMs - (Date.now() - iniciouEm));
     const sinal = AbortSignal.timeout(restanteMs);
     const { buscaNaWeb: _removida, ...semBusca } = pedido;
@@ -645,7 +648,7 @@ export function criarPortaAiSdk(fabricar: FabricaDeModelo = modeloDoFornecedor, 
       ferramentas: [],
       orcamento: { ...pedido.orcamento, passos: 1 },
       raciocinio: RACIOCINIO_DA_EXTRACAO,
-      dados: dadosDaSegundaFase(pedido.dados, encontrado),
+      dados: dadosDaSegundaFase(pedido.dados, { texto: encontrado.texto, fontes: fontesDaEstruturacao }),
       sinal,
     });
     const usoDaBusca = encontrado.uso;

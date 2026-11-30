@@ -698,6 +698,16 @@ describe('pesquisadorService: sinais coletados', () => {
     assert.match(String(c.pedidos[0]?.instrucaoFinal), /noticias_coletadas/);
   });
 
+  it('entrega à porta as URLs dos sinais como fontes de apoio da fase 2, para a lente valer sem busca nativa', async () => {
+    const c = montar(() => resposta([], []), {
+      coletor: coletorCom([noticia({ url: 'https://news.google.com/rss/articles/NOVA', publicadoEm: '2026-11-01' })]),
+    });
+    await avancar(c);
+    const apoio = c.pedidos[0]?.buscaNaWeb?.fontesDeApoio;
+    assert.equal(apoio?.length, 1);
+    assert.equal(apoio?.[0]?.url.includes('NOVA'), true);
+  });
+
   it('achado que cita um sinal é ancorado, ganha a data e a nota do veículo, não do Google Notícias', async () => {
     const url = 'https://news.google.com/rss/articles/AAA';
     const c = montar(() => resposta([achado({ fonte_url: url, publicado_em: '2020-01-01', fonte_nome: 'Exame' })], []), { coletor: coletorCom([noticia({ url, dominio: 'exame.com', publicadoEm: '2026-08-10' })]) });
