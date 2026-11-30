@@ -210,7 +210,7 @@ const ESTADOS_FINAIS = ['concluida', 'falhou', 'cancelada'];
 const esquemaDoGateDoModelo = z.strictObject({
   resultado: z.enum(['aprovado', 'reprovado']),
   problemas: z
-    .array(z.strictObject({ trecho: z.string().min(1).max(80), problema: z.string().min(1).max(300) }))
+    .array(z.strictObject({ trecho: z.string().min(1).max(80), problema: z.string().min(1).max(300), gravidade: z.enum(['bloqueia', 'aviso']).optional() }))
     .max(MAXIMO_DE_PROBLEMAS_DO_GATE),
 });
 type SaidaDoGateDoModelo = z.infer<typeof esquemaDoGateDoModelo>;
@@ -555,6 +555,11 @@ function dadosComCorrigir(dados: unknown, corrigir: readonly string[]): unknown 
 function falhaDoBanco(erro: ErroDeEstrategia): FalhaDaEtapa {
   if (erro.codigo === 'execucao_perdida') return new FalhaDaEtapa('interno', false, true);
   return new FalhaDaEtapa('interno', false);
+}
+
+export function modeloAprova(modelo: SaidaDoGateDoModelo): boolean {
+  if (modelo.resultado === 'aprovado') return true;
+  return modelo.problemas.length > 0 && modelo.problemas.every((problema) => problema.gravidade === 'aviso');
 }
 
 export function truncarPayloadDoGate(
@@ -2075,7 +2080,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
       modelo = { ...doModelo, problemas: doModelo.problemas.map((p) => ({ ...p, trecho: PADRAO_DO_TRECHO.test(p.trecho) ? p.trecho : trechoDoGateDoModelo(p.trecho) })) };
       if (!problemasDoGateSemDadoPessoal(modelo.problemas).ok) throw falhaDeIA('saida_invalida', 'dado_pessoal_no_gate');
     }
-    const resultado: 'aprovado' | 'reprovado' = veredito.resultado === 'aprovado' && modelo?.resultado === 'aprovado' ? 'aprovado' : 'reprovado';
+    const resultado: 'aprovado' | 'reprovado' = veredito.resultado === 'aprovado' && (modelo === null || modeloAprova(modelo)) ? 'aprovado' : 'reprovado';
     const payload = truncarPayloadDoGate({ ...payloadDoGate(veredito), resultado }, modelo);
     return payload;
   }

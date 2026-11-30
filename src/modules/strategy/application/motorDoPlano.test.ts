@@ -294,6 +294,16 @@ describe('motor do plano: ajuste do Comitê e Gates', () => {
     assert.ok(new TextEncoder().encode(JSON.stringify(payload)).length <= 16_384);
     assert.equal(payload.resultado, 'reprovado');
   });
+
+  it('o Gate por modelo só bloqueia com problema de gravidade bloqueia; só avisos aprovam e ficam como pendência', async () => {
+    const { modeloAprova } = await import('./motorDoPlano.ts');
+    const problema = (gravidade?: 'bloqueia' | 'aviso') => ({ trecho: 'metas_e_metricas', problema: 'x', ...(gravidade === undefined ? {} : { gravidade }) });
+    assert.equal(modeloAprova({ resultado: 'aprovado', problemas: [] }), true);
+    assert.equal(modeloAprova({ resultado: 'reprovado', problemas: [problema('aviso'), problema('aviso')] }), true);
+    assert.equal(modeloAprova({ resultado: 'reprovado', problemas: [problema('aviso'), problema('bloqueia')] }), false);
+    assert.equal(modeloAprova({ resultado: 'reprovado', problemas: [problema()] }), false);
+    assert.equal(modeloAprova({ resultado: 'reprovado', problemas: [] }), false);
+  });
 });
 
 describe('motor do plano: erros de IA e do Brain', () => {
