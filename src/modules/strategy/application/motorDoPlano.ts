@@ -1563,8 +1563,10 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
       if (dadas.length !== esperadas.size) {
         throw falhaDeIA('saida_invalida', `respostas_do_grupo:g${indice}${plataforma ? `:${plataforma}` : ''}:esperadas${esperadas.size}:dadas${dadas.length}`);
       }
-      if (dadas.some((r) => r.decisao !== 'acatado')) {
-        throw falhaDeIA('saida_invalida', `ponto_a_aplicar_nao_acatado:g${indice}${plataforma ? `:${plataforma}` : ''}`);
+      const naoAcatadas = dadas.filter((r) => r.decisao !== 'acatado').length;
+      if (naoAcatadas > 0) {
+        const acumulado = (contexto.recuperacoesDaSaida ??= {});
+        acumulado['pontosNaoAcatados'] = (acumulado['pontosNaoAcatados'] ?? 0) + naoAcatadas;
       }
       return dadas;
     };

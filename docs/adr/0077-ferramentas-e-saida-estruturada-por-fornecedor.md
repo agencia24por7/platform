@@ -99,3 +99,8 @@ Nas rodadas 16 (Flash) e 17 (Pro na redação), nenhum plano concluiu. As falhas
 
 - No `ajustar`, o modelo devolveu uma resposta a mais que os pontos pedidos (`esperadas3:dadas4`, quatro vezes) e a regra exigia contagem exata. Agora o servidor descarta resposta de ponto que não foi pedido e resposta repetida, e só falha se faltar resposta de ponto esperado ou se algum ponto a aplicar não for `acatado`. A contagem vai para `recuperacoesDaSaida.respostasExcedentes`. Risco: o modelo ter respondido a um ponto errado no lugar do certo; a falta do esperado continua reprovando.
 - "Segmento inexistente", "Meta inexistente" e "Canal inexistente" passam a listar até 12 ids válidos do plano, para o reparo escolher um em vez de inventar outro (três tentativas de redação falharam assim).
+
+## Ponto a aplicar devolvido como não acatado (rodada 20)
+
+- O `ajustar` falhou 4 vezes porque o modelo respondeu `nao_acatado` a ponto que o juiz mandou aplicar, e o motor recusava a resposta inteira. Agora a resposta honesta do modelo (com o motivo) é mantida e a contagem vai para `recuperacoesDaSaida.pontosNaoAcatados`; o motor não reescreve a decisão para `acatado`.
+- A proteção que continua valendo: `validarAjuste` reprova o ajuste quando uma pendência obrigatória volta não acatada, e o gate roda depois sobre o plano ajustado. Risco aceito: um ponto do juiz que não é pendência obrigatória segue como não acatado, visível no evento de ajuste, em vez de travar o plano.
