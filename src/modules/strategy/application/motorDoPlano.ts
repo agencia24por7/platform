@@ -42,6 +42,8 @@ import {
   type CatalogoDeCampos,
   type Plataforma,
   esquemaParecer,
+  esquemaParecerComNota,
+  separarNotaDoParecer,
   PADRAO_DO_TRECHO,
   esquemaRespostaDoAjuste,
   gruposDaPendenciaDoGate,
@@ -119,6 +121,8 @@ import {
   instrucaoDoPlanoDeMidia,
 } from '@/modules/strategy/application/instrucoes/index';
 import { MAXIMO_DE_RESERVAS, type TelemetriaDeIA } from '@/modules/strategy/application/portas';
+import { SEM_REGISTRO_DE_METRICAS, type RegistroDeMetricas } from '@/modules/strategy/application/metricas';
+import { notaValida } from '@/modules/strategy/domain/metricas';
 import type {
   AvaliadorDeLimites,
   CatalogoDeLimites,
@@ -284,6 +288,8 @@ export type DependenciasDoMotor = {
   readonly comitesEmAndamento?: number;
   readonly leaseMs?: number;
   readonly catalogos?: readonly CatalogoDeCampos[];
+  readonly metricas?: RegistroDeMetricas;
+  readonly avisar?: (evento: string, dados: Record<string, unknown>) => void;
 };
 
 export type MotorDoPlano = {
@@ -562,6 +568,7 @@ export function estadoDaEtapaNaAuditoria(linhas: readonly LinhaDaAuditoriaDoPass
 }
 
 export function createMotorDoPlano(deps: DependenciasDoMotor): MotorDoPlano {
+  const metricas = deps.metricas ?? SEM_REGISTRO_DE_METRICAS;
   const { repositorio, executorDeIA, leitorDoBrain, avaliadorDeLimites, audit } = deps;
   const relogio = deps.relogio ?? { agora: () => new Date() };
   const comites = deps.comites ?? COMITES;
@@ -1090,13 +1097,20 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     const chave = `${execucao.id}:deliberacao:${comite.chave}:0:${membro.chave}`;
     const chamar = () =>
       limitar(() =>
-        executarIA(execucao, contexto, comite.tarefa as TarefaDeIA, INSTRUCAO_COMUM_DOS_MEMBROS, dados, esquemaParecerDeMembro, chave, codigos, {
+        executarIA(execucao, contexto, comite.tarefa as TarefaDeIA, INSTRUCAO_COMUM_DOS_MEMBROS, dados, esquemaParecerComNota, chave, codigos, {
           instrucaoFinal: instrucaoFinalDoMembro(comite, membro),
           ...(coorte.prefixoEstavel > 0 ? { prefixoEstavelDosDados: coorte.prefixoEstavel } : {}),
         }),
       );
-    const bruto = await (coorte.prefixoEstavel > 0 ? aposAquecer(chamar) : chamar());
+    const comNota = await (coorte.prefixoEstavel > 0 ? aposAquecer(chamar) : chamar());
     contagem.chamadas += 1;
+    let separado: ReturnType<typeof separarNotaDoParecer>;
+    try {
+      separado = separarNotaDoParecer(comNota);
+    } catch {
+      throw falhaDeIA('saida_invalida', 'parecer_invalido_apos_normalizar');
+    }
+    const { parecer: bruto, nota } = separado;
     const urns = new Set(pacote.entradas.map((e) => e.urn));
     const parecer: ParecerDeMembro = {
       ...bruto,
@@ -1109,6 +1123,11 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     };
     if (!parecerSemDadoPessoal(parecer).ok) throw falhaDeIA('saida_invalida', 'dado_pessoal_no_parecer');
     const gravada = await gravarDeliberacao(execucao, contexto, versao, comite, 0, membro.chave, parecer);
+    if (nota !== null && notaValida(nota)) {
+      await metricas
+        .registrarNota({ organizationId: execucao.organizationId, clientId: execucao.clientId, planoId: execucao.planoId, execucaoId: execucao.id, versaoId: versao.id, comite: comite.chave, membro: membro.chave, nota })
+        .catch(() => undefined);
+    }
     return lerGuardada(esquemaParecerDeMembro, gravada);
   }
 
@@ -1794,7 +1813,24 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     };
   }
 
+  async function medirUso(execucao: Execucao, contexto: Contexto): Promise<void> {
+    const uso = contexto.uso;
+    if (uso === undefined || uso.chamadas === 0) return;
+    await metricas
+      .registrarUso({
+        organizationId: execucao.organizationId,
+        clientId: execucao.clientId,
+        planoId: execucao.planoId,
+        execucaoId: execucao.id,
+        versaoId: null,
+        uso: { chamadas: uso.chamadas, tokensEntrada: uso.tokensDeEntrada, tokensEntradaCache: uso.tokensDeEntradaEmCache, tokensSaida: uso.tokensDeSaida },
+        msDeIa: uso.msDeIA,
+      })
+      .catch(() => undefined);
+  }
+
   async function falhar(execucao: Execucao, falha: FalhaDaEtapa, ficha: number, contexto: Contexto): Promise<ResultadoDoPasso> {
+    await medirUso(execucao, contexto);
     const reintentar = falha.transitoria && execucao.falhas + 1 < maximoDeFalhasTransitorias && (await estadoDaEtapa(execucao)).repeticoes < repeticoesPorEtapa;
     const mudanca: MudancaDaExecucao = reintentar
       ? { status: 'pendente', falhas: execucao.falhas + 1, leaseAte: null }
@@ -1827,10 +1863,19 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     try {
       efeito = await executarEtapa(execucao, contexto);
     } catch (erro) {
+      if (!(erro instanceof FalhaDaEtapa)) {
+        deps.avisar?.('strategy.motor.erro_inesperado', {
+          execucaoId,
+          etapa: execucao.etapa,
+          classe: erro instanceof Error ? erro.name : typeof erro,
+          codigo: typeof (erro as { code?: unknown } | null)?.code === 'string' ? String((erro as { code: string }).code).slice(0, 20) : undefined,
+        });
+      }
       const falha = erro instanceof FalhaDaEtapa ? erro : new FalhaDaEtapa('interno', true);
       if (falha.perdida) return perdida(organizationId, execucaoId);
       return falhar(execucao, falha, ficha, contexto);
     }
+    await medirUso(execucao, contexto);
     const resultado = await aplicar(execucao, { leaseAte: novoLease(), ...efeito.proximo }, ficha);
     if ('estado' in resultado) return resultado;
     await auditar(execucao, execucao.etapa, resultado.status, { proximaEtapa: resultado.etapa, ...(efeito.contagens ?? {}), ...telemetriaParaAuditar(contexto) });

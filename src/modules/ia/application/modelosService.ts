@@ -21,6 +21,7 @@ import {
   type MotivoDoBloqueio,
   type UsoDoDia,
 } from '../domain/modelos.ts';
+import { tetosDePesquisa, type ConfiguracaoDePesquisaDeIa, type TetosDePesquisa } from '../domain/pesquisa.ts';
 import type { ClasseDeCapacidade, Fornecedor } from '../domain/tarefa.ts';
 import { SEM_MODELO_CONFIGURADO, type Desfecho, type LivroDeUso, type Reserva, type ResolvedorDeModelo } from './execucao.ts';
 
@@ -58,6 +59,9 @@ export type ModelosRepository = {
   configuracao(organizationId: string): Promise<ConfiguracaoDeIa>;
   salvarLigada(organizationId: string, ligada: boolean, userId: string | null): Promise<void>;
   salvarTetos(organizationId: string, tetos: Pick<ConfiguracaoDeIa, 'chamadasPorDia' | 'tokensPorDia'>, userId: string | null): Promise<void>;
+  configuracaoDePesquisa(organizationId: string): Promise<ConfiguracaoDePesquisaDeIa>;
+  salvarPesquisaLigada(organizationId: string, ligada: boolean, userId: string | null): Promise<void>;
+  salvarTetosDePesquisa(organizationId: string, tetos: TetosDePesquisa, userId: string | null): Promise<void>;
   usoDeHoje(organizationId: string): Promise<UsoDoDia>;
   reservar(reserva: Reserva): Promise<{ readonly id: string } | { readonly bloqueio: MotivoDoBloqueio }>;
   concluir(organizationId: string, reservaId: string, desfecho: Desfecho): Promise<void>;
@@ -76,6 +80,7 @@ export type QuemConfigura = { readonly organizationId: string; readonly papelDeQ
 
 export type PainelDeIa = {
   readonly configuracao: ConfiguracaoDeIa;
+  readonly pesquisa: ConfiguracaoDePesquisaDeIa;
   readonly usoDeHoje: UsoDoDia;
   readonly fornecedores: readonly { readonly fornecedor: Fornecedor; readonly chave: ChaveGuardada | null }[];
   readonly chavesDeFornecedorDesligado: readonly ChaveGuardada[];
@@ -93,6 +98,8 @@ export type ModelosService = {
   usarModeloPadrao(quem: QuemConfigura, tarefa: string, ator: Ator): Promise<Result<void, Failure>>;
   ligarOuDesligar(quem: QuemConfigura, ligada: boolean, ator: Ator): Promise<Result<void, Failure>>;
   definirTetos(quem: QuemConfigura, tetos: unknown, ator: Ator): Promise<Result<void, Failure>>;
+  ligarOuDesligarPesquisa(quem: QuemConfigura, ligada: boolean, ator: Ator): Promise<Result<void, Failure>>;
+  definirTetosDePesquisa(quem: QuemConfigura, tetos: unknown, ator: Ator): Promise<Result<void, Failure>>;
   readonly resolver: ResolvedorDeModelo;
   readonly livro: LivroDeUso;
   recifrar(versaoPrimaria: string, limite: number): Promise<ContagemDeRecifragem>;
@@ -111,6 +118,7 @@ export type DependenciasDosModelos = {
 
 const MUITAS_TENTATIVAS = failure('rate_limited', 'Muitas tentativas de guardar chave. Aguarde alguns minutos.');
 const SEM_PERMISSAO = failure('forbidden', 'Só quem administra a organização configura a IA.');
+const SO_RESPONSAVEL_DA_PESQUISA = failure('forbidden', 'Só quem responde pela organização muda os tetos da pesquisa de mercado.');
 const SO_RESPONSAVEL = failure('forbidden', 'Só quem responde pela organização muda os tetos de uso.');
 const FORNECEDOR_INVALIDO = failure('validation', 'Fornecedor de modelo desconhecido ou não habilitado.');
 const COFRE_INDISPONIVEL = failure('unavailable', 'O cofre não respondeu. Sem ele a chave não tem onde morar em segurança.');
@@ -156,15 +164,17 @@ export function createModelosService(deps: DependenciasDosModelos): ModelosServi
   return {
     async painel(quem) {
       if (!canAdminister(quem.papelDeQuemAge)) return err(SEM_PERMISSAO);
-      const [chaves, escolhas, configuracao, usoDeHoje] = await Promise.all([
+      const [chaves, escolhas, configuracao, pesquisa, usoDeHoje] = await Promise.all([
         deps.repositorio.chaves(quem.organizationId),
         deps.repositorio.escolhas(quem.organizationId),
         deps.repositorio.configuracao(quem.organizationId),
+        deps.repositorio.configuracaoDePesquisa(quem.organizationId),
         deps.repositorio.usoDeHoje(quem.organizationId),
       ]);
       const vivas = chaves.filter((chave) => deps.fornecedores.includes(chave.fornecedor));
       return ok({
         configuracao,
+        pesquisa,
         usoDeHoje,
         fornecedores: deps.fornecedores.map((fornecedor) => ({
           fornecedor,
@@ -267,6 +277,22 @@ export function createModelosService(deps: DependenciasDosModelos): ModelosServi
       if (!lidos.success) return err(failure('validation', 'Tetos fora do intervalo permitido.'));
       await deps.repositorio.salvarTetos(quem.organizationId, lidos.data, ator.userId);
       await auditar(quem, ator, 'ia.tetos_definidos', lidos.data);
+      return ok(undefined);
+    },
+
+    async ligarOuDesligarPesquisa(quem, ligada, ator) {
+      if (!canAdminister(quem.papelDeQuemAge)) return err(SEM_PERMISSAO);
+      await deps.repositorio.salvarPesquisaLigada(quem.organizationId, ligada, ator.userId);
+      await auditar(quem, ator, ligada ? 'ia.pesquisa_ligada' : 'ia.pesquisa_desligada', {});
+      return ok(undefined);
+    },
+
+    async definirTetosDePesquisa(quem, tetos, ator) {
+      if (quem.papelDeQuemAge !== 'owner') return err(SO_RESPONSAVEL_DA_PESQUISA);
+      const lidos = tetosDePesquisa.safeParse(tetos);
+      if (!lidos.success) return err(failure('validation', 'Tetos da pesquisa de mercado fora do intervalo permitido.'));
+      await deps.repositorio.salvarTetosDePesquisa(quem.organizationId, lidos.data, ator.userId);
+      await auditar(quem, ator, 'ia.pesquisa_tetos_definidos', lidos.data);
       return ok(undefined);
     },
 

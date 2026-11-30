@@ -7,3 +7,4 @@ fato_search_console_tipo_diario
 stg_search_console_tipo_diario
 vw_search_console_tipo_diario
 gov_cobertura_cliente
+gov_apify_chamadas

@@ -7,11 +7,12 @@ import { MensagemDaUrl } from '@/../app/_components/MensagemDaUrl';
 import { Shell } from '@/../app/_components/Shell';
 import { ConfirmarAcao } from '@/../app/clientes/[id]/_componentes/ConfirmarAcao';
 import { TesteDeModelo } from '@/../app/config/ia/TesteDeModelo';
-import { atualizarModelos, definirTetos, escolherModelo, escolherModeloDoComite, guardarChave, ligarOuDesligar, ligarOuDesligarComite, removerChave } from '@/../app/config/ia/acoes';
+import { atualizarModelos, definirTetos, escolherModelo, escolherModeloDoComite, definirTetosDaPesquisa, guardarChave, ligarOuDesligar, ligarOuDesligarComite, ligarOuDesligarPesquisa, removerChave } from '@/../app/config/ia/acoes';
 import { modules } from '@/composition';
 import { ROTULO_DO_FORNECEDOR } from '@/modules/ia/domain/modelos';
 import { TESTE_DE_MODELO } from '@/modules/ia/domain/tarefasInternas';
 import type { ClasseDeCapacidade } from '@/modules/ia/domain/tarefa';
+import { visaoDaPesquisa } from '@/modules/ia/interface/pesquisaNaConfiguracao';
 import { apresentarChaveDoFornecedor, apresentarEstadoDaTarefa, apresentarLigada } from '@/modules/ia/interface/apresentacao';
 import { canAdminister } from '@/modules/identity/domain/user';
 import { VALOR_DO_MODELO_PADRAO, tarefasForaDosComites, visaoDosComites } from '@/modules/strategy/interface/comitesNaConfiguracao';
@@ -49,6 +50,7 @@ export default async function InteligenciaArtificialPage({
   const comChave = fornecedores.filter((item) => item.chave !== null);
   const testeConfigurado = tarefas.some((tarefa) => tarefa.chave === TESTE_DE_MODELO.chave && tarefa.escolha !== null);
   const estadoLigada = apresentarLigada(configuracao.ligada);
+  const pesquisa = visaoDaPesquisa({ configuracao: painel.value.pesquisa, papel: ctx.role });
 
   return (
     <Shell title="Inteligência artificial" organization={organization} active="/config">
@@ -391,6 +393,72 @@ export default async function InteligenciaArtificialPage({
           ) : (
             <div className="config-bloco">
               <p className="card__ajuda">Só quem responde pela organização muda os tetos.</p>
+            </div>
+          )}
+        </section>
+
+        <section className="card" aria-labelledby="t-pesquisa">
+          <h2 className="card__head card__title" id="t-pesquisa">
+            Pesquisa de mercado
+          </h2>
+          <div className="card__body">
+            <div className="row">
+              <EstadoComIcone estado={pesquisa.estado} />
+              <p className="card__ajuda">{pesquisa.estado.explicacao}</p>
+            </div>
+            <p className="card__ajuda">{pesquisa.aviso}</p>
+            {pesquisa.podeLigarOuDesligar ? (
+              <div className="acoes">
+                {pesquisa.acaoDoInterruptor.ligar ? (
+                  <form action={ligarOuDesligarPesquisa}>
+                    <input type="hidden" name="ligada" value="sim" />
+                    <BotaoDeEnvio className="btn btn--primary" pendente={pesquisa.acaoDoInterruptor.pendente}>
+                      {pesquisa.acaoDoInterruptor.rotulo}
+                    </BotaoDeEnvio>
+                  </form>
+                ) : (
+                  <ConfirmarAcao
+                    gatilho={pesquisa.acaoDoInterruptor.rotulo}
+                    titulo="Desligar a pesquisa de mercado?"
+                    descricao="Nenhuma pesquisa nova roda. Os achados vigentes continuam no Brain até vencerem ou serem arquivados."
+                    confirmar="Desligar a pesquisa"
+                    pendente={pesquisa.acaoDoInterruptor.pendente}
+                    action={ligarOuDesligarPesquisa}
+                    gatilhoClasse="btn"
+                  >
+                    <input type="hidden" name="ligada" value="nao" />
+                  </ConfirmarAcao>
+                )}
+              </div>
+            ) : (
+              <p className="card__ajuda">Só owner ou admin liga ou desliga a pesquisa de mercado.</p>
+            )}
+          </div>
+          {pesquisa.podeEditarTetos ? (
+            <form className="config-bloco form--acoes" action={definirTetosDaPesquisa}>
+              {pesquisa.campos.map((campo) => (
+                <label className="field" key={campo.nome}>
+                  <span className="field__label">{campo.rotulo}</span>
+                  <input className="input" type="number" name={campo.nome} required min={campo.min} max={campo.max} step={1} defaultValue={campo.valor} aria-describedby={`ajuda-${campo.nome}`} />
+                  <span className="field__hint" id={`ajuda-${campo.nome}`}>
+                    {campo.ajuda} {campo.faixa}
+                  </span>
+                </label>
+              ))}
+              <BotaoDeEnvio className="btn" pendente="Salvando…">
+                Salvar tetos da pesquisa
+              </BotaoDeEnvio>
+            </form>
+          ) : (
+            <div className="config-bloco">
+              <p className="card__ajuda">{pesquisa.semPermissaoParaTetos}</p>
+              <ul className="card__ajuda">
+                {pesquisa.campos.map((campo) => (
+                  <li key={campo.nome}>
+                    {campo.rotulo}: {campo.valor}
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
         </section>

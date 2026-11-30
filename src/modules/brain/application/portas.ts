@@ -1,5 +1,6 @@
 import type { EntradaDeConhecimento } from '../domain/conhecimento.ts';
 import type { SinalDeCultura } from '../domain/cultura.ts';
+import type { AchadoDeMercado } from '../domain/mercado.ts';
 import type { JanelaDeDesempenho, ResultadoDaMedicaoDeDesempenho } from '../domain/desempenho.ts';
 import type { InventarioDoCliente } from '../domain/inventario.ts';
 
@@ -39,6 +40,7 @@ export type BrainRepository = {
   gravarCobertura(cliente: ClienteResolvido, medidas: readonly MedidaNova[]): Promise<void>;
   carregarConhecimento(cliente: ClienteResolvido): Promise<readonly EntradaDeConhecimento[]>;
   carregarSinaisDeCultura(cliente: ClienteResolvido, hoje: string): Promise<readonly SinalDeCultura[]>;
+  carregarAchadosDeMercado(cliente: ClienteResolvido, hoje: string): Promise<readonly AchadoDeMercado[]>;
   gravarDesempenho(cliente: ClienteResolvido, medicao: Pick<ResultadoDaMedicaoDeDesempenho, 'linhas' | 'medidos'>): Promise<void>;
 };
 

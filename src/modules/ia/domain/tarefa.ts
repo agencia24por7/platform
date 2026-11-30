@@ -34,6 +34,7 @@ export type Tarefa<S> = {
   readonly orcamento: Orcamento;
   readonly ferramentas: readonly string[];
   readonly raciocinio?: Raciocinio;
+  readonly permiteBuscaNaWeb?: boolean;
 };
 
 const PADRAO_DA_CHAVE = /^[a-z][a-z0-9_]{2,47}$/;
@@ -51,7 +52,7 @@ export function definirTarefa<S>(tarefa: Omit<Tarefa<S>, 'ferramentas'> & { read
     throw new Error(`Tarefa ${tarefa.chave}: instrução vazia ou longa demais.`);
   }
   if (!dentroDoTeto(tarefa.orcamento)) throw new Error(`Tarefa ${tarefa.chave}: orçamento fora do teto (ADR 0063 §7).`);
-  return { ...tarefa, ferramentas: tarefa.ferramentas ?? [] };
+  return { ...tarefa, ferramentas: tarefa.ferramentas ?? [], permiteBuscaNaWeb: tarefa.permiteBuscaNaWeb === true };
 }
 
 export const AVISO_DE_DADO_NAO_CONFIAVEL =

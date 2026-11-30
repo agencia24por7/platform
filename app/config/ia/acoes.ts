@@ -66,6 +66,23 @@ export async function definirTetos(formData: FormData): Promise<void> {
   voltar(await modules().ia.modelos.definirTetos(quem, tetos, await atorAtual()), 'Tetos atualizados.');
 }
 
+export async function ligarOuDesligarPesquisa(formData: FormData): Promise<void> {
+  const quem = await quemConfigura();
+  const ligada = text(formData, 'ligada') === 'sim';
+  voltar(await modules().ia.modelos.ligarOuDesligarPesquisa(quem, ligada, await atorAtual()), ligada ? 'Pesquisa de mercado ligada.' : 'Pesquisa de mercado desligada.');
+}
+
+export async function definirTetosDaPesquisa(formData: FormData): Promise<void> {
+  const quem = await quemConfigura();
+  const tetos = {
+    maxBuscasPorDossie: Number(text(formData, 'maxBuscasPorDossie')),
+    maxTokensPorDossie: Number(text(formData, 'maxTokensPorDossie')),
+    maxDossiesPorDia: Number(text(formData, 'maxDossiesPorDia')),
+    ttlDias: Number(text(formData, 'ttlDias')),
+  };
+  voltar(await modules().ia.modelos.definirTetosDePesquisa(quem, tetos, await atorAtual()), 'Tetos da pesquisa de mercado atualizados.');
+}
+
 export async function testarModelo(_anterior: EstadoDoTeste, _formData: FormData): Promise<EstadoDoTeste> {
   const quem = await quemConfigura();
   const painel = await modules().ia.modelos.painel(quem);

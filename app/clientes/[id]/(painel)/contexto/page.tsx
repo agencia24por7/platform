@@ -2,6 +2,7 @@ import { AvisoEfemero } from '@/../app/clientes/[id]/_componentes/AvisoEfemero';
 import { carregarPainel, primeiro } from '@/../app/clientes/[id]/_dados';
 import { BrainView } from '@/../app/clientes/[id]/(painel)/contexto/brain/BrainView';
 import { Cultura } from '@/../app/clientes/[id]/(painel)/contexto/cultura/Cultura';
+import { Mercado } from '@/../app/clientes/[id]/(painel)/contexto/mercado/Mercado';
 import { Perfil } from '@/../app/clientes/[id]/(painel)/contexto/Perfil';
 import { secaoInicialDoMapa } from '@/modules/clients/domain/painel/enderecos';
 
@@ -24,6 +25,7 @@ export default async function Contexto({
         clienteId={cliente.id}
         depoisDoTopo={<Perfil clienteId={cliente.id} secaoInicial={secaoInicialDoMapa(primeiro(busca['secao']))} campoInicial={primeiro(busca['campo']) ?? null} />}
       />
+      <Mercado clienteId={cliente.id} aberta={primeiro(busca['mercado']) === 'aberto'} />
       <Cultura clienteId={cliente.id} />
     </div>
   );
