@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import type { ZodType } from 'zod';
 import '../../../../shared/testing/registrarAlias.mjs';
 import { MOEDA, UNIDADES, ValorSchema } from '../../../clients/domain/regras/valor.ts';
-import { esquemaVereditoDoJuiz, MAXIMO_DE_PROVAS_POR_VEREDITO } from '../../domain/comite/juiz.ts';
+import { esquemaVereditoDoJuiz, MAXIMO_DE_PONTOS_NO_JUIZ, MAXIMO_DE_PROVAS_POR_VEREDITO } from '../../domain/comite/juiz.ts';
 import { esquemaRespostaDoAjuste } from '../../domain/comite/ajuste.ts';
 import { esquemaIdEstrito } from '../../domain/plano.ts';
 import { COMITES, PERSONAS_DOS_COMITES } from '../../domain/comite/comites.ts';
@@ -145,6 +145,7 @@ describe('contrato: comitê, mesa, juiz e gate', () => {
   it('juiz cita motivo, provas, cópia exata e um veredito por ponto', () => {
     limiteConfere(esquemaVereditoDoJuiz.shape.motivo, texto, numeroDo(JUIZ, /motivo \(até (\d+) caracteres/), 1);
     assert.ok(JUIZ.includes(`até ${MAXIMO_DE_PROVAS_POR_VEREDITO} refs`));
+    assert.ok(JUIZ.includes(`no máximo ${MAXIMO_DE_PONTOS_NO_JUIZ}`));
     for (const trecho of ['copie persona e pontoId exatamente', 'exatamente um veredito por ponto', 'sem repetir nem inventar']) assert.ok(JUIZ.includes(trecho), trecho);
   });
 

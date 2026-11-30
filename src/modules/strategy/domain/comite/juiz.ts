@@ -25,9 +25,7 @@ export const esquemaVereditoDoJuiz = z.strictObject({
 });
 export type VereditoDoJuiz = z.infer<typeof esquemaVereditoDoJuiz>;
 
-export const esquemaSaidaDoJuiz = z
-  .strictObject({ vereditos: z.array(esquemaVereditoDoJuiz).max(MAXIMO_DE_PONTOS_NO_JUIZ) })
-  .refine((saida) => new TextEncoder().encode(JSON.stringify(saida)).length <= TAMANHO_MAXIMO_DO_VEREDITO_BYTES, 'Veredito acima do tamanho máximo.');
+export const esquemaSaidaDoJuiz = z.strictObject({ vereditos: z.array(esquemaVereditoDoJuiz).max(MAXIMO_DE_PONTOS_NO_JUIZ) });
 export type SaidaDoJuiz = z.infer<typeof esquemaSaidaDoJuiz>;
 
 export type PontoParaOJuiz = {
@@ -61,6 +59,16 @@ export function pontosParaJulgar(pareceres: readonly Parecer[], personas: readon
   );
 }
 
+const tamanhoEmBytes = (valor: unknown): number => new TextEncoder().encode(JSON.stringify({ vereditos: valor })).length;
+
+export function caberNoTamanhoDoEvento(vereditos: readonly VereditoDoJuiz[]): VereditoDoJuiz[] {
+  const ajustados = vereditos.map((veredito) => ({ ...veredito }));
+  for (let indice = ajustados.length - 1; indice >= 0 && tamanhoEmBytes(ajustados) > TAMANHO_MAXIMO_DO_VEREDITO_BYTES; indice -= 1) {
+    ajustados[indice] = { ...ajustados[indice]!, prova: [] };
+  }
+  return ajustados;
+}
+
 export type ErroDoJuiz = {
   readonly codigo: 'ponto_sem_veredito' | 'veredito_duplicado' | 'veredito_sem_ponto';
   readonly persona: string;
@@ -85,7 +93,8 @@ export function conferirVereditos(
     if (!vistos.has(chaveDoPontoDoJuiz(ponto.persona, ponto.pontoId))) erros.push({ codigo: 'ponto_sem_veredito', persona: ponto.persona, pontoId: ponto.pontoId });
   }
   if (erros.length > 0) return err(erros);
-  return ok(saida.vereditos.map((veredito) => ({ ...veredito, prova: veredito.prova.filter((urn) => urnsDoPacote.has(urn)).slice(0, MAXIMO_DE_PROVAS_POR_VEREDITO) })));
+  const cortados = saida.vereditos.map((veredito) => ({ ...veredito, prova: veredito.prova.filter((urn) => urnsDoPacote.has(urn)).slice(0, MAXIMO_DE_PROVAS_POR_VEREDITO) }));
+  return ok(caberNoTamanhoDoEvento(cortados));
 }
 
 export type DestinoDoPonto = {
