@@ -35,6 +35,14 @@ function limiteAparavel(definicao: Definicao): number | null {
   return maximo;
 }
 
+function limiteDeItens(definicao: Definicao): number | null {
+  for (const check of (definicao['checks'] as unknown[] | undefined) ?? []) {
+    const interno = (check as { _zod?: { def?: { check?: string; maximum?: number } } })._zod?.def;
+    if (interno?.check === 'max_length' && typeof interno.maximum === 'number') return interno.maximum;
+  }
+  return null;
+}
+
 export function cortarNoLimite(texto: string, maximo: number): string {
   if (texto.length <= maximo) return texto;
   const janela = texto.slice(0, maximo);
@@ -68,8 +76,14 @@ function aparar(esquema: unknown, valor: unknown, contador: ContadorDeAparas, pr
       }
       return saida;
     }
-    case 'array':
-      return Array.isArray(valor) ? valor.map((item) => aparar(definicao['element'], item, contador, profundidade + 1)) : valor;
+    case 'array': {
+      if (!Array.isArray(valor)) return valor;
+      const itens = valor.map((item) => aparar(definicao['element'], item, contador, profundidade + 1));
+      const maximo = limiteDeItens(definicao);
+      if (maximo === null || itens.length <= maximo || definicaoDe(definicao['element'])?.type !== 'string') return itens;
+      contador.textosAparados += itens.length - maximo;
+      return itens.slice(0, maximo);
+    }
     case 'optional':
     case 'nullable':
     case 'default':

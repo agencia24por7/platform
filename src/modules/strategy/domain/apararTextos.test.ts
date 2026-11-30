@@ -52,6 +52,13 @@ describe('apararTextosAoEsquema', () => {
     assert.equal(contador.textosAparados, 3);
   });
 
+  it('lista de textos acima do máximo mantém os primeiros itens', () => {
+    const contador = { textosAparados: 0 };
+    const saida = apararTextosAoEsquema(z.object({ prova: z.array(z.string()).max(2) }), { prova: ['a', 'b', 'c', 'd'] }, contador) as { prova: string[] };
+    assert.deepEqual(saida.prova, ['a', 'b']);
+    assert.equal(contador.textosAparados, 2);
+  });
+
   it('esquemaQueApara faz o valor passar na validação e informa a quantidade', () => {
     let informado = 0;
     const tolerante = esquemaQueApara(esquema, esquema, (quantidade) => { informado = quantidade; });
