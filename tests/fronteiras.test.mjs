@@ -316,6 +316,17 @@ describe('fronteiras entre inquilinos', { concurrency: false }, () => {
       'automation.alertas:INSERT,SELECT,UPDATE',
       'exceção única do ADR 0043: o worker só tem SELECT, INSERT e UPDATE em automation.alertas',
     );
+    assert.equal(
+      dono(
+        `SELECT string_agg(linha, ',' ORDER BY linha) FROM (
+           SELECT table_schema || '.' || table_name || ':' || privilege_type || ':' || count(*) AS linha
+             FROM information_schema.column_privileges
+            WHERE grantee = 'orla_worker' AND table_schema NOT IN ('pg_catalog', 'information_schema') AND NOT (table_schema = 'automation' AND table_name = 'alertas')
+            GROUP BY table_schema, table_name, privilege_type) t`,
+      ),
+      'core.market_research_runs:UPDATE:16,core.strategy_plan_runs:UPDATE:8,core.strategy_production_plans:UPDATE:10',
+      'grants de coluna do worker: só UPDATE nestas três tabelas, com este número de colunas (ADR 0078 para market_research_runs)',
+    );
     assert.equal(umaLinha(dono(`SELECT pg_has_role('orla_worker', 'orla_app', 'USAGE')::text`)), 'true');
     assert.equal(umaLinha(dono(`SELECT pg_has_role('orla_app', 'orla_worker', 'USAGE')::text`)), 'false');
     assert.equal(
