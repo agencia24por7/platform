@@ -30,7 +30,9 @@ const MENSAGEM_DE_SAIDA_INVALIDA = 'O modelo devolveu uma resposta fora do forma
 const PROFUNDIDADE_DA_CAUSA = 5;
 const MAXIMO_DE_PROBLEMAS_NO_DETALHE = 3;
 
-type ProblemaDoEsquema = { readonly path?: readonly PropertyKey[]; readonly code?: unknown };
+type ProblemaDoEsquema = { readonly path?: readonly PropertyKey[]; readonly code?: unknown; readonly message?: unknown };
+
+const MAXIMO_DA_MENSAGEM_DA_REGRA = 160;
 
 function problemasNaCausa(erro: unknown, profundidade = 0): readonly ProblemaDoEsquema[] {
   if (typeof erro !== 'object' || erro === null || profundidade > PROFUNDIDADE_DA_CAUSA) return [];
@@ -53,8 +55,17 @@ function detalheDoEsquema(problemas: readonly ProblemaDoEsquema[]): string {
   return ` [esquema:${itens.join(',')}]`;
 }
 
+function mensagemDaPrimeiraRegra(problemas: readonly ProblemaDoEsquema[]): string | undefined {
+  const primeiro = problemas[0];
+  if (primeiro?.code !== 'custom' || typeof primeiro.message !== 'string') return undefined;
+  const limpa = primeiro.message.replace(/[^\p{L}\p{N} _.,:;'"()/<>=|+\-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, MAXIMO_DA_MENSAGEM_DA_REGRA);
+  return limpa === '' ? undefined : limpa;
+}
+
 function saidaInvalida(problemas: readonly ProblemaDoEsquema[], telemetria?: TelemetriaDaChamada): Failure {
-  return failure('validation', `${MENSAGEM_DE_SAIDA_INVALIDA}${detalheDoEsquema(problemas)}`, telemetria ? detalhesDaTelemetria(telemetria) : undefined);
+  const regra = mensagemDaPrimeiraRegra(problemas);
+  const detalhes = telemetria ? { ...detalhesDaTelemetria(telemetria), ...(regra === undefined ? {} : { primeiroProblema: regra }) } : undefined;
+  return failure('validation', `${MENSAGEM_DE_SAIDA_INVALIDA}${detalheDoEsquema(problemas)}`, detalhes);
 }
 
 function saidaTruncada(telemetria: TelemetriaDaChamada): Failure {
