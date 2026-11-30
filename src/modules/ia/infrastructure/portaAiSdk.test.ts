@@ -535,6 +535,17 @@ describe('adaptador do AI SDK (ADR 0063 §3)', () => {
       assert.deepEqual(r.ok && r.value.saida, { achados: [] });
     });
 
+    it('sem busca feita, mas com fontes de apoio (sinais coletados), roda a fase 2 e estrutura os achados sem declará-las como fonte do fornecedor', async () => {
+      const apoio = [{ url: 'https://noticia.test/a', titulo: 'Notícia A' }];
+      const { porta: p, chamadas } = porta(async (opcoes) => (temFerramenta(opcoes) ? faseUmSemBusca : texto('{"achados":[{"fonte_url":"https://noticia.test/a"}]}')));
+      const r = await p.gerar(comAchados({ buscaNaWeb: { ...busca, fontesDeApoio: apoio } }));
+      assert.equal(r.ok, true);
+      assert.equal(chamadas.length, 3);
+      assert.deepEqual(r.ok && r.value.saida, { achados: [{ fonte_url: 'https://noticia.test/a' }] });
+      assert.deepEqual(r.ok && r.value.fontes, []);
+      assert.equal(JSON.stringify(chamadas[2]).includes('https://noticia.test/a'), true);
+    });
+
     it('com busca feita e nenhuma fonte verificável não roda a fase 2 e devolve fontes vazias', async () => {
       const { porta: p, chamadas } = porta(doisPassos([]));
       const r = await p.gerar(comAchados());
