@@ -51,6 +51,11 @@ A regra geral: só leva prefixo a chamada que tem outra chamada para ler o que e
 - Migração 0155: coluna `cached_input_tokens` (inteiro, padrão 0, não negativo), com `UPDATE` só dessa coluna para o papel do app. A conclusão da reserva grava o menor entre os tokens em cache e os de entrada.
 - O teto diário não muda: continua somando `input_tokens` inteiro. Token lido de cache conta no teto como qualquer outro.
 
+### 7. Formato de id dito ao redator
+- Achado no teste em produção de 2026-11-29 (plano da Credaz, etapa `redigir`): três tentativas seguidas recusadas por `invalid_format` em `publico_alvo.segmentos.0.id` e em `estrategia.nao_faremos.N.teste.valor`. A mesma recusa aparece na trilha de 2026-11-28, antes deste release.
+- Causa: o esquema exige id em `^[a-z][a-z0-9_]{0,31}$` e a instrução do redator nunca dizia o formato. Cada recusa refaz o grupo inteiro e gasta as tentativas da etapa.
+- Decisão: a instrução comum do redator passa a dizer o formato de todo `id` e `_id`, e que `teste` de tipo `publico_proibido` leva o id exato de um segmento ou é omitido. O esquema não afrouxa.
+
 ## Consequências
 - Entrada dos membros: até 35 × 40 KB por rodada passam a ser lidos de cache depois da primeira chamada, no preço de leitura de cache de cada fornecedor. A primeira chamada paga a escrita (na Anthropic, 25% a mais sobre o prefixo).
 - Tempo da etapa `comite`: de um comitê por vez para três, com até seis chamadas simultâneas.
@@ -62,6 +67,7 @@ A regra geral: só leva prefixo a chamada que tem outra chamada para ler o que e
 - Mesas: a parte da rodada vai para depois dos dados e `mesa1` passa a ser o último campo.
 - Redação e ajuste dos grupos de pacote completo: o pedido do grupo vai para depois dos dados, o pacote vem primeiro e as entradas ficam na ordem do pacote (antes, as citadas nas seções já escritas vinham na frente).
 - Production Director: a ordem dos campos dos dados.
+- Redator: duas linhas a mais na instrução comum, com o formato de id.
 
 ## Não verificado
 - Acerto de cache com fornecedor real e o ganho em reais: não há chave neste ambiente. Verifica-se com `scripts/ia-contrato.ts` e pelo campo `uso` do primeiro plano gerado em produção.
