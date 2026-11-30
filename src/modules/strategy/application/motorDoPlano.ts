@@ -1647,9 +1647,6 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
       const alvo = `g${indice}${plataforma ? `:${plataforma}` : ''}`;
       const faltantes = [...esperadas].filter((chave) => !vistas.has(chave));
       const naoAcatadas = dadas.filter((r) => r.decisao !== 'acatado').map((r) => `${r.persona}/${r.pontoId}`);
-      if (process.env['ORLA_DIAGNOSTICO_DO_AJUSTE'] === '1' && naoAcatadas.length > 0) {
-        console.error('DIAGNOSTICO_AJUSTE', alvo, JSON.stringify(dadas.filter((r) => r.decisao !== 'acatado').map((r) => ({ ponto: `${r.persona}/${r.pontoId}`, motivo: r.motivo.slice(0, 140) }))));
-      }
       const problemas = [
         ...faltantes.map((chave) => `Falta a resposta ao ponto ${chave}: responda a todos os pontos pedidos, uma resposta por ponto.`),
         ...naoAcatadas.map((chave) => `O ponto ${chave} é para aplicar: aplique a mudança no plano e responda com decisao "acatado".`),

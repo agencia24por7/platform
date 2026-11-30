@@ -148,7 +148,6 @@ Com o orçamento resolvido, o gate passou a reprovar só por duas checagens e as
 - **`nao_faremos` com `plataforma_proibida` para plataforma que o próprio pedido escolheu.** O modelo traduziu a regra "sem cookies não essenciais" em teste que proíbe a Meta, e o pedido era Meta e Google. Na redação (sem versão base), esse teste é removido e o texto fica (`testesDePlataformaRemovidos`), como já se faz com o de público. Risco: uma regra real do cliente que proíba uma plataforma pedida deixa de ser checada de forma estruturada e passa para o Gate por modelo; a contradição fica visível no texto.
 - **Meta sem item de medição** (a meta criada pelo ajuste para a campanha de marca): o rascunho agora reprova com a mensagem "A meta X não tem item de medição: adicione um item com meta_id X, como_medir e fonte", na redação e, com um reparo guiado, depois de cada grupo do ajuste. A regra não entra no esquema do plano, para não impedir a leitura de versões antigas.
 - **Campo fora do catálogo** (`tg_location_type_description`, `campaign_budget_id`): é removido do plano de mídia e contado (`foraDoCatalogoRemovidos`). Antes ficava para o Gate reprovar, e o reparo não o resolvia; a API não aceitaria o campo de qualquer jeito.
-- **Diagnóstico local:** com `ORLA_DIAGNOSTICO_DO_AJUSTE=1` o motor escreve no log do app o motivo (140 caracteres) das respostas não acatadas de um ponto a aplicar. É só para o E2E local e sai antes do PR.
 
 ## Teste contraditório criado no ajuste e campo inaplicável ao objetivo (rodada 26)
 
