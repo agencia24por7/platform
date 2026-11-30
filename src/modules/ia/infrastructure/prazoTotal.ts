@@ -11,9 +11,9 @@ export async function comPrazoTotal<T>(tempoMs: number, executar: (sinal: AbortS
       rejeitar(erro);
     }, tempoMs + margemMs);
   });
-  const execucao = executar(AbortSignal.any([controle.signal, AbortSignal.timeout(tempoMs)]));
-  execucao.catch(() => undefined);
   try {
+    const execucao = executar(AbortSignal.any([controle.signal, AbortSignal.timeout(tempoMs)]));
+    execucao.catch(() => undefined);
     return await Promise.race([execucao, prazo]);
   } finally {
     clearTimeout(temporizador);

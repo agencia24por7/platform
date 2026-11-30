@@ -21,3 +21,6 @@ A premissa sugerida hoje é uma frase fixa por item. A premissa calculada pelo m
 ## Consequências
 - Cliente sem limites não consegue pedir plano até cadastrá-los; isso é intencional.
 - O motor continua declarando a lacuna de limite ausente quando um plano chega ao Gate sem o limite (por exemplo, limite vencido depois do pedido).
+
+## Risco residual (revisão de segurança)
+- A prontidão conta qualquer limite com medida, de qualquer escopo, e aceita valor vindo de texto. Um teto de gasto só da Meta libera um plano de Google; a falta aparece no Gate como `limites_do_cliente` e o motor a declara como lacuna. Restringir ao escopo global ou da plataforma pedida e exigir valor numérico fica para um ADR próprio, porque muda o que o cliente precisa cadastrar.

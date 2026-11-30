@@ -86,18 +86,23 @@ function tipoDoErroDe(erro: unknown): NonNullable<TelemetriaDaChamada['tipoDoErr
   return 'desconhecido';
 }
 
+function causaDoFornecedor(erro: unknown): unknown {
+  return RetryError.isInstance(erro) && erro.lastError !== undefined ? erro.lastError : erro;
+}
+
 function falhaDe(erro: unknown, caminho: TelemetriaDaChamada['caminho'], recusa?: RecusaDoEsquema): Failure {
+  const causa = causaDoFornecedor(erro);
   const telemetriaDoErro = (finishReason: unknown, usage: { outputTokens?: number } | undefined) => telemetriaDe(caminho, finishReason, usage?.outputTokens, recusa);
-  const status = statusHttpDe(erro);
+  const status = statusHttpDe(causa);
   const detalhes = detalhesDaTelemetria({ ...telemetriaDoErro(undefined, undefined), tipoDoErro: tipoDoErroDe(erro), ...(status === undefined ? {} : { statusHttp: status }) });
   if (NoObjectGeneratedError.isInstance(erro)) {
     const telemetria = telemetriaDoErro(erro.finishReason, erro.usage);
     return erro.finishReason === FINALIZACAO_POR_TAMANHO ? saidaTruncada(telemetria) : saidaInvalida(problemasNaCausa(erro), telemetria);
   }
-  if (APICallError.isInstance(erro)) {
-    if (erro.statusCode === 401 || erro.statusCode === 403) return failure('unauthorized', 'O fornecedor recusou a chave ou o acesso a este modelo.', detalhes);
-    if (erro.statusCode === 404) return failure('not_found', 'O fornecedor não reconhece este modelo.', detalhes);
-    if (erro.statusCode === 429) return failure('rate_limited', 'O fornecedor limitou as chamadas desta chave.', detalhes);
+  if (APICallError.isInstance(causa)) {
+    if (causa.statusCode === 401 || causa.statusCode === 403) return failure('unauthorized', 'O fornecedor recusou a chave ou o acesso a este modelo.', detalhes);
+    if (causa.statusCode === 404) return failure('not_found', 'O fornecedor não reconhece este modelo.', detalhes);
+    if (causa.statusCode === 429) return failure('rate_limited', 'O fornecedor limitou as chamadas desta chave.', detalhes);
     return failure('unavailable', 'O fornecedor de modelo não respondeu como esperado.', detalhes);
   }
   if (erro instanceof Error && (erro.name === 'TimeoutError' || erro.name === 'AbortError')) {

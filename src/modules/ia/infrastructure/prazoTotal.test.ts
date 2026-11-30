@@ -23,6 +23,24 @@ describe('prazo total da chamada', () => {
     );
   });
 
+  it('erro síncrono ao montar a chamada propaga e não deixa temporizador vivo para rejeitar depois', async () => {
+    const soltas: unknown[] = [];
+    const aoSoltar = (motivo: unknown) => soltas.push(motivo);
+    process.on('unhandledRejection', aoSoltar);
+    try {
+      await assert.rejects(
+        comPrazoTotal(10, () => {
+          throw new Error('montagem');
+        }, 10),
+        /montagem/,
+      );
+      await new Promise((resolver) => setTimeout(resolver, 60));
+    } finally {
+      process.off('unhandledRejection', aoSoltar);
+    }
+    assert.deepEqual(soltas, []);
+  });
+
   it('entrega à chamada um sinal que dispara no prazo', async () => {
     let sinalDisparou = false;
     await assert.rejects(

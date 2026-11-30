@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { APICallError } from 'ai';
+import { APICallError, RetryError } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { z } from 'zod';
 
@@ -33,6 +33,17 @@ describe('porta do AI SDK: diagnóstico da falha do fornecedor', () => {
     if (r.ok) return;
     assert.equal(r.error.details?.['statusHttp'], '503');
     assert.equal(r.error.details?.['tipoDoErro'], 'APICallError');
+    assert.equal(JSON.stringify(r.error).includes(CHAVE), false);
+  });
+
+  it('429 depois das repetições do SDK (RetryError) segue classificado como limite de chamadas, com o código HTTP do último erro', async () => {
+    const ultimo = erroDoFornecedor(429);
+    const r = await portaQueFalhaCom(new RetryError({ message: 'falhou', reason: 'maxRetriesExceeded', errors: [ultimo] })).gerar(pedido());
+    assert.equal(r.ok, false);
+    if (r.ok) return;
+    assert.equal(r.error.code, 'rate_limited');
+    assert.equal(r.error.details?.['statusHttp'], '429');
+    assert.equal(r.error.details?.['tipoDoErro'], 'RetryError');
     assert.equal(JSON.stringify(r.error).includes(CHAVE), false);
   });
 

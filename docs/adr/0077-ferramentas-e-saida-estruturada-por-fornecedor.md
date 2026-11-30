@@ -212,3 +212,7 @@ Na rodada 35 o orçamento diário do Google estava certo (111,11 por dia em 90 d
 
 - `gravidade: bloqueia` fica reservada ao que o desenho original do Gate por modelo pretendia: violação de regra ou entrada do cliente, limite declarado como não aplicável sem justificativa e copy que promete o que uma regra proíbe. Incoerência entre seções, conta, soma, orçamento, unidade, id, local, plausibilidade e justificativa são `aviso`, porque somas, orçamentos e ids já têm checagem em código. Os avisos continuam registrados como pendência no evento do Gate e voltam ao ajuste como ponto a considerar.
 - Risco aceito: uma incoerência real que só o modelo veria deixa de bloquear e vira pendência visível. As checagens determinísticas (soma de campanhas, `por_canal`, limites, medição, "não faremos", cobertura da mídia) continuam bloqueando.
+
+## Risco residual (revisão de segurança)
+- A gravidade do Gate por modelo (`bloqueia` ou `aviso`) é escolhida pelo próprio modelo; `reprovado` com todos os problemas em `aviso` vira `aprovado` e os avisos viram pendência. Regra e limite do cliente e copy proibida seguem cobertos pelas checagens determinísticas do Gate, que reprovam por código; a camada do modelo é consultiva além delas.
+- Erros 429 e 5xx chegam do SDK como `RetryError`; a porta classifica pelo último erro (`lastError`) e mantém `tipoDoErro: RetryError`.
