@@ -378,7 +378,7 @@ export const FATOR_ELASTICO_DE_SAIDA = 1.6;
 export const MENSAGEM_DE_TRUNCAMENTO = 'a resposta anterior foi cortada por tamanho: seja mais conciso, mantenha só o pedido';
 const MAXIMO_DE_CHAMADAS_NA_AUDITORIA = 24;
 export const LIMITE_DE_CARACTERES_DO_CORRIGIR = 800;
-const LIMITE_DO_PROBLEMA = 220;
+const LIMITE_DO_PROBLEMA = 300;
 
 type ProblemaBruto = { readonly caminho: string; readonly mensagem: string };
 
@@ -1547,14 +1547,26 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     let chamadas = 0;
     const gruposDePacoteCompleto = [...pontosPorGrupo.keys()].filter((indice) => perfilDoGrupo(indice) === 'completo').length;
 
-    const validarRespostas =(indice: number, plataforma: Plataforma | null, esperadas: ReadonlySet<string>, dadas: readonly RespostaDoAjuste[]) => {
-      const chaves = dadas.map((r) => `${r.persona}/${r.pontoId}`);
-      if (new Set(chaves).size !== chaves.length || chaves.length !== esperadas.size || chaves.some((d) => !esperadas.has(d))) {
-        throw falhaDeIA('saida_invalida', `respostas_do_grupo:g${indice}${plataforma ? `:${plataforma}` : ''}:esperadas${esperadas.size}:dadas${chaves.length}`);
+    const validarRespostas = (indice: number, plataforma: Plataforma | null, esperadas: ReadonlySet<string>, recebidas: readonly RespostaDoAjuste[]): RespostaDoAjuste[] => {
+      const vistas = new Set<string>();
+      const dadas = recebidas.filter((resposta) => {
+        const chave = `${resposta.persona}/${resposta.pontoId}`;
+        if (!esperadas.has(chave) || vistas.has(chave)) return false;
+        vistas.add(chave);
+        return true;
+      });
+      const excedentes = recebidas.length - dadas.length;
+      if (excedentes > 0) {
+        const acumulado = (contexto.recuperacoesDaSaida ??= {});
+        acumulado['respostasExcedentes'] = (acumulado['respostasExcedentes'] ?? 0) + excedentes;
+      }
+      if (dadas.length !== esperadas.size) {
+        throw falhaDeIA('saida_invalida', `respostas_do_grupo:g${indice}${plataforma ? `:${plataforma}` : ''}:esperadas${esperadas.size}:dadas${dadas.length}`);
       }
       if (dadas.some((r) => r.decisao !== 'acatado')) {
         throw falhaDeIA('saida_invalida', `ponto_a_aplicar_nao_acatado:g${indice}${plataforma ? `:${plataforma}` : ''}`);
       }
+      return dadas;
     };
     const esperadasDe = (argumentos: readonly Argumento[]) => new Set(argumentos.flatMap((argumento) => argumento.pontos.map((p) => `${p.persona}/${p.pontoId}`)));
 
@@ -1591,13 +1603,13 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
             codigos,
           );
           chamadas += 1;
-          validarRespostas(indice, plataforma, esperadasDe(argumentos), saida.respostas);
+          const respostasDaPlataforma = validarRespostas(indice, plataforma, esperadasDe(argumentos), saida.respostas);
           const midiaAlinhada = alinharMidia(saida.secoes.plano_de_midia, catalogo, contexto);
           const mesclado = mesclarMidiaDaPlataforma(corrente.plano_de_midia as { plataformas: { plataforma: string }[] } | undefined, midiaAlinhada, intencao.plataformas);
           const problemasDaPlataformaAjustada = problemasDaPlataforma(midiaAlinhada.plataformas[0], catalogo, intencao);
           if (problemasDaPlataformaAjustada.length > 0) throw falhaDeIA('saida_invalida', motivoDaIntegridade(problemasDaPlataformaAjustada.map((mensagem) => ({ caminho: 'plano_de_midia', mensagem }))));
           corrente = { ...corrente, plano_de_midia: mesclado };
-          respostas.push(...saida.respostas);
+          respostas.push(...respostasDaPlataforma);
         }
         continue;
       }
@@ -1626,9 +1638,9 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
         pedido.extras,
       );
       chamadas += 1;
-      validarRespostas(indice, null, esperadasDe(pontos.argumentos), doGrupo.respostas);
+      const respostasDoGrupo = validarRespostas(indice, null, esperadasDe(pontos.argumentos), doGrupo.respostas);
       corrente = { ...corrente, ...doGrupo.secoes };
-      respostas.push(...doGrupo.respostas);
+      respostas.push(...respostasDoGrupo);
     }
     return { corrente, respostas, chamadas };
   }

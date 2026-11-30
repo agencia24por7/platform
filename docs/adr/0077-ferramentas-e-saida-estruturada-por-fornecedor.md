@@ -94,3 +94,8 @@ Nas rodadas 16 (Flash) e 17 (Pro na redação), nenhum plano concluiu. As falhas
 - **Coerência determinística.** `tg_age_max` abaixo de 65 sai quando `adset_targeting_automation` é verdadeiro (`camposIncoerentesRemovidos`); `medida` em lacuna que não é de limite ausente é descartada (`medidasDescartadas`).
 - **Não resolvido por código:** segmento inexistente e campo que não se aplica ao objetivo seguem no reparo guiado, porque pedem decisão de conteúdo.
 - **Lista de textos acima do máximo também é cortada** (rodada 18): `vereditos[].prova` do juiz veio com mais de 3 referências. O corte mantém os primeiros itens e só vale para lista cujo elemento é texto; lista de objetos (pontos, falas) segue com a regra própria de cada uma. A contagem entra em `textosAparados`.
+
+## Resposta excedente no ajuste e ids válidos na mensagem de integridade (rodada 18)
+
+- No `ajustar`, o modelo devolveu uma resposta a mais que os pontos pedidos (`esperadas3:dadas4`, quatro vezes) e a regra exigia contagem exata. Agora o servidor descarta resposta de ponto que não foi pedido e resposta repetida, e só falha se faltar resposta de ponto esperado ou se algum ponto a aplicar não for `acatado`. A contagem vai para `recuperacoesDaSaida.respostasExcedentes`. Risco: o modelo ter respondido a um ponto errado no lugar do certo; a falta do esperado continua reprovando.
+- "Segmento inexistente", "Meta inexistente" e "Canal inexistente" passam a listar até 12 ids válidos do plano, para o reparo escolher um em vez de inventar outro (três tentativas de redação falharam assim).

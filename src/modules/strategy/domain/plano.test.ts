@@ -110,6 +110,7 @@ describe('lerPlano', () => {
     const segmento = planoMinimoBruto();
     segmento.campanhas.campanhas[0]!.segmento_id = 'seg_fantasma';
     assert.ok(problemas(segmento).some((p) => p.includes('Segmento inexistente')));
+    assert.ok(problemas(segmento).some((p) => p.includes('Segmento inexistente') && p.includes('(ids válidos: seg_')));
 
     const meta = planoMinimoBruto();
     meta.campanhas.campanhas[0]!.meta_id = 'm_fantasma';

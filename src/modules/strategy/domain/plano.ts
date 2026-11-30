@@ -618,23 +618,27 @@ function problemasDeIntegridade(plano: SecoesParciaisDoPlano): Problema[] {
   const segmentos = plano.publico_alvo ? new Set(plano.publico_alvo.segmentos.map((s) => s.id)) : null;
   const canais = plano.canais_e_plataformas ? new Set(plano.canais_e_plataformas.canais.map((c) => c.id)) : null;
   const metas = plano.metas_e_metricas ? new Map(plano.metas_e_metricas.metas.map((m) => [m.id, m])) : null;
+  const validos = (ids: Iterable<string> | undefined) => {
+    const lista = [...(ids ?? [])].slice(0, 8).map((id) => ecoSeguro(id));
+    return lista.length === 0 ? '' : ` (ids válidos: ${lista.join(', ')})`;
+  };
 
   plano.comunidades_alvo?.comunidades.forEach((c, i) => {
     if (segmentos && c.segmento_id !== undefined && !segmentos.has(c.segmento_id)) {
-      registrar(['comunidades_alvo', 'comunidades', i, 'segmento_id'], `Segmento inexistente: ${ecoSeguro(c.segmento_id)}.`);
+      registrar(['comunidades_alvo', 'comunidades', i, 'segmento_id'], `Segmento inexistente: ${ecoSeguro(c.segmento_id)}.${validos(segmentos ?? undefined)}`);
     }
   });
   plano.estrategia?.nao_faremos.forEach((n, i) => {
     if (segmentos && n.teste?.tipo === 'publico_proibido' && !segmentos.has(n.teste.valor)) {
-      registrar(['estrategia', 'nao_faremos', i, 'teste', 'valor'], `Segmento inexistente: ${ecoSeguro(n.teste.valor)}.`);
+      registrar(['estrategia', 'nao_faremos', i, 'teste', 'valor'], `Segmento inexistente: ${ecoSeguro(n.teste.valor)}.${validos(segmentos ?? undefined)}`);
     }
   });
   plano.campanhas?.campanhas.forEach((c, i) => {
-    if (segmentos && !segmentos.has(c.segmento_id)) registrar(['campanhas', 'campanhas', i, 'segmento_id'], `Segmento inexistente: ${ecoSeguro(c.segmento_id)}.`);
-    if (metas && !metas.has(c.meta_id)) registrar(['campanhas', 'campanhas', i, 'meta_id'], `Meta inexistente: ${ecoSeguro(c.meta_id)}.`);
+    if (segmentos && !segmentos.has(c.segmento_id)) registrar(['campanhas', 'campanhas', i, 'segmento_id'], `Segmento inexistente: ${ecoSeguro(c.segmento_id)}.${validos(segmentos ?? undefined)}`);
+    if (metas && !metas.has(c.meta_id)) registrar(['campanhas', 'campanhas', i, 'meta_id'], `Meta inexistente: ${ecoSeguro(c.meta_id)}.${validos(metas?.keys())}`);
   });
   plano.orcamento?.por_canal.forEach((p, i) => {
-    if (canais && !canais.has(p.canal_id)) registrar(['orcamento', 'por_canal', i, 'canal_id'], `Canal inexistente: ${ecoSeguro(p.canal_id)}.`);
+    if (canais && !canais.has(p.canal_id)) registrar(['orcamento', 'por_canal', i, 'canal_id'], `Canal inexistente: ${ecoSeguro(p.canal_id)}.${validos(canais ?? undefined)}`);
   });
   const escolhidas = plano.intencao?.plataformas === undefined ? null : new Set<string>(plano.intencao.plataformas);
   if (escolhidas) {
