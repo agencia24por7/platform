@@ -1149,8 +1149,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     const reconciliado = reconciliarRascunho(lido.value);
     anotarRecuperacao(contexto, 'orcamentoPorCanalRecalculado', reconciliado.orcamentoPorCanalRecalculado ? 1 : 0);
     anotarRecuperacao(contexto, 'campanhasEscaladas', reconciliado.campanhasEscaladas ? 1 : 0);
-    anotarRecuperacao(contexto, 'testesDePublicoRemovidos', reconciliado.testesDePublicoRemovidos);
-    anotarRecuperacao(contexto, 'testesDePlataformaRemovidos', reconciliado.testesDePlataformaRemovidos);
+    anotarRecuperacao(contexto, 'testesContraditoriosRemovidos', reconciliado.testesContraditoriosRemovidos);
     const plano = reconciliado.plano;
     if (!planoSemDadoPessoal(plano, catalogos, intencaoConfiavel.whatsapp).ok) throw falhaDeIA('saida_invalida', 'dado_pessoal_no_plano');
     const referencias = referenciasConferidas(plano, execucao, await pacoteComAsCitadas(execucao, contexto, plano, pacote));

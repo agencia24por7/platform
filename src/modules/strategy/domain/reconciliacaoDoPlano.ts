@@ -1,7 +1,8 @@
 import { dinheiroDeCentavos, somaDeCentavos } from './dinheiro.ts';
+import { usosDoPlano, violaTeste } from './gate/naoFaremos.ts';
 import type { Plano } from './plano.ts';
 
-export type Reconciliacao = { readonly plano: Plano; readonly orcamentoPorCanalRecalculado: boolean; readonly campanhasEscaladas: boolean; readonly testesDePublicoRemovidos: number; readonly testesDePlataformaRemovidos: number };
+export type Reconciliacao = { readonly plano: Plano; readonly orcamentoPorCanalRecalculado: boolean; readonly campanhasEscaladas: boolean; readonly testesContraditoriosRemovidos: number };
 
 export const TOLERANCIA_DO_TOTAL_EM_PERCENTUAL = 5n;
 
@@ -107,17 +108,28 @@ export function removerTestesQueProibemPlataformaDoPedido(plano: Plano, podeRemo
   return { plano: { ...plano, estrategia: { ...plano.estrategia, nao_faremos: naoFaremos } }, removidos };
 }
 
+export function removerTestesQueOPlanoViola(plano: Plano, podeRemover: PodeRemoverTeste = qualquer): { readonly plano: Plano; readonly removidos: number } {
+  const usos = usosDoPlano(plano);
+  let removidos = 0;
+  const naoFaremos = plano.estrategia.nao_faremos.map((item) => {
+    const teste = item.teste;
+    if (teste === undefined || !usos.some((uso) => violaTeste(teste, uso)) || !podeRemover(item)) return item;
+    removidos += 1;
+    const { teste: _removido, ...semTeste } = item;
+    return semTeste;
+  });
+  if (removidos === 0) return { plano, removidos };
+  return { plano: { ...plano, estrategia: { ...plano.estrategia, nao_faremos: naoFaremos } }, removidos };
+}
+
 export function reconciliarRascunho(plano: Plano): Reconciliacao {
   const orcamento = reconciliarOrcamento(plano);
-  const testes = removerTestesDePublicoQueContradizemCampanhas(orcamento.plano);
-  const plataformas = removerTestesQueProibemPlataformaDoPedido(testes.plano);
-  return { plano: plataformas.plano, testesDePlataformaRemovidos: plataformas.removidos, orcamentoPorCanalRecalculado: orcamento.orcamentoPorCanalRecalculado, campanhasEscaladas: orcamento.campanhasEscaladas, testesDePublicoRemovidos: testes.removidos };
+  const testes = removerTestesQueOPlanoViola(orcamento.plano);
+  return { plano: testes.plano, orcamentoPorCanalRecalculado: orcamento.orcamentoPorCanalRecalculado, campanhasEscaladas: orcamento.campanhasEscaladas, testesContraditoriosRemovidos: testes.removidos };
 }
 
 export function reconciliarTestesDoAjuste(ajustado: Plano, anterior: Plano): { readonly plano: Plano; readonly removidos: number } {
   const doAnterior = new Map(anterior.estrategia.nao_faremos.map((item) => [item.id, JSON.stringify(item.teste ?? null)]));
   const novoOuAlterado: PodeRemoverTeste = (item) => doAnterior.get(item.id) !== JSON.stringify(item.teste ?? null);
-  const publico = removerTestesDePublicoQueContradizemCampanhas(ajustado, novoOuAlterado);
-  const plataforma = removerTestesQueProibemPlataformaDoPedido(publico.plano, novoOuAlterado);
-  return { plano: plataforma.plano, removidos: publico.removidos + plataforma.removidos };
+  return removerTestesQueOPlanoViola(ajustado, novoOuAlterado);
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { planoMinimo } from './fixturesDeTeste.ts';
-import { escalarCampanhasAoTotal, reconciliarTestesDoAjuste, removerTestesQueProibemPlataformaDoPedido, reconciliarOrcamentoPorCanal, reconciliarRascunho, removerTestesDePublicoQueContradizemCampanhas } from './reconciliacaoDoPlano.ts';
+import { removerTestesQueOPlanoViola, escalarCampanhasAoTotal, reconciliarTestesDoAjuste, removerTestesQueProibemPlataformaDoPedido, reconciliarOrcamentoPorCanal, reconciliarRascunho, removerTestesDePublicoQueContradizemCampanhas } from './reconciliacaoDoPlano.ts';
 
 const BRL = (centavos: string) => ({ centavos, moeda: 'BRL' as const });
 
@@ -65,8 +65,7 @@ describe('reconciliação do rascunho', () => {
     const resultado = reconciliarRascunho(plano);
     assert.equal(resultado.plano, plano);
     assert.equal(resultado.orcamentoPorCanalRecalculado, false);
-    assert.equal(resultado.testesDePublicoRemovidos, 0);
-    assert.equal(resultado.testesDePlataformaRemovidos, 0);
+    assert.equal(resultado.testesContraditoriosRemovidos, 0);
   });
 
   it('escala as campanhas ao total quando a diferença é de até 5%, com o resto no maior valor', () => {
@@ -133,5 +132,17 @@ describe('reconciliação do rascunho', () => {
     assert.equal(removidos, 1);
     assert.deepEqual(plano.estrategia.nao_faremos[0]!.teste, { tipo: 'publico_proibido', valor: 'seg_local' });
     assert.equal(plano.estrategia.nao_faremos[1]!.teste, undefined);
+  });
+
+  it('remove qualquer teste estruturado que as campanhas ou canais do próprio plano violam e mantém o resto', () => {
+    const plano = planoMinimo();
+    plano.estrategia.nao_faremos = [
+      { id: 'nf_busca', texto: 'Sem busca de marca isolada.', teste: { tipo: 'canal_proibido', valor: 'busca' } },
+      { id: 'nf_formato', texto: 'Sem promessa clínica.', teste: { tipo: 'formato_proibido', valor: plano.campanhas.campanhas[0]!.formato } },
+      { id: 'nf_tiktok', texto: 'Sem TikTok.', teste: { tipo: 'plataforma_proibida', valor: 'tiktok' } },
+    ];
+    const { plano: reconciliado, removidos } = removerTestesQueOPlanoViola(plano);
+    assert.equal(removidos, 2);
+    assert.deepEqual(reconciliado.estrategia.nao_faremos.map((i) => [i.id, i.teste === undefined]), [['nf_busca', true], ['nf_formato', true], ['nf_tiktok', false]]);
   });
 });
