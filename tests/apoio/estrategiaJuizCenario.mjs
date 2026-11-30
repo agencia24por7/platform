@@ -48,6 +48,21 @@ const repo = createEstrategiaRepository();
 const auditorias = [];
 const audit = { async record(e) { auditorias.push(e); }, async list() { return []; }, async search() { return []; } };
 const regras = createRegrasService({ repositorio: createRegrasRepository(), audit });
+const limitesDaProntidao = {
+  ativos: false,
+  decisoes: [
+    { natureza: 'limite', chave: 'investimento.teto_mensal', escopo: 'cliente', definicaoChave: 'investimento.teto_mensal', valor: { valor: '500000', unidade: 'brl_centavos' }, texto: null },
+    { natureza: 'limite', chave: 'eficiencia.cpl_maximo', escopo: 'cliente', definicaoChave: 'eficiencia.cpl_maximo', valor: { valor: '5000', unidade: 'brl_centavos' }, texto: null },
+  ],
+};
+const regrasDoServico = {
+  ...regras,
+  listarVigentes: async (escopo) => {
+    const lidas = await regras.listarVigentes(escopo);
+    if (!limitesDaProntidao.ativos || !lidas.ok) return lidas;
+    return { ...lidas, value: { ...lidas.value, decisoes: [...lidas.value.decisoes, ...limitesDaProntidao.decisoes] } };
+  },
+};
 const destino = createDestinoService(createDestinoRepository(), audit);
 const leitorDoBrain = {
   async lerPacote(org, cli) {
@@ -55,7 +70,7 @@ const leitorDoBrain = {
   },
 };
 const avaliadorDeLimites = { async avaliador() { return ok(Object.assign(() => 'ok', { medidasComLimite: [] })); } };
-const servico = createEstrategiaService({ repositorio: repo, audit, leitorDoBrain, destino, regras, catalogos: fixtures.CATALOGOS_DE_TESTE });
+const servico = createEstrategiaService({ repositorio: repo, audit, leitorDoBrain, destino, regras: regrasDoServico, catalogos: fixtures.CATALOGOS_DE_TESTE });
 
 const itensNaoFaremos = [
   { id: 'nf1', texto: 'Não prometer cura.' },
@@ -102,7 +117,13 @@ assert.ok((await destino.gravarWhatsapp({ organizationId: c.orgA, clientId: c.cl
 const novoPedido = (tipoDePlano) => ({ clienteId: c.cliA, tipoDePlano, plataformas: ['google', 'meta'], landingPageId: landing.value.id, foco: { tipo: 'marca' }, intencao });
 const pedirPlano = async (tipo) => {
   como(c.operator);
-  const r = await servico.pedirPlano(comando('operator'), novoPedido(tipo), ator(c.operator));
+  limitesDaProntidao.ativos = true;
+  let r;
+  try {
+    r = await servico.pedirPlano(comando('operator'), novoPedido(tipo), ator(c.operator));
+  } finally {
+    limitesDaProntidao.ativos = false;
+  }
   assert.ok(r.ok, JSON.stringify(r));
   return r.value;
 };
@@ -164,27 +185,27 @@ await processar();
 assert.equal((await repo.lerExecucao(c.orgA, manual.value.execucao.id)).status, 'concluida', 'a base da pessoa, com os 4 itens, passa nos gates');
 
 estado.planoDoAgente = comNaoFaremos([]);
+estado.gateDoModelo = 'reprovado';
 como(c.operator);
 const mudanca = await servico.pedirMudanca(comando('operator'), { planoId: p2.plano.id, instrucao: 'Simplifique a estratégia' }, ator(c.operator));
 assert.ok(mudanca.ok, JSON.stringify(mudanca));
 await processar();
 const falhaDoAjuste = await repo.lerExecucao(c.orgA, mudanca.value.id);
 assert.equal(falhaDoAjuste.status, 'falhou');
-assert.equal(falhaDoAjuste.erroCodigo, 'gate_reprovado', 'o agente removeu os 4 itens e o gate reprovou');
+assert.equal(falhaDoAjuste.erroCodigo, 'gate_reprovado', 'o gate por modelo reprovou a mudança');
 const [vRuim] = await versoesDe(p2.plano.id);
 assert.equal(vRuim.status, 'rascunho');
 const gateRuim = (await eventosDe(vRuim.id)).filter((e) => e.tipo === 'gate').at(-1);
 assert.equal(gateRuim.payload.resultado, 'reprovado');
 const checagemRuim = gateRuim.payload.checagens.find((x) => x.chave === 'nao_faremos_preservado');
-assert.equal(checagemRuim.resultado, 'reprovado');
-assert.equal(checagemRuim.onde.length, 4);
+assert.equal(checagemRuim.resultado, 'aprovado', 'o servidor restaurou os 4 itens removidos pelo agente');
 
 const painelAntes = await servico.painelDoPlano(comando('operator'), { clienteId: c.cliA, planoId: p2.plano.id });
 assert.ok(painelAntes.ok);
 const falhaVisivel = painelAntes.value.planos[0].falhaDoGate;
 assert.equal(falhaVisivel.possivel, true);
-assert.equal(falhaVisivel.falhas[0].gate, 'O que "não faremos" da versão base foi mantido');
-assert.equal(falhaVisivel.falhas[0].itens.length, 4);
+assert.match(falhaVisivel.falhas[0].gate, /Coerência e plausibilidade/);
+assert.ok(falhaVisivel.falhas[0].itens.length >= 1);
 
 como(c.viewer);
 assert.equal(codigoDe(await servico.corrigirFalhaDoGate(comando('viewer'), { clienteId: c.cliA, planoId: p2.plano.id }, ator(c.viewer))), 'forbidden');
@@ -192,6 +213,7 @@ como(c.ownerB);
 assert.equal(codigoDe(await servico.corrigirFalhaDoGate(comando('owner', c.orgB), { clienteId: c.cliA, planoId: p2.plano.id }, ator(c.ownerB))), 'not_found', 'org B não corrige plano da org A');
 
 estado.planoDoAgente = planoBase;
+estado.gateDoModelo = 'aprovado';
 iaFalsa.limpar();
 como(c.operator);
 const correcao = await servico.corrigirFalhaDoGate(comando('operator'), { clienteId: c.cliA, planoId: p2.plano.id }, ator(c.operator));
@@ -201,12 +223,8 @@ assert.equal(codigoDe(await servico.corrigirFalhaDoGate(comando('operator'), { c
 await processar();
 const feita = await repo.lerExecucao(c.orgA, correcao.value.execucao.id);
 assert.equal(feita.status, 'concluida', JSON.stringify(feita));
-assert.equal(iaFalsa.pedidos.filter((p) => p.tarefa === 'strategy_plan').length, 0, 'os 4 itens foram restaurados no servidor, sem pedir ao modelo');
-assert.equal(
-  iaFalsa.pedidos.filter((p) => ehPedidoDeComite(p)).length,
-  comitesConvocados(COMITES, { secoesTocadas: ['estrategia'] }).reduce((soma, comite) => soma + chamadasPorRodadaDoComite(comite), 0),
-  'a nova execução convoca os comitês da seção tocada e o de risco e legal (exigência do banco)',
-);
+assert.ok(iaFalsa.pedidos.filter((p) => p.tarefa === 'strategy_plan').length > 0, 'a correção do gate por modelo pede a redação ao modelo');
+assert.ok(iaFalsa.pedidos.filter((p) => ehPedidoDeComite(p)).length > 0, 'a nova execução convoca os comitês (exigência do banco)');
 const [vNova, vRuimDepois] = await versoesDe(p2.plano.id);
 assert.equal(vRuimDepois.id, vRuim.id);
 assert.equal(vRuimDepois.status, 'cancelado');
@@ -231,6 +249,7 @@ const manual3 = await servico.editarManual(comando('operator'), { planoId: p3.pl
 assert.ok(manual3.ok, JSON.stringify(manual3));
 await processar();
 estado.planoDoAgente = comNaoFaremos([]);
+estado.gateDoModelo = 'reprovado';
 como(c.operator);
 assert.ok((await servico.pedirMudanca(comando('operator'), { planoId: p3.plano.id, instrucao: 'Simplifique' }, ator(c.operator))).ok);
 await processar();

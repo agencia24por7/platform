@@ -8,11 +8,13 @@ export function checarOrcamentoFecha(contexto: ContextoDoGate): ResultadoDaCheca
   const total = centavosDe(plano.orcamento.total);
   const problemas: string[] = [];
 
-  if (somaDeCentavos(plano.campanhas.campanhas.map((c) => c.verba)) !== total) {
-    problemas.push('campanhas (soma diferente do total do orçamento)');
+  const somaDasCampanhas = somaDeCentavos(plano.campanhas.campanhas.map((c) => c.verba));
+  if (somaDasCampanhas !== total) {
+    problemas.push(`campanhas (soma diferente do total do orçamento; campanhas somam ${somaDasCampanhas} centavos e o total é ${total})`);
   }
-  if (plano.orcamento.por_canal.length > 0 && somaDeCentavos(plano.orcamento.por_canal.map((p) => p.valor)) !== total) {
-    problemas.push('orcamento (soma por canal diferente do total)');
+  const somaPorCanal = somaDeCentavos(plano.orcamento.por_canal.map((p) => p.valor));
+  if (plano.orcamento.por_canal.length > 0 && somaPorCanal !== total) {
+    problemas.push(`orcamento (soma por canal diferente do total; canais somam ${somaPorCanal} centavos e o total é ${total})`);
   }
   if (total > centavosDe(plano.intencao.verba)) problemas.push('orcamento (total acima da verba da intenção)');
   if (centavosDe(plano.orcamento.verba_de_teste) > total) problemas.push('orcamento (verba de teste acima do total)');

@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import { catalogoParaModelo } from './compacto.ts';
 import { CATALOGOS_DISPONIVEIS, plataformasComCatalogo } from './disponiveis.ts';
 import { catalogoMeta } from './meta.ts';
-import { esquemaCatalogoDeCampos } from './tipos.ts';
+import { campoAceitaAConfirmar, esquemaCatalogoDeCampos } from './tipos.ts';
 
 describe('catalogo de campos da Meta', () => {
   it('respeita o formato do CatalogoDeCampos', () => {
@@ -37,5 +37,13 @@ describe('catalogo de campos da Meta', () => {
     const compacto = catalogoParaModelo(catalogoMeta);
     assert.ok(JSON.stringify(compacto).length < JSON.stringify(catalogoMeta).length / 2);
     assert.equal(Object.values(compacto.secoes).flat().length, catalogoMeta.campos.length);
+  });
+
+  it('IDs e ativos da plataforma que o plano e o Brain não têm aceitam a_confirmar, e o modelo os vê marcados', () => {
+    const ids = catalogoMeta.campos.filter((campo) => campo.evidenciaDaApi === 'dado_externo_ao_plano').map((campo) => campo.chave);
+    assert.ok(['creative_page_id', 'creative_instagram_user_id', 'adset_po_pixel_id', 'creative_image_hash', 'creative_video_id', 'ad_creative', 'adset_campaign_id', 'ad_adset_id'].every((chave) => ids.includes(chave)));
+    assert.ok(ids.every((chave) => campoAceitaAConfirmar(catalogoMeta.campos.find((campo) => campo.chave === chave)!)));
+    const linhas = catalogoParaModelo(catalogoMeta).secoes.creative!;
+    assert.ok(linhas.find((linha) => linha.startsWith('creative_page_id:'))!.includes('~'));
   });
 });

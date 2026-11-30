@@ -21,6 +21,11 @@ export type FormularioDeNovoPlano = {
   readonly modosDaVerba: readonly OpcaoDoFormulario[];
   readonly selecionados: { readonly tipo: string; readonly landingPage: string; readonly ousadia: string };
   readonly whatsapp: { readonly texto: string; readonly ausente: boolean; readonly link: { readonly rotulo: string; readonly href: string } | null };
+  readonly prontidao: {
+    readonly itens: readonly { readonly chave: string; readonly rotulo: string; readonly motivo: string; readonly comoPreencher: string; readonly sugestao: string }[];
+    readonly indisponivel: boolean;
+    readonly link: { readonly rotulo: string; readonly href: string } | null;
+  };
   readonly semLandingPage: { readonly texto: string; readonly link: { readonly rotulo: string; readonly href: string } } | null;
   readonly podeCriar: boolean;
   readonly chaveDeIdempotencia: string;
@@ -73,6 +78,11 @@ export function formularioDeNovoPlano(modelo: ModeloDeCriacao, valores: CamposBr
     whatsapp: modelo.whatsappAusente
       ? { texto: 'O cliente ainda não tem WhatsApp cadastrado.', ausente: true, link: { rotulo: 'Cadastrar o WhatsApp do cliente', href: destino } }
       : { texto: modelo.whatsapp ?? '', ausente: false, link: null },
+    prontidao: {
+      itens: modelo.prontidao.map((item) => ({ chave: item.chave, rotulo: item.rotulo, motivo: item.motivo, comoPreencher: item.comoPreencher, sugestao: item.sugestao })),
+      indisponivel: modelo.prontidaoIndisponivel,
+      link: modelo.prontidao.length > 0 ? { rotulo: 'Abrir Regras e limites', href: rotaDoCliente(clienteId, 'regras') } : null,
+    },
     semLandingPage: modelo.landingPages.length === 0 ? { texto: 'O cliente ainda não tem landing page cadastrada.', link: { rotulo: 'Cadastrar landing page', href: destino } } : null,
     podeCriar: modelo.podeCriar,
     chaveDeIdempotencia: valores['chaveDeIdempotencia'] ?? modelo.chaveDeIdempotencia,

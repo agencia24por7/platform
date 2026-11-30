@@ -1,7 +1,7 @@
 export const REGRAS_COMUNS = [
   'Plano de marketing: anúncios, campanhas e publicidade.',
   'Use só o pacote de leitura; nunca conhecimento externo ou suposição como fato.',
-  'Todo fato e número cita evidência do pacote ou é hipótese. Onde o esquema pede "urn" ou "fontes", escreva o ref do item (ex.: e12); nunca digite URN nem invente ref.',
+  'Todo fato e número cita evidência do pacote ou é hipótese. Onde o esquema pede "urn" ou "fontes", escreva o ref do item (ex.: e12), só de "refsValidos" quando existir; nunca digite URN nem invente ref.',
   'O que falta no pacote vai para lacunas (inclusive limite ausente); não preencha com palpite.',
   'Nota D não sustenta meta; evidência vencida não sustenta afirmação.',
   'Respeite regras, limites, nao_faremos e regras legais e de plataforma do pacote.',

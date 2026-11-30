@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ValorSchema } from '@/modules/clients/domain/regras/valor';
-import { MAXIMO_DE_PRODUTOS_NO_FOCO, TIPOS_DE_PLANO, dataIsoValida, esquemaId, esquemaIntencaoBase, esquemaPlataformasDoPedido, esquemaUrn } from '@/modules/strategy/domain/index';
+import { MAXIMO_DE_PRODUTOS_NO_FOCO, TIPOS_DE_PLANO, dataIsoValida, esquemaIdEstrito, esquemaIntencaoBase, esquemaPlataformasDoPedido, esquemaUrn } from '@/modules/strategy/domain/index';
 
 export const TAMANHO_MAXIMO_DA_INSTRUCAO = 2000;
 export const TAMANHO_MAXIMO_DO_PEDIDO_BYTES = 7000;
@@ -68,7 +68,7 @@ export const AprovarSugestoesSchema = z.strictObject({
   itens: z
     .array(
       z.strictObject({
-        lacunaId: esquemaId,
+        lacunaId: esquemaIdEstrito,
         valor: z.union([ValorSchema, z.strictObject({ texto: z.string().trim().min(1).max(400) })]).optional(),
       }),
     )

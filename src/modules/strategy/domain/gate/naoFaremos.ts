@@ -3,9 +3,9 @@ import { aprovar, reprovar, type ContextoDoGate, type ResultadoDaChecagem } from
 
 export const CHAVE_NAO_FAREMOS = 'nao_faremos';
 
-type Uso = { readonly onde: string; readonly canal?: string; readonly plataforma?: string; readonly formato?: string; readonly segmento?: string };
+export type Uso = { readonly onde: string; readonly canal?: string; readonly plataforma?: string; readonly formato?: string; readonly segmento?: string };
 
-function usosDoPlano(plano: Plano): Uso[] {
+export function usosDoPlano(plano: Plano): Uso[] {
   const campanhas = plano.campanhas.campanhas.map((c) => ({
     onde: `campanhas/${c.id}`,
     canal: c.canal,
@@ -24,7 +24,7 @@ function usosDoPlano(plano: Plano): Uso[] {
   return [...campanhas, ...canais, ...midia, ...escolhidas];
 }
 
-function violaTeste(teste: TesteEstruturado, uso: Uso): boolean {
+export function violaTeste(teste: TesteEstruturado, uso: Uso): boolean {
   switch (teste.tipo) {
     case 'canal_proibido':
       return uso.canal === teste.valor;

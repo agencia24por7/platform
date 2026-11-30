@@ -25,6 +25,8 @@ const modelo = (sobrescrita: Partial<ModeloDeCriacao> = {}): ModeloDeCriacao => 
   produtosIndisponiveis: false,
   whatsapp: '+5511999998888',
   whatsappAusente: false,
+  prontidao: [],
+  prontidaoIndisponivel: false,
   podeCriar: true,
   chaveDeIdempotencia: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
   ...sobrescrita,

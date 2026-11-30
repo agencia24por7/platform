@@ -322,6 +322,8 @@ export type TelemetriaDeIA = {
   readonly finishReason: string;
   readonly tokensDeSaida: number;
   readonly recusaDoEsquema?: string;
+  readonly statusHttp?: number;
+  readonly tipoDoErro?: string;
   readonly primeiroProblema?: string;
 };
 

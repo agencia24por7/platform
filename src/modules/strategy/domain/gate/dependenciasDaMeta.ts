@@ -54,7 +54,7 @@ export function problemasDeDependenciaDaMeta(valores: Valores, chavesDoCatalogo:
     problemas.push(`${local('adset_daily_budget')} (sem orçamento no conjunto nem na campanha)`);
   }
   if (orcamentosDoConjunto.length > 0 && orcamentosDaCampanha.length > 0) {
-    problemas.push(`${local(orcamentosDoConjunto[0]!)} (orçamento no conjunto e na campanha juntos)`);
+    problemas.push(`${local(orcamentosDoConjunto[0]!)} (orçamento no conjunto e na campanha juntos; mantenha só um nível: remova ${orcamentosDoConjunto.join(', ')} ou remova ${orcamentosDaCampanha.join(', ')})`);
   }
 
   for (const chave of ['adset_daily_budget', 'campaign_daily_budget']) {

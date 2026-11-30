@@ -8,6 +8,12 @@ export type Fornecedor = (typeof FORNECEDORES)[number];
 
 export const FORNECEDORES_PADRAO: readonly Fornecedor[] = ['anthropic', 'google', 'openai'];
 
+const FORNECEDORES_SEM_FERRAMENTA_COM_SAIDA_ESTRUTURADA: ReadonlySet<Fornecedor> = new Set<Fornecedor>(['google']);
+
+export function ferramentasValemParaOFornecedor(fornecedor: Fornecedor): boolean {
+  return !FORNECEDORES_SEM_FERRAMENTA_COM_SAIDA_ESTRUTURADA.has(fornecedor);
+}
+
 export function fornecedoresHabilitados(configurado: string | undefined): readonly Fornecedor[] {
   if (!configurado) return FORNECEDORES_PADRAO;
   const pedidos = configurado.split(',').map((item) => item.trim().toLowerCase());

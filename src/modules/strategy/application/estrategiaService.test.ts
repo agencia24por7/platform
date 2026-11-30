@@ -288,7 +288,7 @@ function criarDestino(opcoes: OpcoesDoDestino = {}): DestinoParaEstrategia {
   };
 }
 
-function montar(opcoes: { brain?: LeitorDoBrain; auditFalha?: boolean; destino?: OpcoesDoDestino } = {}) {
+function montar(opcoes: { brain?: LeitorDoBrain; auditFalha?: boolean; destino?: OpcoesDoDestino; limitesDoCliente?: readonly string[] } = {}) {
   const estado = novoEstado();
   const auditorias: AuditEvent[] = [];
   const service = createEstrategiaService({
@@ -303,6 +303,21 @@ function montar(opcoes: { brain?: LeitorDoBrain; auditFalha?: boolean; destino?:
     },
     leitorDoBrain: opcoes.brain ?? brainOk,
     destino: criarDestino(opcoes.destino),
+    ...(opcoes.limitesDoCliente === undefined
+      ? {}
+      : {
+          regras: {
+            async listarVigentes() {
+              return ok({ decisoes: opcoes.limitesDoCliente!.map((medida) => ({ natureza: 'limite', chave: `limite_${medida}`, escopo: 'global', definicaoChave: `def_${medida}`, valor: { unidade: 'brl_centavos', centavos: '100000', moeda: 'BRL' }, texto: null })), conflitos: [], hash: 'h' } as never);
+            },
+            async listarDefinicoes() {
+              return ok(['gasto', 'custo_por_lead', 'custo_por_aquisicao', 'retorno'].map((medida) => ({ key: `def_${medida}`, medida })) as never);
+            },
+            async registrar() {
+              throw new Error('não usado');
+            },
+          },
+        }),
     catalogos: CATALOGOS_DE_TESTE,
     gerador: { novo: () => `id-${estado.proximoId++}` },
     relogio: { agora: () => new Date('2026-11-25T12:00:00Z') },
@@ -389,6 +404,28 @@ describe('pedirPlano', () => {
     estado.clienteExiste = false;
     const sem = await service.pedirPlano(como('owner'), pedido, ator);
     assert.equal(!sem.ok && sem.error.code, 'not_found');
+  });
+
+  it('sem limite de gasto e de eficiência cadastrados, o pedido não inicia e diz o que preencher antes', async () => {
+    const { service, estado } = montar({ limitesDoCliente: [] });
+    const resultado = await service.pedirPlano(como('admin'), pedido, ator);
+    assert.equal(!resultado.ok && resultado.error.code, 'validation');
+    assert.match(!resultado.ok ? resultado.error.message : '', /Antes de iniciar o plano, preencha em Regras e limites: limite de gasto e limite de custo ou retorno/);
+    assert.equal(!resultado.ok && resultado.error.details?.['codigo'], 'prontidao_incompleta');
+    assert.equal(estado.planos.length, 0);
+  });
+
+  it('o modelo de criação lista o que falta e só libera criar com gasto e um limite de eficiência', async () => {
+    const faltando = montar({ limitesDoCliente: ['gasto'] });
+    const modelo = await faltando.service.modeloDeCriacao(como('admin'), { clienteId: CLIENTE_ID });
+    assert.ok(modelo.ok);
+    assert.deepEqual(modelo.value.prontidao.map((item) => item.chave), ['limite_de_eficiencia']);
+    assert.equal(modelo.value.podeCriar, false);
+    const completo = montar({ limitesDoCliente: ['gasto', 'custo_por_lead'] });
+    const pronto = await completo.service.modeloDeCriacao(como('admin'), { clienteId: CLIENTE_ID });
+    assert.ok(pronto.ok && pronto.value.prontidao.length === 0 && pronto.value.podeCriar);
+    const criado = await completo.service.pedirPlano(como('admin'), pedido, ator);
+    assert.ok(criado.ok);
   });
 
   it('vários planos do mesmo tipo são independentes: cada pedido cria um plano novo com a UTM gerada por código', async () => {

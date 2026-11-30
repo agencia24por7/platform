@@ -56,7 +56,12 @@ import {
   type EventoParaAplicar,
   type FaltaParaAplicar,
   type StatusDaVersao,
+  CODIGO_PRONTIDAO_INCOMPLETA,
+  itensDeProntidao,
+  mensagemDeProntidao,
+  type ItemDeProntidao,
 } from '@/modules/strategy/domain/index';
+import type { Medida } from '@/modules/clients/domain/regras/medida';
 import {
   AprovarSugestoesSchema,
   CorrigirFalhaDoGateSchema,
@@ -144,6 +149,8 @@ export type ModeloDeCriacao = {
   readonly produtosIndisponiveis: boolean;
   readonly whatsapp: string | null;
   readonly whatsappAusente: boolean;
+  readonly prontidao: readonly ItemDeProntidao[];
+  readonly prontidaoIndisponivel: boolean;
   readonly podeCriar: boolean;
   readonly chaveDeIdempotencia: string;
 };
@@ -461,6 +468,7 @@ export function createEstrategiaService(deps: DependenciasDeEstrategia): Estrate
     if (!whatsapp.ok) return whatsapp;
     const landingPages = paginas.value.map((pagina) => ({ id: pagina.id, rotulo: pagina.rotulo, url: pagina.url }));
     const produtos = await produtosDoCliente(comando, clienteId);
+    const prontidao = regras ? await prontidaoDoCliente(comando, clienteId) : ok<readonly ItemDeProntidao[]>([]);
     return ok({
       tipos: TIPOS_DE_PLANO.map((tipo) => ({ tipo, rotulo: ROTULO_DO_TIPO_DE_PLANO[tipo] })),
       plataformas: plataformasComCatalogo(catalogos).map((plataforma) => ({ plataforma, rotulo: ROTULO_DA_PLATAFORMA_DO_PLANO[plataforma] ?? plataforma })),
@@ -469,7 +477,9 @@ export function createEstrategiaService(deps: DependenciasDeEstrategia): Estrate
       produtosIndisponiveis: !produtos.ok,
       whatsapp: whatsapp.value,
       whatsappAusente: whatsapp.value === null,
-      podeCriar: landingPages.length > 0 && whatsapp.value !== null,
+      prontidao: prontidao.ok ? prontidao.value : [],
+      prontidaoIndisponivel: !prontidao.ok,
+      podeCriar: landingPages.length > 0 && whatsapp.value !== null && prontidao.ok && prontidao.value.length === 0,
       chaveDeIdempotencia: randomUUID(),
     });
   }
@@ -527,6 +537,13 @@ export function createEstrategiaService(deps: DependenciasDeEstrategia): Estrate
     if (!pagina.ok) return pagina;
     const whatsapp = await whatsappDoCliente(comando, clienteId);
     if (!whatsapp.ok) return whatsapp;
+    if (regras) {
+      const prontidao = await prontidaoDoCliente(comando, clienteId);
+      if (!prontidao.ok) return prontidao;
+      if (prontidao.value.length > 0) {
+        return err(failure('validation', mensagemDeProntidao(prontidao.value), { codigo: CODIGO_PRONTIDAO_INCOMPLETA, itens: prontidao.value.map((item) => item.chave).join(',') }));
+      }
+    }
     const foco = await resolverFoco(comando, clienteId, lida.data.foco);
     if (!foco.ok) return foco;
 
@@ -794,6 +811,16 @@ export function createEstrategiaService(deps: DependenciasDeEstrategia): Estrate
       })),
       definicoes: definicoes.value,
     });
+  }
+
+  async function prontidaoDoCliente(comando: ComandoDeEstrategia, clienteId: string): Promise<Result<readonly ItemDeProntidao[], Failure>> {
+    const lidas = await regrasDoCliente(comando, clienteId);
+    if (!lidas.ok) return lidas;
+    const medidas = new Set<Medida>();
+    for (const regra of lidas.value.vigentes) {
+      if (regra.natureza === 'limite' && regra.valor !== null && regra.medida !== null) medidas.add(regra.medida as Medida);
+    }
+    return ok(itensDeProntidao([...medidas]));
   }
 
   function entradaDeRegistroDaLacuna(

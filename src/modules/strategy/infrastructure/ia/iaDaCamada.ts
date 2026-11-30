@@ -58,16 +58,26 @@ function idDoPedido(execucaoId: string, chaveDeIdempotencia: string): string {
 
 const CAMINHOS_CONHECIDOS = ['estruturado', 'estruturado_relaxado', 'json_livre'];
 const RECUSAS_CONHECIDAS = ['schema', 'constraint', 'too many states'];
+const TIPOS_DE_ERRO_CONHECIDOS = ['APICallError', 'NoOutputGeneratedError', 'RetryError', 'TimeoutError', 'AbortError', 'desconhecido'];
+
+function statusHttpValido(bruto: string | undefined): number | undefined {
+  const status = Number(bruto);
+  return Number.isInteger(status) && status >= 100 && status <= 599 ? status : undefined;
+}
 
 export function telemetriaDosDetalhes(detalhes: Readonly<Record<string, string>> | undefined): TelemetriaDeIA | undefined {
   if (!detalhes || !CAMINHOS_CONHECIDOS.includes(detalhes['caminho'] ?? '')) return undefined;
   const recusa = detalhes['recusaDoEsquema'];
+  const status = statusHttpValido(detalhes['statusHttp']);
+  const tipoDoErro = detalhes['tipoDoErro'];
   const regra = (detalhes['primeiroProblema'] ?? '').replace(/[^\p{L}\p{N} _.,:;'"()/<>=|+\-]/gu, '').slice(0, 160);
   return {
     caminho: detalhes['caminho']!,
     finishReason: (detalhes['finishReason'] ?? 'desconhecido').replace(/[^a-z_-]/gi, '').slice(0, 30),
     tokensDeSaida: Number(detalhes['tokensDeSaida']) || 0,
     ...(recusa !== undefined && RECUSAS_CONHECIDAS.includes(recusa) ? { recusaDoEsquema: recusa } : {}),
+    ...(status === undefined ? {} : { statusHttp: status }),
+    ...(tipoDoErro !== undefined && TIPOS_DE_ERRO_CONHECIDOS.includes(tipoDoErro) ? { tipoDoErro } : {}),
     ...(regra === '' ? {} : { primeiroProblema: regra }),
   };
 }

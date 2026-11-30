@@ -1,16 +1,17 @@
 import { anthropic, createAnthropic } from '@ai-sdk/anthropic';
+import { comPrazoTotal } from './prazoTotal.ts';
 import { createGoogleGenerativeAI, google } from '@ai-sdk/google';
 import { createMoonshotAI } from '@ai-sdk/moonshotai';
 import { createOpenAI, openai } from '@ai-sdk/openai';
 import { createXai } from '@ai-sdk/xai';
-import { APICallError, NoObjectGeneratedError, Output, generateText, isStepCount, jsonSchema, tool, type LanguageModel, type ToolSet } from 'ai';
+import { APICallError, NoObjectGeneratedError, NoOutputGeneratedError, RetryError, Output, generateText, isStepCount, jsonSchema, tool, type LanguageModel, type ToolSet } from 'ai';
 import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
 import { z } from 'zod';
 import { failure, type Failure } from '@/shared/result/failure';
 import { err, ok, type Result } from '@/shared/result/result';
 import type { BuscaNaWeb, FalhaDoModelo, FerramentaDoPedido, FonteConsultada, ModeloResolvido, PedidoAoModelo, PortaDeModelo, RespostaDoModelo, TelemetriaDaChamada, Uso } from '../application/execucao.ts';
-import { textoDosDados, type Fornecedor } from '../domain/tarefa.ts';
+import { ferramentasValemParaOFornecedor, textoDosDados, type Fornecedor } from '../domain/tarefa.ts';
 
 export type FabricaDeModelo = (modelo: ModeloResolvido) => LanguageModel;
 
@@ -28,7 +29,7 @@ const TENTATIVAS_EXTRAS = 1;
 
 const MENSAGEM_DE_SAIDA_INVALIDA = 'O modelo devolveu uma resposta fora do formato esperado.';
 const PROFUNDIDADE_DA_CAUSA = 5;
-const MAXIMO_DE_PROBLEMAS_NO_DETALHE = 3;
+const MAXIMO_DE_PROBLEMAS_NO_DETALHE = 8;
 
 type ProblemaDoEsquema = { readonly path?: readonly PropertyKey[]; readonly code?: unknown; readonly message?: unknown };
 
@@ -72,17 +73,36 @@ function saidaTruncada(telemetria: TelemetriaDaChamada): Failure {
   return failure('validation', `${MENSAGEM_DE_SAIDA_INVALIDA}${DETALHE_DE_TRUNCAMENTO}`, detalhesDaTelemetria(telemetria));
 }
 
+function statusHttpDe(erro: unknown): number | undefined {
+  const status = APICallError.isInstance(erro) ? erro.statusCode : undefined;
+  return typeof status === 'number' && Number.isInteger(status) && status >= 100 && status <= 599 ? status : undefined;
+}
+
+function tipoDoErroDe(erro: unknown): NonNullable<TelemetriaDaChamada['tipoDoErro']> {
+  if (APICallError.isInstance(erro)) return 'APICallError';
+  if (NoOutputGeneratedError.isInstance(erro)) return 'NoOutputGeneratedError';
+  if (RetryError.isInstance(erro)) return 'RetryError';
+  if (erro instanceof Error && (erro.name === 'TimeoutError' || erro.name === 'AbortError')) return erro.name;
+  return 'desconhecido';
+}
+
+function causaDoFornecedor(erro: unknown): unknown {
+  return RetryError.isInstance(erro) && erro.lastError !== undefined ? erro.lastError : erro;
+}
+
 function falhaDe(erro: unknown, caminho: TelemetriaDaChamada['caminho'], recusa?: RecusaDoEsquema): Failure {
+  const causa = causaDoFornecedor(erro);
   const telemetriaDoErro = (finishReason: unknown, usage: { outputTokens?: number } | undefined) => telemetriaDe(caminho, finishReason, usage?.outputTokens, recusa);
-  const detalhes = detalhesDaTelemetria(telemetriaDoErro(undefined, undefined));
+  const status = statusHttpDe(causa);
+  const detalhes = detalhesDaTelemetria({ ...telemetriaDoErro(undefined, undefined), tipoDoErro: tipoDoErroDe(erro), ...(status === undefined ? {} : { statusHttp: status }) });
   if (NoObjectGeneratedError.isInstance(erro)) {
     const telemetria = telemetriaDoErro(erro.finishReason, erro.usage);
     return erro.finishReason === FINALIZACAO_POR_TAMANHO ? saidaTruncada(telemetria) : saidaInvalida(problemasNaCausa(erro), telemetria);
   }
-  if (APICallError.isInstance(erro)) {
-    if (erro.statusCode === 401 || erro.statusCode === 403) return failure('unauthorized', 'O fornecedor recusou a chave ou o acesso a este modelo.', detalhes);
-    if (erro.statusCode === 404) return failure('not_found', 'O fornecedor não reconhece este modelo.', detalhes);
-    if (erro.statusCode === 429) return failure('rate_limited', 'O fornecedor limitou as chamadas desta chave.', detalhes);
+  if (APICallError.isInstance(causa)) {
+    if (causa.statusCode === 401 || causa.statusCode === 403) return failure('unauthorized', 'O fornecedor recusou a chave ou o acesso a este modelo.', detalhes);
+    if (causa.statusCode === 404) return failure('not_found', 'O fornecedor não reconhece este modelo.', detalhes);
+    if (causa.statusCode === 429) return failure('rate_limited', 'O fornecedor limitou as chamadas desta chave.', detalhes);
     return failure('unavailable', 'O fornecedor de modelo não respondeu como esperado.', detalhes);
   }
   if (erro instanceof Error && (erro.name === 'TimeoutError' || erro.name === 'AbortError')) {
@@ -115,6 +135,33 @@ const RESTRICOES_REMOVIDAS_NO_RELAXADO = new Set([
 ]);
 const TAMANHO_MAXIMO_DO_CACHE_DE_RECUSAS = 200;
 
+const TAMANHO_MAXIMO_DA_DICA = 240;
+
+const DICAS_DAS_RESTRICOES: Readonly<Record<string, (valor: string | number) => string>> = {
+  pattern: (valor) => `formato ${valor}`,
+  format: (valor) => `formato ${valor}`,
+  minLength: (valor) => `no mínimo ${valor} caracteres`,
+  maxLength: (valor) => `no máximo ${valor} caracteres`,
+  minItems: (valor) => `no mínimo ${valor} itens`,
+  maxItems: (valor) => `no máximo ${valor} itens`,
+  minimum: (valor) => `valor mínimo ${valor}`,
+  maximum: (valor) => `valor máximo ${valor}`,
+};
+
+function dicasDasRestricoes(no: Record<string, unknown>): string[] {
+  return Object.entries(DICAS_DAS_RESTRICOES).flatMap(([chave, dica]) => {
+    const valor = no[chave];
+    return typeof valor === 'string' || typeof valor === 'number' ? [dica(valor)] : [];
+  });
+}
+
+function descricaoComDicas(no: Record<string, unknown>): string | undefined {
+  const dicas = dicasDasRestricoes(no);
+  if (dicas.length === 0) return undefined;
+  const base = typeof no['description'] === 'string' ? `${no['description']} ` : '';
+  return `${base}Restrições: ${dicas.join('; ')}.`.slice(0, TAMANHO_MAXIMO_DA_DICA + base.length);
+}
+
 function relaxar(no: unknown, mapaDePropriedades = false): unknown {
   if (Array.isArray(no)) return no.map((item) => relaxar(item));
   if (typeof no !== 'object' || no === null) return no;
@@ -123,6 +170,8 @@ function relaxar(no: unknown, mapaDePropriedades = false): unknown {
     if (!mapaDePropriedades && RESTRICOES_REMOVIDAS_NO_RELAXADO.has(chave)) continue;
     resultado[chave] = relaxar(valor, !mapaDePropriedades && (chave === 'properties' || chave === '$defs' || chave === 'definitions'));
   }
+  const descricao = mapaDePropriedades ? undefined : descricaoComDicas(no as Record<string, unknown>);
+  if (descricao !== undefined) resultado['description'] = descricao;
   return resultado;
 }
 
@@ -189,6 +238,8 @@ function detalhesDaTelemetria(telemetria: TelemetriaDaChamada): Record<string, s
     finishReason: telemetria.finishReason,
     tokensDeSaida: String(telemetria.tokensDeSaida),
     ...(telemetria.recusaDoEsquema === undefined ? {} : { recusaDoEsquema: telemetria.recusaDoEsquema }),
+    ...(telemetria.statusHttp === undefined ? {} : { statusHttp: String(telemetria.statusHttp) }),
+    ...(telemetria.tipoDoErro === undefined ? {} : { tipoDoErro: telemetria.tipoDoErro }),
   };
 }
 
@@ -202,6 +253,10 @@ function sistemaComEsquema(sistema: string, esquema: z.ZodType<unknown>): string
   } catch {
     return null;
   }
+}
+
+export function ferramentasParaOFornecedor<S>(pedido: Pick<PedidoAoModelo<S>, 'modelo' | 'ferramentas'>): readonly FerramentaDoPedido[] {
+  return ferramentasValemParaOFornecedor(pedido.modelo.fornecedor) ? pedido.ferramentas : [];
 }
 
 const CACHE_DO_PREFIXO_NA_ANTHROPIC = { anthropic: { cacheControl: { type: 'ephemeral' as const } } };
@@ -241,13 +296,18 @@ function usoDaResposta(usage: UsoDoSdk | undefined, passos: number) {
 
 type PedidoInterno<S> = PedidoAoModelo<S> & { readonly sinal?: AbortSignal };
 
+function comSinal<S>(pedido: PedidoInterno<S>, sinal: AbortSignal): PedidoInterno<S> {
+  return { ...pedido, sinal: pedido.sinal === undefined ? sinal : AbortSignal.any([sinal, pedido.sinal]) };
+}
+
 function opcoesComuns<S>(pedido: PedidoInterno<S>, fabricar: FabricaDeModelo) {
+  const ferramentas = ferramentasParaOFornecedor(pedido);
   return {
     model: fabricar(pedido.modelo),
     ...entradaComPrefixoEstavel(pedido),
-    tools: ferramentasDoSdk(pedido.ferramentas),
+    tools: ferramentasDoSdk(ferramentas),
     stopWhen: isStepCount(pedido.orcamento.passos),
-    ...(pedido.ferramentas.length > 0 && pedido.orcamento.passos > 1
+    ...(ferramentas.length > 0 && pedido.orcamento.passos > 1
       ? { prepareStep: ({ stepNumber }: { stepNumber: number }) => (stepNumber >= pedido.orcamento.passos - 1 ? { toolChoice: 'none' as const } : undefined) }
       : {}),
     maxRetries: TENTATIVAS_EXTRAS,
@@ -521,7 +581,9 @@ function esquemaParaOFornecedor<S>(pedido: PedidoAoModelo<S>, relaxado: Record<s
 
 async function gerarEstruturado<S>(pedido: PedidoInterno<S>, fabricar: FabricaDeModelo, relaxado: Record<string, unknown> | null = null, recusa?: RecusaDoEsquema): Promise<RespostaDoModelo<S>> {
   const caminho = relaxado === null ? 'estruturado' : 'estruturado_relaxado';
-  const resposta = await generateText({ ...opcoesComuns(pedido, fabricar), system: pedido.sistema, output: Output.object({ schema: esquemaParaOFornecedor(pedido, relaxado) }) });
+  const resposta = await comPrazoTotal(pedido.orcamento.tempoMs, (sinal) =>
+    generateText({ ...opcoesComuns(comSinal(pedido, sinal), fabricar), system: pedido.sistema, output: Output.object({ schema: esquemaParaOFornecedor(pedido, relaxado) }) }),
+  );
   const tokensDeSaida = resposta.usage.outputTokens ?? 0;
   return {
     saida: resposta.output,
@@ -536,7 +598,7 @@ async function gerarEmJsonLivre<S>(pedido: PedidoInterno<S>, fabricar: FabricaDe
   let usage: UsoDoSdk | undefined;
   let passos = 1;
   try {
-    const resposta = await generateText({ ...opcoesComuns(pedido, fabricar), system: sistema, output: Output.json() });
+    const resposta = await comPrazoTotal(pedido.orcamento.tempoMs, (sinal) => generateText({ ...opcoesComuns(comSinal(pedido, sinal), fabricar), system: sistema, output: Output.json() }));
     texto = resposta.text;
     finishReason = resposta.finishReason;
     usage = resposta.usage;
@@ -569,11 +631,12 @@ async function gerarEmJsonLivre<S>(pedido: PedidoInterno<S>, fabricar: FabricaDe
 }
 
 export function criarPortaAiSdk(fabricar: FabricaDeModelo = modeloDoFornecedor, buscar: BuscadorHttp = (url, opcoes) => globalThis.fetch(url, opcoes)): PortaDeModelo {
-  const completoRecusado = new Map<string, RecusaDoEsquema | undefined>();
-  const lembrarRecusa = (chave: string | null, recusa: RecusaDoEsquema | undefined) => {
+  type RecusaLembrada = { readonly recusa: RecusaDoEsquema | undefined; readonly relaxadoRecusado: boolean };
+  const recusasLembradas = new Map<string, RecusaLembrada>();
+  const lembrarRecusa = (chave: string | null, lembrada: RecusaLembrada) => {
     if (chave === null) return;
-    if (completoRecusado.size >= TAMANHO_MAXIMO_DO_CACHE_DE_RECUSAS) completoRecusado.delete(completoRecusado.keys().next().value as string);
-    completoRecusado.set(chave, recusa);
+    if (!recusasLembradas.has(chave) && recusasLembradas.size >= TAMANHO_MAXIMO_DO_CACHE_DE_RECUSAS) recusasLembradas.delete(recusasLembradas.keys().next().value as string);
+    recusasLembradas.set(chave, lembrada);
   };
 
   async function gerarEstruturadoComFallback<S>(pedido: PedidoInterno<S>): Promise<Result<RespostaDoModelo<S>, FalhaDoModelo>> {
@@ -588,9 +651,10 @@ export function criarPortaAiSdk(fabricar: FabricaDeModelo = modeloDoFornecedor, 
         return err(total.tokensDeEntrada + total.tokensDeSaida > 0 ? { ...falha, uso: total } : falha);
       };
 
-      if (chave !== null && completoRecusado.has(chave)) {
+      const lembrada = chave === null ? undefined : recusasLembradas.get(chave);
+      if (lembrada !== undefined) {
         recusado = true;
-        recusa = completoRecusado.get(chave);
+        recusa = lembrada.recusa;
       } else {
         try {
           return ok(await gerarEstruturado(pedido, fabricar));
@@ -598,17 +662,18 @@ export function criarPortaAiSdk(fabricar: FabricaDeModelo = modeloDoFornecedor, 
           gasto = somaSimples(gasto, usoDoErro(erro));
           if (!fornecedorRecusouOEsquema(erro)) return falhou(falhaDe(erro, 'estruturado'));
           recusa = classeDaRecusa(erro);
-          lembrarRecusa(chave, recusa);
+          lembrarRecusa(chave, { recusa, relaxadoRecusado: false });
           recusado = true;
         }
       }
 
-      if (recusado && relaxado !== null) {
+      if (recusado && relaxado !== null && lembrada?.relaxadoRecusado !== true) {
         try {
           return ok(await gerarEstruturado(pedido, fabricar, relaxado, recusa));
         } catch (erro) {
           gasto = somaSimples(gasto, usoDoErro(erro));
           if (!fornecedorRecusouOEsquema(erro)) return falhou(falhaDe(erro, 'estruturado_relaxado', recusa));
+          lembrarRecusa(chave, { recusa, relaxadoRecusado: true });
         }
       }
 

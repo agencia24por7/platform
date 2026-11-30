@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { URN_BENCHMARK_B, urnDeTeste } from '../fixturesDeTeste.ts';
 import { parecer, ponto } from './fixturesDeParecer.ts';
-import { MAXIMO_DE_PONTOS_POR_PARECER, TAMANHO_MAXIMO_DO_PARECER_BYTES, esquemaParecer, esquemaParecerComNota, lerParecer, separarNotaDoParecer, tamanhoDoParecer } from './parecer.ts';
+import { MAXIMO_DE_PONTOS_POR_PARECER, TAMANHO_MAXIMO_DO_PARECER_BYTES, esquemaParecer, esquemaParecerComNota, lerParecer, normalizarTrecho, separarNotaDoParecer, tamanhoDoParecer, trechoDoGateDoModelo } from './parecer.ts';
 
 describe('lerParecer', () => {
   it('aceita parecer válido nos três vereditos', () => {
@@ -17,9 +17,13 @@ describe('lerParecer', () => {
     assert.equal(lerParecer({ ...parecer('redator', 'aprova'), extra: 1 }).ok, false);
   });
 
-  it('recusa trecho que não é seção nem item', () => {
-    assert.equal(lerParecer(parecer('redator', 'aprova_com_ajuste', [ponto('p1', 'Campanha 1')])).ok, false);
-    assert.equal(lerParecer(parecer('redator', 'aprova_com_ajuste', [ponto('p1', 'a/b/c')])).ok, false);
+  it('normaliza a forma do trecho e recusa o que não é seção nem item', () => {
+    assert.equal(lerParecer(parecer('redator', 'aprova_com_ajuste', [ponto('p1', 'Campanha 1')])).ok, true);
+    assert.equal(lerParecer(parecer('redator', 'aprova_com_ajuste', [ponto('p1', '!!!')])).ok, false);
+    assert.equal(normalizarTrecho('Campanhas/1 Meta'), 'campanhas');
+    assert.equal(normalizarTrecho('campanhas/c1/extra'), 'campanhas/c1');
+    assert.equal(normalizarTrecho(`campanhas/${'x'.repeat(40)}`), `campanhas/${'x'.repeat(32)}`);
+    assert.equal(normalizarTrecho('Seção Única'), 'secao_unica');
   });
 
   it('recusa fonte que não é URN', () => {
@@ -48,6 +52,17 @@ describe('lerParecer', () => {
     assert.ok(tamanhoDoParecer(grande) > TAMANHO_MAXIMO_DO_PARECER_BYTES);
     assert.equal(lerParecer(grande).ok, false);
   });
+
+describe('trecho do gate por modelo', () => {
+  it('converte caminho com ponto e prefixo plano na seção, mantém seção/item e zera o que não casa', () => {
+    assert.equal(trechoDoGateDoModelo('plano.diagnostico.historico_de_desempenho'), 'diagnostico');
+    assert.equal(trechoDoGateDoModelo('metas_e_metricas.metas.0'), 'metas_e_metricas');
+    assert.equal(trechoDoGateDoModelo('plano_de_midia/meta'), 'plano_de_midia/meta');
+    assert.equal(trechoDoGateDoModelo('Campanhas/Meta Ativação'), 'campanhas/meta_ativacao');
+    assert.equal(trechoDoGateDoModelo('   '), '');
+    assert.equal(trechoDoGateDoModelo('###'), '');
+  });
+});
 });
 
 describe('nota geral do membro', () => {
