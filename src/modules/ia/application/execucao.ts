@@ -30,6 +30,7 @@ export type Uso = {
 export type BuscaNaWeb = {
   readonly maxBuscas: number;
   readonly dominiosBloqueados?: readonly string[];
+  readonly fontesDeApoio?: readonly FonteConsultada[];
 };
 
 export type FonteConsultada = { readonly url: string; readonly titulo?: string };
@@ -178,6 +179,8 @@ function ferramentasDoPedido(
   }));
 }
 
+const MAXIMO_DE_FONTES_DE_APOIO = 60;
+
 function buscaInvalida(busca: BuscaNaWeb, orcamento: Orcamento): boolean {
   const dominios = busca.dominiosBloqueados;
   return (
@@ -185,6 +188,7 @@ function buscaInvalida(busca: BuscaNaWeb, orcamento: Orcamento): boolean {
     busca.maxBuscas < 1 ||
     busca.maxBuscas > MAXIMO_DE_BUSCAS_POR_PEDIDO ||
     orcamento.passos < 2 ||
+    (busca.fontesDeApoio !== undefined && (!Array.isArray(busca.fontesDeApoio) || busca.fontesDeApoio.length > MAXIMO_DE_FONTES_DE_APOIO)) ||
     (dominios !== undefined && (!Array.isArray(dominios) || dominios.length > 100 || dominios.some((dominio) => typeof dominio !== 'string' || dominio.trim().length === 0)))
   );
 }
