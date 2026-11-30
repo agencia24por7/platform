@@ -22,6 +22,7 @@ import type {
 import { CHAVE_DE_IDEMPOTENCIA_COM_OUTRO_PEDIDO, mesmoPedidoDePlano } from '@/modules/strategy/application/portas';
 import type { FocoDoPlano, Plataforma } from '@/modules/strategy/domain/index';
 import { PAPEL_NO_BANCO } from '@/modules/strategy/domain/referencias';
+import { CONFIGURACAO_PADRAO_DA_RETOMADA } from '@/modules/strategy/domain/repeticaoDaExecucao';
 import { traduzirErroDoBanco } from '@/modules/strategy/infrastructure/errosDoBanco';
 
 type Tx = Parameters<Parameters<typeof withTenant>[1]>[0];
@@ -698,6 +699,33 @@ export function createEstrategiaRepository(): RepositorioDeEstrategia {
           throw Object.assign(new Error('transição inválida: execução em estado final'), { code: '23514' });
         }),
       );
+    },
+
+    async retomarExecucao(organizationId, execucaoId, requestId) {
+      return comTraducaoOuAusencia(() =>
+        withTenant(organizationId, async (tx) => {
+          await definirRequestId(tx, requestId);
+          const rows = (await tx`
+            UPDATE core.strategy_plan_runs SET status = 'pendente', falhas = 0, erro_codigo = NULL, lease_until = NULL
+             WHERE id = ${execucaoId} AND organization_id = ${organizationId} AND status IN ('falhou', 'cancelada')
+            RETURNING ${colunasDaExecucao(tx)}
+          `) as unknown as ExecucaoRow[];
+          if (rows[0]) return paraExecucao(rows[0]);
+          const existente = await lerExecucaoNaTx(tx, organizationId, execucaoId);
+          if (!existente) throw new NaoEncontrado();
+          throw Object.assign(new Error('transição inválida: execução não está em estado final retomável'), { code: '23514' });
+        }),
+      );
+    },
+
+    async configuracaoDaRetomada(organizationId) {
+      return withTenant(organizationId, async (tx) => {
+        const rows = (await tx`
+          SELECT estagio_ligado, estagio_validade_dias FROM core.ai_settings WHERE organization_id = ${organizationId}
+        `) as unknown as { estagio_ligado: boolean; estagio_validade_dias: number }[];
+        const linha = rows[0];
+        return linha ? { ligada: linha.estagio_ligado, validadeEmDias: Number(linha.estagio_validade_dias) } : CONFIGURACAO_PADRAO_DA_RETOMADA;
+      });
     },
 
     async atualizarExecucao(organizationId, execucaoId, mudanca, ficha) {

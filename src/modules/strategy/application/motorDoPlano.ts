@@ -589,11 +589,23 @@ type LinhaDaAuditoriaDoPasso = { readonly metadata?: Readonly<Record<string, unk
 
 export function estadoDaEtapaNaAuditoria(linhas: readonly LinhaDaAuditoriaDoPasso[], etapa: string, rodada: number): { readonly repeticoes: number; readonly problemas: readonly ProblemaParaCorrigir[]; readonly truncada: boolean } {
   const daEtapaEDaRodada = (linha: LinhaDaAuditoriaDoPasso) => linha.metadata?.['etapa'] === etapa && linha.metadata?.['rodada'] === rodada;
-  const adiadas = linhas.filter((linha) => daEtapaEDaRodada(linha) && linha.metadata?.['status'] === 'adiada');
-  const maisRecente = [...linhas].sort((a, b) => (a.occurredAt?.getTime() ?? 0) - (b.occurredAt?.getTime() ?? 0)).at(-1);
-  const brutos = maisRecente !== undefined && daEtapaEDaRodada(maisRecente) && maisRecente.metadata?.['status'] === 'adiada' ? maisRecente.metadata['problemas'] : undefined;
+  const statusDe = (linha: LinhaDaAuditoriaDoPasso) => linha.metadata?.['status'];
+  const ordenadas = [...linhas].sort((a, b) => (a.occurredAt?.getTime() ?? 0) - (b.occurredAt?.getTime() ?? 0));
+  const ultimaPosicao = (criterio: (linha: LinhaDaAuditoriaDoPasso) => boolean) => {
+    for (let posicao = ordenadas.length - 1; posicao >= 0; posicao -= 1) if (criterio(ordenadas[posicao]!)) return posicao;
+    return -1;
+  };
+  const posicaoDaRetomada = ultimaPosicao((linha) => daEtapaEDaRodada(linha) && statusDe(linha) === 'retomada');
+  const adiadas = ordenadas.filter((linha, posicao) => daEtapaEDaRodada(linha) && statusDe(linha) === 'adiada' && posicao > posicaoDaRetomada);
+  const posicaoDaMaisRecente = ultimaPosicao((linha) => statusDe(linha) !== 'retomada');
+  const maisRecente = posicaoDaMaisRecente < 0 ? undefined : ordenadas[posicaoDaMaisRecente];
+  const valeParaCorrigir =
+    maisRecente !== undefined &&
+    daEtapaEDaRodada(maisRecente) &&
+    (statusDe(maisRecente) === 'adiada' || (statusDe(maisRecente) === 'falhou' && posicaoDaRetomada > posicaoDaMaisRecente));
+  const brutos = valeParaCorrigir ? maisRecente.metadata?.['problemas'] : undefined;
   const problemas = Array.isArray(brutos) ? brutos.filter((item): item is string => typeof item === 'string').map(problemaParaCorrigir) : [];
-  const anteriorTruncada = maisRecente !== undefined && daEtapaEDaRodada(maisRecente) && maisRecente.metadata?.['status'] === 'adiada' && maisRecente.metadata['truncada'] === true;
+  const anteriorTruncada = valeParaCorrigir && maisRecente.metadata?.['truncada'] === true;
   return { repeticoes: adiadas.length, problemas, truncada: anteriorTruncada };
 }
 
@@ -1918,7 +1930,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     const ficha = contexto.ficha;
     if (execucao.tentativas !== ficha) return { estado: 'perdida', execucao };
 
-    const anterior = execucao.falhas > 0 ? await estadoDaEtapa(execucao) : null;
+    const anterior = execucao.falhas > 0 || execucao.tentativas > 1 ? await estadoDaEtapa(execucao) : null;
     contexto.corrigir = anterior?.problemas ?? [];
     contexto.truncada = anterior?.truncada ?? false;
     contexto.repeticoes = anterior?.repeticoes ?? 0;

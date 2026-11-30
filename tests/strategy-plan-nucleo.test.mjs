@@ -1471,6 +1471,115 @@ describe('Strategy Plan, tabelas núcleo (migração 0143, ADR 0056)', { concurr
     assert.equal(eventosDe(manual, 'parecer') + eventosDe(manual, 'gate'), '00');
   });
 
+  const execucaoEncerrada = ({ plano, run, status = 'falhou', erro = 'ia_falha', etapa = 'ajustar', idadeEmDias = 1, kind = 'revisar', tentativas = 5 }) =>
+    dono(
+      `INSERT INTO core.strategy_plan_runs (organization_id, client_id, plan_id, kind, pedido, agent_run_id, requested_kind, status, etapa, tentativas, falhas, erro_codigo, created_at)
+       VALUES ('${ids.orgA}', '${ids.cliA}', '${plano}', '${kind}', '{"motivo":"brain_mudou"}'::jsonb, '${run}', 'sistema', '${status}', '${etapa}', ${tentativas}, 3, ${status === 'falhou' ? `'${erro}'` : 'NULL'}, now() - interval '${idadeEmDias} days') RETURNING id`,
+    );
+  const retomarComoPessoa = (execucaoId, quem = ids.operador, organizacao = ids.orgA, mudanca = '') =>
+    comoApp(organizacao, '*', quem, `UPDATE core.strategy_plan_runs SET status = 'pendente', falhas = 0, erro_codigo = NULL, lease_until = NULL${mudanca} WHERE id = '${execucaoId}' RETURNING status;`);
+  const linhaDaExecucao = (id) => dono(`SELECT status || '|' || etapa || '|' || tentativas || '|' || falhas || '|' || coalesce(erro_codigo, '-') FROM core.strategy_plan_runs WHERE id = '${id}'`);
+  const configurarRetomada = (quem, ligada, dias) =>
+    comoApp(ids.orgA, '*', quem, `INSERT INTO core.ai_settings (organization_id, estagio_ligado, estagio_validade_dias) VALUES ('${ids.orgA}', ${ligada}, ${dias})
+       ON CONFLICT (organization_id) DO UPDATE SET estagio_ligado = EXCLUDED.estagio_ligado, estagio_validade_dias = EXCLUDED.estagio_validade_dias RETURNING estagio_validade_dias;`);
+
+  it('retomada: operador leva a execução falhou ou cancelada de volta a pendente na mesma etapa, com tentativas intactas e falhas zeradas', () => {
+    const plano = novoPlano();
+    const idFalhou = execucaoEncerrada({ plano, run: `run-retoma-f-${sufixo}` });
+    assert.equal(retomarComoPessoa(idFalhou), 'pendente');
+    assert.equal(linhaDaExecucao(idFalhou), 'pendente|ajustar|5|0|-');
+    const outroPlano = novoPlano();
+    const idCancelada = execucaoEncerrada({ plano: outroPlano, run: `run-retoma-c-${sufixo}`, status: 'cancelada', kind: 'criar' });
+    assert.equal(retomarComoPessoa(idCancelada, ids.admin), 'pendente');
+    assert.equal(linhaDaExecucao(idCancelada), 'pendente|ajustar|5|0|-');
+  });
+
+  it('retomada: viewer, não membro e outra organização não retomam; a execução fica como estava', () => {
+    const plano = novoPlano();
+    const id = execucaoEncerrada({ plano, run: `run-retoma-papel-${sufixo}` });
+    assert.match(recusa(() => retomarComoPessoa(id, ids.leitor)) ?? '', /retomar execução exige papel owner, admin ou operator/);
+    assert.notEqual(recusa(() => retomarComoPessoa(id, ids.naoMembro)), null);
+    assert.equal(retomarComoPessoa(id, ids.donoB, ids.orgB), '');
+    assert.equal(linhaDaExecucao(id), 'falhou|ajustar|5|3|ia_falha');
+  });
+
+  it('retomada: só muda status, falhas, erro_codigo e lease_until; etapa e tentativas não se mexem, nem a falha vira sucesso', () => {
+    const plano = novoPlano();
+    const id = execucaoEncerrada({ plano, run: `run-retoma-cols-${sufixo}` });
+    assert.match(recusa(() => retomarComoPessoa(id, ids.operador, ids.orgA, ", etapa = 'ler_brain'")) ?? '', /permission denied|42501/);
+    assert.match(recusa(() => comoApp(ids.orgA, '*', ids.operador, `UPDATE core.strategy_plan_runs SET status = 'pendente', falhas = 2, erro_codigo = NULL, lease_until = NULL WHERE id = '${id}'`)) ?? '', /a retomada zera falhas/);
+    assert.match(recusa(() => comoApp(ids.orgA, '*', ids.operador, `UPDATE core.strategy_plan_runs SET status = 'rodando' WHERE id = '${id}'`)) ?? '', /estado final/);
+    assert.equal(linhaDaExecucao(id), 'falhou|ajustar|5|3|ia_falha');
+  });
+
+  it('retomada: concluída, erro não repetível e plano removido não se retomam', () => {
+    const plano = novoPlano();
+    const concluida = execucaoEncerrada({ plano, run: `run-retoma-ok-${sufixo}`, status: 'concluida', etapa: 'fim' });
+    assert.match(recusa(() => retomarComoPessoa(concluida)) ?? '', /estado final/);
+    const gate = execucaoEncerrada({ plano: novoPlano(), run: `run-retoma-gate-${sufixo}`, erro: 'gate_reprovado' });
+    assert.match(recusa(() => retomarComoPessoa(gate)) ?? '', /a falha gate_reprovado não se retoma/);
+    const removido = novoPlano();
+    const idRemovido = execucaoEncerrada({ plano: removido, run: `run-retoma-rem-${sufixo}` });
+    comoApp(ids.orgA, '*', ids.dono, `UPDATE core.strategy_plans SET removido_em = now() WHERE id = '${removido}'`);
+    assert.match(recusa(() => retomarComoPessoa(idRemovido)) ?? '', /plano removido não retoma execução/);
+    assert.equal(linhaDaExecucao(idRemovido), 'falhou|ajustar|5|3|ia_falha');
+  });
+
+  it('retomada: vale por estagio_validade_dias (padrão 10) e some quando a configuração desliga; só owner ou admin mudam a configuração', () => {
+    const velha = execucaoEncerrada({ plano: novoPlano(), run: `run-retoma-velha-${sufixo}`, idadeEmDias: 11 });
+    assert.match(recusa(() => retomarComoPessoa(velha)) ?? '', /a retomada está desligada ou a validade/);
+    const de5 = execucaoEncerrada({ plano: novoPlano(), run: `run-retoma-5d-${sufixo}`, idadeEmDias: 5 });
+    assert.equal(retomarComoPessoa(de5), 'pendente');
+
+    assert.match(recusa(() => configurarRetomada(ids.operador, true, 3)) ?? '', /exige papel owner ou admin/);
+    assert.notEqual(recusa(() => configurarRetomada(ids.leitor, true, 3)), null);
+    assert.match(recusa(() => configurarRetomada(ids.dono, true, 91)) ?? '', /estagio_validade_dias_check|violat/);
+    assert.equal(configurarRetomada(ids.admin, true, 3), '3');
+    const de5Outra = execucaoEncerrada({ plano: novoPlano(), run: `run-retoma-5d-b-${sufixo}`, idadeEmDias: 5 });
+    assert.match(recusa(() => retomarComoPessoa(de5Outra)) ?? '', /a retomada está desligada ou a validade/);
+    assert.equal(configurarRetomada(ids.dono, false, 30), '30');
+    const recente = execucaoEncerrada({ plano: novoPlano(), run: `run-retoma-off-${sufixo}`, idadeEmDias: 1 });
+    assert.match(recusa(() => retomarComoPessoa(recente)) ?? '', /a retomada está desligada ou a validade/);
+    assert.equal(configurarRetomada(ids.dono, true, 10), '10');
+    assert.equal(retomarComoPessoa(recente), 'pendente');
+  });
+
+  it('retomada: membro com recorte de clientes não retoma (a configuração da organização não é visível a ele), mesmo com a retomada ligada', () => {
+    const id = execucaoEncerrada({ plano: novoPlano(), run: `run-retoma-recorte-${sufixo}` });
+    assert.match(recusa(() => comoApp(ids.orgA, ids.cliA, ids.operador, `UPDATE core.strategy_plan_runs SET status = 'pendente', falhas = 0, erro_codigo = NULL, lease_until = NULL WHERE id = '${id}'`)) ?? '', /membro com recorte de clientes não retoma/);
+    assert.equal(linhaDaExecucao(id), 'falhou|ajustar|5|3|ia_falha');
+    assert.equal(retomarComoPessoa(id), 'pendente');
+  });
+
+  it('retomada: etapa fim, mais de 14 reservas, cancelada fora de criar e execução que não é a última do plano não se retomam', () => {
+    const fim = execucaoEncerrada({ plano: novoPlano(), run: `run-retoma-fim-${sufixo}`, etapa: 'fim' });
+    assert.match(recusa(() => retomarComoPessoa(fim)) ?? '', /esta execução não se retoma/);
+    const muitas = execucaoEncerrada({ plano: novoPlano(), run: `run-retoma-14-${sufixo}`, tentativas: 15 });
+    assert.match(recusa(() => retomarComoPessoa(muitas)) ?? '', /mais de 14 reservas/);
+    const noLimite = execucaoEncerrada({ plano: novoPlano(), run: `run-retoma-14ok-${sufixo}`, tentativas: 14 });
+    assert.equal(retomarComoPessoa(noLimite), 'pendente');
+    const canceladaDeRevisar = execucaoEncerrada({ plano: novoPlano(), run: `run-retoma-rev-${sufixo}`, status: 'cancelada', kind: 'revisar' });
+    assert.match(recusa(() => retomarComoPessoa(canceladaDeRevisar)) ?? '', /só a execução criar cancelada se retoma/);
+    const plano = novoPlano();
+    const antiga = execucaoEncerrada({ plano, run: `run-retoma-antiga-${sufixo}`, idadeEmDias: 3 });
+    execucaoEncerrada({ plano, run: `run-retoma-nova-${sufixo}`, idadeEmDias: 1 });
+    assert.match(recusa(() => retomarComoPessoa(antiga)) ?? '', /só a última execução do plano se retoma/);
+  });
+
+  it('retomada: o worker não ressuscita execução em estado final', () => {
+    const id = execucaoEncerrada({ plano: novoPlano(), run: `run-retoma-worker-${sufixo}` });
+    assert.match(recusa(() => comoWorker(ids.orgA, '*', '', `UPDATE core.strategy_plan_runs SET status = 'pendente' WHERE id = '${id}'`)) ?? '', /estado final/);
+    assert.equal(linhaDaExecucao(id), 'falhou|ajustar|5|3|ia_falha');
+  });
+
+  it('retomada: com outra execução ativa no mesmo plano, a mais antiga não se retoma', () => {
+    const plano = novoPlano();
+    const id = execucaoEncerrada({ plano, run: `run-retoma-dupla-${sufixo}` });
+    sqlExecucaoDireta({ plano, run: `run-ativa-${sufixo}` });
+    assert.match(recusa(() => retomarComoPessoa(id)) ?? '', /só a última execução do plano se retoma|strategy_plan_runs_uma_ativa/);
+    assert.equal(linhaDaExecucao(id), 'falhou|ajustar|5|3|ia_falha');
+  });
+
   it('ordem dos gatilhos: o de execução vem depois do de inquilino e de autoridade e antes do que cancela a aberta e conta o teto', () => {
     const ordem = (tabela) =>
       dono(`SELECT string_agg(tgname, ',' ORDER BY tgname) FROM pg_trigger WHERE tgrelid = 'core.${tabela}'::regclass AND NOT tgisinternal AND tgtype & 2 = 2 AND tgtype & 4 = 4`);

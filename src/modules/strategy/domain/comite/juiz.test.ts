@@ -79,6 +79,18 @@ describe('juiz do Comitê', () => {
     assert.deepEqual(conferirAjusteContraOJuiz(lista, mau, vereditos).map((e) => e.codigo), ['aceito_nao_acatado', 'rejeitado_acatado']);
   });
 
+  it('prova acima de três refs não reprova o lote: o esquema aceita e a conferência entrega só as três primeiras do pacote', () => {
+    const urns = ['a', 'b', 'c', 'd', 'e'].map((x) => `orla:11111111-1111-4111-8111-111111111111:22222222-2222-4222-8222-222222222222:conhecimento:benchmark-${x}`);
+    const pontos = pontosParaJulgar(pareceres());
+    const saida = { vereditos: [veredito('redator', 'p1', 'aceito', urns), veredito('redator', 'p2', 'rejeitado')] };
+    assert.equal(esquemaSaidaDoJuiz.safeParse(saida).success, true);
+    const conferido = conferirVereditos(pontos, saida, new Set(urns.slice(1)));
+    assert.ok(conferido.ok);
+    assert.deepEqual(conferido.ok && conferido.value[0]?.prova, urns.slice(1, 4));
+    const longaDemais = { vereditos: [veredito('redator', 'p1', 'aceito', Array.from({ length: 13 }, (_, i) => `${urns[0]}-${String.fromCharCode(97 + i)}`))] };
+    assert.equal(esquemaSaidaDoJuiz.safeParse(longaDemais).success, false);
+  });
+
   it('o esquema recusa veredito fora do formato e o evento só vale se o esquema passar', () => {
     assert.equal(esquemaSaidaDoJuiz.safeParse({ vereditos: [{ persona: 'redator', pontoId: 'p1', veredito: 'talvez', motivo: 'm', prova: [] }] }).success, false);
     assert.equal(esquemaSaidaDoJuiz.safeParse({ vereditos: [{ persona: 'redator', pontoId: 'p1', veredito: 'aceito', motivo: 'x'.repeat(161), prova: [] }] }).success, false);

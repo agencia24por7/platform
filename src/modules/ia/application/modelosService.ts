@@ -21,6 +21,7 @@ import {
   type MotivoDoBloqueio,
   type UsoDoDia,
 } from '../domain/modelos.ts';
+import { configuracaoDeRetomada, type ConfiguracaoDeRetomadaDeIa } from '../domain/retomada.ts';
 import { tetosDePesquisa, type ConfiguracaoDePesquisaDeIa, type TetosDePesquisa } from '../domain/pesquisa.ts';
 import type { ClasseDeCapacidade, Fornecedor } from '../domain/tarefa.ts';
 import { SEM_MODELO_CONFIGURADO, type Desfecho, type LivroDeUso, type Reserva, type ResolvedorDeModelo } from './execucao.ts';
@@ -62,6 +63,8 @@ export type ModelosRepository = {
   configuracaoDePesquisa(organizationId: string): Promise<ConfiguracaoDePesquisaDeIa>;
   salvarPesquisaLigada(organizationId: string, ligada: boolean, userId: string | null): Promise<void>;
   salvarTetosDePesquisa(organizationId: string, tetos: TetosDePesquisa, userId: string | null): Promise<void>;
+  configuracaoDeRetomada(organizationId: string): Promise<ConfiguracaoDeRetomadaDeIa>;
+  salvarRetomada(organizationId: string, retomada: ConfiguracaoDeRetomadaDeIa, userId: string | null): Promise<void>;
   usoDeHoje(organizationId: string): Promise<UsoDoDia>;
   reservar(reserva: Reserva): Promise<{ readonly id: string } | { readonly bloqueio: MotivoDoBloqueio }>;
   concluir(organizationId: string, reservaId: string, desfecho: Desfecho): Promise<void>;
@@ -81,6 +84,7 @@ export type QuemConfigura = { readonly organizationId: string; readonly papelDeQ
 export type PainelDeIa = {
   readonly configuracao: ConfiguracaoDeIa;
   readonly pesquisa: ConfiguracaoDePesquisaDeIa;
+  readonly retomada: ConfiguracaoDeRetomadaDeIa;
   readonly usoDeHoje: UsoDoDia;
   readonly fornecedores: readonly { readonly fornecedor: Fornecedor; readonly chave: ChaveGuardada | null }[];
   readonly chavesDeFornecedorDesligado: readonly ChaveGuardada[];
@@ -100,6 +104,7 @@ export type ModelosService = {
   definirTetos(quem: QuemConfigura, tetos: unknown, ator: Ator): Promise<Result<void, Failure>>;
   ligarOuDesligarPesquisa(quem: QuemConfigura, ligada: boolean, ator: Ator): Promise<Result<void, Failure>>;
   definirTetosDePesquisa(quem: QuemConfigura, tetos: unknown, ator: Ator): Promise<Result<void, Failure>>;
+  definirRetomada(quem: QuemConfigura, entrada: unknown, ator: Ator): Promise<Result<void, Failure>>;
   readonly resolver: ResolvedorDeModelo;
   readonly livro: LivroDeUso;
   recifrar(versaoPrimaria: string, limite: number): Promise<ContagemDeRecifragem>;
@@ -164,17 +169,19 @@ export function createModelosService(deps: DependenciasDosModelos): ModelosServi
   return {
     async painel(quem) {
       if (!canAdminister(quem.papelDeQuemAge)) return err(SEM_PERMISSAO);
-      const [chaves, escolhas, configuracao, pesquisa, usoDeHoje] = await Promise.all([
+      const [chaves, escolhas, configuracao, pesquisa, retomada, usoDeHoje] = await Promise.all([
         deps.repositorio.chaves(quem.organizationId),
         deps.repositorio.escolhas(quem.organizationId),
         deps.repositorio.configuracao(quem.organizationId),
         deps.repositorio.configuracaoDePesquisa(quem.organizationId),
+        deps.repositorio.configuracaoDeRetomada(quem.organizationId),
         deps.repositorio.usoDeHoje(quem.organizationId),
       ]);
       const vivas = chaves.filter((chave) => deps.fornecedores.includes(chave.fornecedor));
       return ok({
         configuracao,
         pesquisa,
+        retomada,
         usoDeHoje,
         fornecedores: deps.fornecedores.map((fornecedor) => ({
           fornecedor,
@@ -293,6 +300,15 @@ export function createModelosService(deps: DependenciasDosModelos): ModelosServi
       if (!lidos.success) return err(failure('validation', 'Tetos da pesquisa de mercado fora do intervalo permitido.'));
       await deps.repositorio.salvarTetosDePesquisa(quem.organizationId, lidos.data, ator.userId);
       await auditar(quem, ator, 'ia.pesquisa_tetos_definidos', lidos.data);
+      return ok(undefined);
+    },
+
+    async definirRetomada(quem, entrada, ator) {
+      if (!canAdminister(quem.papelDeQuemAge)) return err(SEM_PERMISSAO);
+      const lida = configuracaoDeRetomada.safeParse(entrada);
+      if (!lida.success) return err(failure('validation', 'Retomada da execução fora do intervalo permitido.'));
+      await deps.repositorio.salvarRetomada(quem.organizationId, lida.data, ator.userId);
+      await auditar(quem, ator, 'ia.retomada_definida', lida.data);
       return ok(undefined);
     },
 

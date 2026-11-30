@@ -5,6 +5,7 @@ await import('../../brain/testes/ganchos.ts');
 const { createModelosService } = await import('./modelosService.ts');
 const { CONFIGURACAO_PADRAO, bloqueioDoDia, reservaDentroDoTeto, modelosDeTexto, aadDaChave, estadoDaTarefa } = await import('../domain/modelos.ts');
 const { PESQUISA_PADRAO } = await import('../domain/pesquisa.ts');
+const { RETOMADA_PADRAO } = await import('../domain/retomada.ts');
 const { ok, err } = await import('../../../shared/result/result.ts');
 const { failure } = await import('../../../shared/result/failure.ts');
 
@@ -21,6 +22,7 @@ function montar(opcoes: { catalogo?: unknown; cofreFora?: boolean; fornecedores?
   const escolhas = new Map<string, { tarefa: string; fornecedor: string; modelo: string }>();
   const configuracoes = new Map<string, typeof CONFIGURACAO_PADRAO>();
   const pesquisas = new Map<string, typeof PESQUISA_PADRAO>();
+  const retomadas = new Map<string, typeof RETOMADA_PADRAO>();
   const eventos: Record<string, unknown>[] = [];
   const avisos: Record<string, unknown>[] = [];
   const estado = { versao: 'v1', listagens: 0, tentativas: 0 };
@@ -63,6 +65,8 @@ function montar(opcoes: { catalogo?: unknown; cofreFora?: boolean; fornecedores?
     async configuracaoDePesquisa(org: string) { return pesquisas.get(org) ?? PESQUISA_PADRAO; },
     async salvarPesquisaLigada(org: string, ligada: boolean) { pesquisas.set(org, { ...(pesquisas.get(org) ?? PESQUISA_PADRAO), ligada }); },
     async salvarTetosDePesquisa(org: string, tetos: object) { pesquisas.set(org, { ...(pesquisas.get(org) ?? PESQUISA_PADRAO), ...tetos }); },
+    async configuracaoDeRetomada(org: string) { return retomadas.get(org) ?? RETOMADA_PADRAO; },
+    async salvarRetomada(org: string, retomada: typeof RETOMADA_PADRAO) { retomadas.set(org, retomada); },
     async usoDeHoje() { return { chamadas: 3, tokens: 1200 }; },
     async reservar() { return { id: '1' }; },
     async concluir() {},
@@ -405,5 +409,49 @@ describe('tarefa de comitê herda o modelo da tarefa comite (24K-134)', () => {
     assert.equal(semHeranca.ok, false);
     const operador = await servico.usarModeloPadrao({ organizationId: ORG, papelDeQuemAge: 'operator' }, 'comite_marca', ATOR);
     assert.ok(!operador.ok && operador.error.code === 'forbidden');
+  });
+});
+
+describe('retomada da execução na área de IA', () => {
+  it('nasce ligada por 10 dias e o painel traz a configuração', async () => {
+    const { servico } = montar();
+    const painel = await servico.painel(admin);
+    assert.ok(painel.ok);
+    if (painel.ok) assert.deepEqual(painel.value.retomada, RETOMADA_PADRAO);
+  });
+
+  it('owner e admin salvam, o painel reflete e a auditoria leva só os valores', async () => {
+    const { servico, eventos } = montar();
+    assert.ok((await servico.definirRetomada(dono, { ligada: false, validadeEmDias: 30 }, ATOR)).ok);
+    assert.ok((await servico.definirRetomada(admin, { ligada: true, validadeEmDias: 5 }, ATOR)).ok);
+    const painel = await servico.painel(admin);
+    if (painel.ok) assert.deepEqual(painel.value.retomada, { ligada: true, validadeEmDias: 5 });
+    const auditados = eventos.filter((e) => e['action'] === 'ia.retomada_definida');
+    assert.equal(auditados.length, 2);
+    assert.deepEqual(auditados[1]?.['metadata'], { ligada: true, validadeEmDias: 5 });
+  });
+
+  it('operator e viewer são recusados e nada muda', async () => {
+    const { servico, eventos } = montar();
+    for (const papel of ['operator', 'viewer'] as const) {
+      const r = await servico.definirRetomada({ organizationId: ORG, papelDeQuemAge: papel }, { ligada: false, validadeEmDias: 3 }, ATOR);
+      assert.equal(!r.ok && r.error.code, 'forbidden');
+    }
+    assert.equal(eventos.filter((e) => e['action'] === 'ia.retomada_definida').length, 0);
+    const painel = await servico.painel(dono);
+    if (painel.ok) assert.deepEqual(painel.value.retomada, RETOMADA_PADRAO);
+  });
+
+  it('recusa fora da faixa, não inteiro e campo desconhecido', async () => {
+    const { servico, eventos } = montar();
+    const ruins: unknown[] = [
+      { ligada: true, validadeEmDias: 0 }, { ligada: true, validadeEmDias: 91 }, { ligada: true, validadeEmDias: 2.5 },
+      { ligada: true, validadeEmDias: 10, extra: 1 }, { ligada: true }, 'x',
+    ];
+    for (const ruim of ruins) {
+      const r = await servico.definirRetomada(dono, ruim, ATOR);
+      assert.equal(!r.ok && r.error.code, 'validation', JSON.stringify(ruim));
+    }
+    assert.equal(eventos.filter((e) => e['action'] === 'ia.retomada_definida').length, 0);
   });
 });

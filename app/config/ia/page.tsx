@@ -7,12 +7,13 @@ import { MensagemDaUrl } from '@/../app/_components/MensagemDaUrl';
 import { Shell } from '@/../app/_components/Shell';
 import { ConfirmarAcao } from '@/../app/clientes/[id]/_componentes/ConfirmarAcao';
 import { TesteDeModelo } from '@/../app/config/ia/TesteDeModelo';
-import { atualizarModelos, definirTetos, escolherModelo, escolherModeloDoComite, definirTetosDaPesquisa, guardarChave, ligarOuDesligar, ligarOuDesligarComite, ligarOuDesligarPesquisa, removerChave } from '@/../app/config/ia/acoes';
+import { atualizarModelos, definirTetos, escolherModelo, escolherModeloDoComite, definirRetomada, definirTetosDaPesquisa, guardarChave, ligarOuDesligar, ligarOuDesligarComite, ligarOuDesligarPesquisa, removerChave } from '@/../app/config/ia/acoes';
 import { modules } from '@/composition';
 import { ROTULO_DO_FORNECEDOR } from '@/modules/ia/domain/modelos';
 import { TESTE_DE_MODELO } from '@/modules/ia/domain/tarefasInternas';
 import type { ClasseDeCapacidade } from '@/modules/ia/domain/tarefa';
 import { visaoDaPesquisa } from '@/modules/ia/interface/pesquisaNaConfiguracao';
+import { visaoDaRetomada } from '@/modules/ia/interface/retomadaNaConfiguracao';
 import { apresentarChaveDoFornecedor, apresentarEstadoDaTarefa, apresentarLigada } from '@/modules/ia/interface/apresentacao';
 import { canAdminister } from '@/modules/identity/domain/user';
 import { VALOR_DO_MODELO_PADRAO, tarefasForaDosComites, visaoDosComites } from '@/modules/strategy/interface/comitesNaConfiguracao';
@@ -50,6 +51,7 @@ export default async function InteligenciaArtificialPage({
   const comChave = fornecedores.filter((item) => item.chave !== null);
   const testeConfigurado = tarefas.some((tarefa) => tarefa.chave === TESTE_DE_MODELO.chave && tarefa.escolha !== null);
   const estadoLigada = apresentarLigada(configuracao.ligada);
+  const retomada = visaoDaRetomada({ configuracao: painel.value.retomada, papel: ctx.role });
   const pesquisa = visaoDaPesquisa({ configuracao: painel.value.pesquisa, papel: ctx.role });
 
   return (
@@ -458,6 +460,43 @@ export default async function InteligenciaArtificialPage({
                     {campo.rotulo}: {campo.valor}
                   </li>
                 ))}
+              </ul>
+            </div>
+          )}
+        </section>
+
+        <section className="card" aria-labelledby="t-retomada">
+          <h2 className="card__head card__title" id="t-retomada">
+            Retomar execução do plano
+          </h2>
+          {retomada.podeEditar ? (
+            <form className="config-bloco form--acoes" action={definirRetomada}>
+              <p className="card__ajuda">{retomada.ajuda}</p>
+              <label className="field">
+                <span className="field__label">Retomada</span>
+                <select className="input" name="ligada" defaultValue={retomada.ligada ? 'sim' : 'nao'}>
+                  <option value="sim">Ligada</option>
+                  <option value="nao">Desligada</option>
+                </select>
+              </label>
+              <label className="field">
+                <span className="field__label">Validade em dias</span>
+                <input className="input" type="number" name="validadeEmDias" required min={retomada.min} max={retomada.max} step={1} defaultValue={retomada.validadeEmDias} aria-describedby="ajuda-validadeEmDias" />
+                <span className="field__hint" id="ajuda-validadeEmDias">
+                  {retomada.faixa}
+                </span>
+              </label>
+              <BotaoDeEnvio className="btn" pendente="Salvando…">
+                Salvar
+              </BotaoDeEnvio>
+            </form>
+          ) : (
+            <div className="config-bloco">
+              <p className="card__ajuda">{retomada.ajuda}</p>
+              <p className="card__ajuda">{retomada.semPermissao}</p>
+              <ul className="card__ajuda">
+                <li>Retomada: {retomada.ligada ? 'Ligada' : 'Desligada'}</li>
+                <li>Validade em dias: {retomada.validadeEmDias}</li>
               </ul>
             </div>
           )}

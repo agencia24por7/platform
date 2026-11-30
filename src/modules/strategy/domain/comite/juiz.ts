@@ -12,6 +12,7 @@ export type DecisaoDoJuiz = (typeof VEREDITOS_DO_JUIZ)[number];
 
 export const MAXIMO_DE_PONTOS_NO_JUIZ = 45;
 export const MAXIMO_DE_PROVAS_POR_VEREDITO = 3;
+export const MAXIMO_DE_PROVAS_LIDAS_POR_VEREDITO = 12;
 export const TAMANHO_MAXIMO_DO_VEREDITO_BYTES = 16384;
 export const PREFIXO_DO_MOTIVO_DO_JUIZ = 'Juiz: ';
 
@@ -20,7 +21,7 @@ export const esquemaVereditoDoJuiz = z.strictObject({
   pontoId: esquemaId,
   veredito: z.enum(VEREDITOS_DO_JUIZ),
   motivo: z.string().min(1).max(160).regex(/\S/, 'Motivo não pode ser vazio.'),
-  prova: z.array(esquemaUrn).max(MAXIMO_DE_PROVAS_POR_VEREDITO),
+  prova: z.array(esquemaUrn).max(MAXIMO_DE_PROVAS_LIDAS_POR_VEREDITO),
 });
 export type VereditoDoJuiz = z.infer<typeof esquemaVereditoDoJuiz>;
 
@@ -84,7 +85,7 @@ export function conferirVereditos(
     if (!vistos.has(chaveDoPontoDoJuiz(ponto.persona, ponto.pontoId))) erros.push({ codigo: 'ponto_sem_veredito', persona: ponto.persona, pontoId: ponto.pontoId });
   }
   if (erros.length > 0) return err(erros);
-  return ok(saida.vereditos.map((veredito) => ({ ...veredito, prova: veredito.prova.filter((urn) => urnsDoPacote.has(urn)) })));
+  return ok(saida.vereditos.map((veredito) => ({ ...veredito, prova: veredito.prova.filter((urn) => urnsDoPacote.has(urn)).slice(0, MAXIMO_DE_PROVAS_POR_VEREDITO) })));
 }
 
 export type DestinoDoPonto = {
