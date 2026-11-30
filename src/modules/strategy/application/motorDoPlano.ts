@@ -1560,15 +1560,33 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
         const acumulado = (contexto.recuperacoesDaSaida ??= {});
         acumulado['respostasExcedentes'] = (acumulado['respostasExcedentes'] ?? 0) + excedentes;
       }
-      if (dadas.length !== esperadas.size) {
-        throw falhaDeIA('saida_invalida', `respostas_do_grupo:g${indice}${plataforma ? `:${plataforma}` : ''}:esperadas${esperadas.size}:dadas${dadas.length}`);
-      }
-      const naoAcatadas = dadas.filter((r) => r.decisao !== 'acatado').length;
-      if (naoAcatadas > 0) {
-        const acumulado = (contexto.recuperacoesDaSaida ??= {});
-        acumulado['pontosNaoAcatados'] = (acumulado['pontosNaoAcatados'] ?? 0) + naoAcatadas;
-      }
+      const alvo = `g${indice}${plataforma ? `:${plataforma}` : ''}`;
+      const faltantes = [...esperadas].filter((chave) => !vistas.has(chave));
+      const naoAcatadas = dadas.filter((r) => r.decisao !== 'acatado').map((r) => `${r.persona}/${r.pontoId}`);
+      const problemas = [
+        ...faltantes.map((chave) => `Falta a resposta ao ponto ${chave}: responda a todos os pontos pedidos, uma resposta por ponto.`),
+        ...naoAcatadas.map((chave) => `O ponto ${chave} é para aplicar: aplique a mudança no plano e responda com decisao "acatado".`),
+      ];
+      if (faltantes.length > 0) throw falhaDeIA('saida_invalida', { motivo: `respostas_do_grupo:${alvo}:esperadas${esperadas.size}:dadas${dadas.length}`, problemas });
+      if (naoAcatadas.length > 0) throw falhaDeIA('saida_invalida', { motivo: `ponto_a_aplicar_nao_acatado:${alvo}`, problemas });
       return dadas;
+    };
+    const comReparoDasRespostas = async <S extends { readonly respostas: readonly RespostaDoAjuste[] }>(
+      primeira: S,
+      indice: number,
+      plataforma: Plataforma | null,
+      esperadas: ReadonlySet<string>,
+      refazer: (problemas: readonly string[]) => Promise<S>,
+    ): Promise<{ readonly saida: S; readonly respostas: RespostaDoAjuste[] }> => {
+      try {
+        return { saida: primeira, respostas: validarRespostas(indice, plataforma, esperadas, primeira.respostas) };
+      } catch (erro) {
+        if (!(erro instanceof FalhaDaEtapa) || erro.problemas.length === 0) throw erro;
+        contexto.reparos = (contexto.reparos ?? 0) + 1;
+        const segunda = await refazer(erro.problemas);
+        chamadas += 1;
+        return { saida: segunda, respostas: validarRespostas(indice, plataforma, esperadas, segunda.respostas) };
+      }
     };
     const esperadasDe = (argumentos: readonly Argumento[]) => new Set(argumentos.flatMap((argumento) => argumento.pontos.map((p) => `${p.persona}/${p.pontoId}`)));
 
@@ -1590,23 +1608,38 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
           const catalogo = catalogoDaPlataforma(catalogos, plataforma)!;
           const baseDaPlataforma = (corrente.plano_de_midia as Plano['plano_de_midia'] | undefined)?.plataformas.find((item) => item.plataforma === plataforma);
           const planoAtual = baseDaPlataforma === undefined ? {} : { plano_de_midia: { plataformas: [baseDaPlataforma] } };
+          const dadosDaPlataforma = {
+            ...(abreviarUrnsParaCodigos({ intencao, planoAtual, pontos: argumentos, pendenciasObrigatorias: obrigatorias, pendenciasDoGate: doGate }, codigos) as Record<string, unknown>),
+            catalogosDeCampos: [catalogoParaModelo(catalogo)],
+            pacote: pacoteDoGrupo(pacote, 'regras', { planoAtual, argumentos }),
+          };
           const saida = await executarIA(
             execucao,
             contexto,
             'strategy_plan',
             instrucaoDoPlanoDeMidia(tarefa, plataforma, posicao + 1, comCatalogo.length, true),
-            {
-              ...(abreviarUrnsParaCodigos({ intencao, planoAtual, pontos: argumentos, pendenciasObrigatorias: obrigatorias, pendenciasDoGate: doGate }, codigos) as Record<string, unknown>),
-              catalogosDeCampos: [catalogoParaModelo(catalogo)],
-              pacote: pacoteDoGrupo(pacote, 'regras', { planoAtual, argumentos }),
-            },
+            dadosDaPlataforma,
             esquemaDoAjusteDaMidia(plataforma),
             `${execucao.id}:${prefixoDaChave}:${execucao.rodada}:g${indice}:${plataforma}`,
             codigos,
           );
           chamadas += 1;
-          const respostasDaPlataforma = validarRespostas(indice, plataforma, esperadasDe(argumentos), saida.respostas);
-          const midiaAlinhada = alinharMidia(saida.secoes.plano_de_midia, catalogo, contexto);
+          const esperadasDaPlataforma = esperadasDe(argumentos);
+          const conferida = await comReparoDasRespostas(saida, indice, plataforma, esperadasDaPlataforma, (problemas) =>
+            chamarIA(
+              execucao,
+              contexto,
+              'strategy_plan',
+              instrucaoDoPlanoDeMidia(tarefa, plataforma, posicao + 1, comCatalogo.length, true),
+              dadosDaPlataforma,
+              esquemaDoAjusteDaMidia(plataforma),
+              `${execucao.id}:${prefixoDaChave}:${execucao.rodada}:g${indice}:${plataforma}:respostas`,
+              codigos,
+              problemas,
+            ),
+          );
+          const respostasDaPlataforma = conferida.respostas;
+          const midiaAlinhada = alinharMidia(conferida.saida.secoes.plano_de_midia, catalogo, contexto);
           const mesclado = mesclarMidiaDaPlataforma(corrente.plano_de_midia as { plataformas: { plataforma: string }[] } | undefined, midiaAlinhada, intencao.plataformas);
           const problemasDaPlataformaAjustada = problemasDaPlataforma(midiaAlinhada.plataformas[0], catalogo, intencao);
           if (problemasDaPlataformaAjustada.length > 0) throw falhaDeIA('saida_invalida', motivoDaIntegridade(problemasDaPlataformaAjustada.map((mensagem) => ({ caminho: 'plano_de_midia', mensagem }))));
@@ -1640,8 +1673,22 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
         pedido.extras,
       );
       chamadas += 1;
-      const respostasDoGrupo = validarRespostas(indice, null, esperadasDe(pontos.argumentos), doGrupo.respostas);
-      corrente = { ...corrente, ...doGrupo.secoes };
+      const conferidaDoGrupo = await comReparoDasRespostas(doGrupo, indice, null, esperadasDe(pontos.argumentos), (problemas) =>
+        chamarIA(
+          execucao,
+          contexto,
+          'strategy_plan',
+          pedido.instrucoes,
+          pedido.dados,
+          esquemaDoAjusteDoGrupo(indice),
+          `${execucao.id}:${prefixoDaChave}:${execucao.rodada}:g${indice}:respostas`,
+          codigos,
+          problemas,
+          pedido.extras,
+        ),
+      );
+      const respostasDoGrupo = conferidaDoGrupo.respostas;
+      corrente = { ...corrente, ...conferidaDoGrupo.saida.secoes };
       respostas.push(...respostasDoGrupo);
     }
     return { corrente, respostas, chamadas };

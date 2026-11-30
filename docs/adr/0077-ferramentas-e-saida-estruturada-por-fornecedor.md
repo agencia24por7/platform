@@ -111,3 +111,9 @@ Nas rodadas 16 (Flash) e 17 (Pro na redação), nenhum plano concluiu. As falhas
 - **Item de anúncio acima do limite sem item para descartar:** quando descartar deixaria a lista abaixo do mínimo, cada item longo é cortado na última frase inteira, desde que essa frase ocupe pelo menos metade do limite (`itensDeAnuncioEncurtados`). Sem frase aproveitável, a lista segue intacta e o gate reprova com tamanho por item. Nunca se corta no meio da frase.
 - **Mensagens que dizem o que fazer:** plataforma não escolhida lista as escolhidas; campo que não se aplica ao objetivo diz "remova o campo"; orçamento que não fecha traz as somas e o total em centavos.
 - **Não alterado de propósito:** o `nao_faremos_preservado` continua sendo pego pelo Gate e restaurado pela etapa `corrigir` (testes existentes e desenho do ADR 0066). Segmento inexistente segue só no reparo guiado, com os ids válidos na mensagem.
+
+## Resposta faltando no ajuste: reparo guiado em vez de falha (rodada 22)
+
+- Revisão da decisão da rodada 20: ponto a aplicar devolvido como `nao_acatado` deixa de ser só contado. A resposta faltando a um ponto, ou não acatada num ponto que o juiz mandou aplicar, agora aciona um reparo guiado: uma segunda chamada do mesmo grupo (ou da plataforma, no plano de mídia) com `dados.corrigir` citando cada ponto ("Falta a resposta ao ponto persona/ponto", "o ponto X é para aplicar"). O servidor não inventa resposta: o ajuste é conferido contra o veredito do juiz e uma decisão fabricada derrubaria o ajuste do mesmo jeito.
+- Se a segunda chamada ainda faltar ou não acatar, a etapa falha como antes (`respostas_do_grupo` ou `ponto_a_aplicar_nao_acatado`), com a contagem de repetições da etapa. A chamada extra conta em `chamadas` do passo e em `reparos`.
+- `respostasExcedentes` continua sendo descartado sem reparo (resposta a mais não muda o plano).
