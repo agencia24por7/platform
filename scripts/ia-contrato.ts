@@ -60,7 +60,7 @@ const agente = {
   requestId: 'contrato-0001',
   sourceIp: null,
 };
-const orcamento = { passos: 4, tokensDeSaida: 400, tempoMs: 60_000 };
+const orcamento = { passos: 4, tempoMs: 60_000 };
 
 const casos = [
   {
