@@ -30,6 +30,23 @@ describe('reconciliação do rascunho', () => {
     assert.equal(reconciliarOrcamentoPorCanal(semCanal).recalculado, false);
   });
 
+  it('inclui o canal que tem campanha e faltava no por canal, e tira o que não tem campanha', () => {
+    const plano = planoMinimo();
+    const busca = plano.canais_e_plataformas.canais[0]!;
+    plano.canais_e_plataformas.canais = [busca, { ...busca, id: 'cn_social', canal: 'social', plataforma: 'meta' }, { ...busca, id: 'cn_sem_campanha', canal: 'email', plataforma: undefined }];
+    plano.campanhas.campanhas = [
+      { ...plano.campanhas.campanhas[0]!, verba: BRL('600000') },
+      { ...plano.campanhas.campanhas[0]!, id: 'cp_social', canal: 'social', plataforma: 'meta', verba: BRL('400000') },
+    ];
+    plano.orcamento.por_canal = [
+      { canal_id: 'cn_busca', valor: BRL('600000') },
+      { canal_id: 'cn_sem_campanha', valor: BRL('50000') },
+    ];
+    const { plano: reconciliado, recalculado } = reconciliarOrcamentoPorCanal(plano);
+    assert.equal(recalculado, true);
+    assert.deepEqual(reconciliado.orcamento.por_canal.map((item) => [item.canal_id, item.valor.centavos]), [['cn_busca', '600000'], ['cn_social', '400000']]);
+  });
+
   it('remove o teste de público que proíbe o segmento usado por campanha e mantém o texto', () => {
     const plano = planoMinimo();
     plano.estrategia.nao_faremos = [

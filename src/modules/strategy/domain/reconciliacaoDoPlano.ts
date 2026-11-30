@@ -8,16 +8,22 @@ const chaveDoCanal = (canal: string, plataforma: string | undefined) => `${canal
 function porCanalDasCampanhas(plano: Plano): Plano['orcamento']['por_canal'] | null {
   const { por_canal: porCanal } = plano.orcamento;
   if (porCanal.length === 0) return null;
-  const canais = new Map(plano.canais_e_plataformas.canais.map((canal) => [canal.id, chaveDoCanal(canal.canal, canal.plataforma)]));
-  const chaves = porCanal.map((item) => canais.get(item.canal_id));
-  if (chaves.some((chave) => chave === undefined) || new Set(chaves).size !== chaves.length) return null;
-  const somas = new Map<string, Plano['campanhas']['campanhas']>();
-  for (const campanha of plano.campanhas.campanhas) {
-    const chave = chaveDoCanal(campanha.canal, campanha.plataforma);
-    if (!chaves.includes(chave)) return null;
-    somas.set(chave, [...(somas.get(chave) ?? []), campanha]);
+  const canaisPorChave = new Map<string, string[]>();
+  for (const canal of plano.canais_e_plataformas.canais) {
+    const chave = chaveDoCanal(canal.canal, canal.plataforma);
+    canaisPorChave.set(chave, [...(canaisPorChave.get(chave) ?? []), canal.id]);
   }
-  return porCanal.map((item, indice) => ({ ...item, valor: dinheiroDeCentavos(somaDeCentavos((somas.get(chaves[indice]!) ?? []).map((campanha) => campanha.verba))) }));
+  const verbasPorCanal = new Map<string, Plano['campanhas']['campanhas'][number]['verba'][]>();
+  for (const campanha of plano.campanhas.campanhas) {
+    const ids = canaisPorChave.get(chaveDoCanal(campanha.canal, campanha.plataforma));
+    if (ids === undefined || ids.length !== 1) return null;
+    verbasPorCanal.set(ids[0]!, [...(verbasPorCanal.get(ids[0]!) ?? []), campanha.verba]);
+  }
+  const ordem = [...new Set([...porCanal.map((item) => item.canal_id), ...verbasPorCanal.keys()])];
+  const recalculado = ordem
+    .filter((canalId) => verbasPorCanal.has(canalId))
+    .map((canalId) => ({ canal_id: canalId, valor: dinheiroDeCentavos(somaDeCentavos(verbasPorCanal.get(canalId)!)) }));
+  return recalculado.length > 12 ? null : recalculado;
 }
 
 export function reconciliarOrcamentoPorCanal(plano: Plano): { readonly plano: Plano; readonly recalculado: boolean } {

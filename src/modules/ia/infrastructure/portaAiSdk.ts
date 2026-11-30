@@ -1,4 +1,5 @@
 import { createAnthropic } from '@ai-sdk/anthropic';
+import { comPrazoTotal } from './prazoTotal.ts';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createMoonshotAI } from '@ai-sdk/moonshotai';
 import { createOpenAI } from '@ai-sdk/openai';
@@ -279,7 +280,7 @@ function usoDaResposta(usage: UsoDoSdk | undefined, passos: number) {
   };
 }
 
-function opcoesComuns<S>(pedido: PedidoAoModelo<S>, fabricar: FabricaDeModelo) {
+function opcoesComuns<S>(pedido: PedidoAoModelo<S>, fabricar: FabricaDeModelo, sinal: AbortSignal) {
   const ferramentas = ferramentasParaOFornecedor(pedido);
   return {
     model: fabricar(pedido.modelo),
@@ -291,7 +292,7 @@ function opcoesComuns<S>(pedido: PedidoAoModelo<S>, fabricar: FabricaDeModelo) {
       : {}),
     maxOutputTokens: pedido.orcamento.tokensDeSaida,
     maxRetries: TENTATIVAS_EXTRAS,
-    abortSignal: AbortSignal.timeout(pedido.orcamento.tempoMs),
+    abortSignal: sinal,
     ...(pedido.raciocinio ? { reasoning: pedido.raciocinio } : {}),
   };
 }
@@ -310,7 +311,9 @@ function esquemaParaOFornecedor<S>(pedido: PedidoAoModelo<S>, relaxado: Record<s
 
 async function gerarEstruturado<S>(pedido: PedidoAoModelo<S>, fabricar: FabricaDeModelo, relaxado: Record<string, unknown> | null = null, recusa?: RecusaDoEsquema): Promise<RespostaDoModelo<S>> {
   const caminho = relaxado === null ? 'estruturado' : 'estruturado_relaxado';
-  const resposta = await generateText({ ...opcoesComuns(pedido, fabricar), system: pedido.sistema, output: Output.object({ schema: esquemaParaOFornecedor(pedido, relaxado) }) });
+  const resposta = await comPrazoTotal(pedido.orcamento.tempoMs, (sinal) =>
+    generateText({ ...opcoesComuns(pedido, fabricar, sinal), system: pedido.sistema, output: Output.object({ schema: esquemaParaOFornecedor(pedido, relaxado) }) }),
+  );
   const tokensDeSaida = resposta.usage.outputTokens ?? 0;
   return {
     saida: resposta.output,
@@ -326,7 +329,7 @@ async function gerarEmJsonLivre<S>(pedido: PedidoAoModelo<S>, fabricar: FabricaD
   let usage: UsoDoSdk | undefined;
   let passos = 1;
   try {
-    const resposta = await generateText({ ...opcoesComuns(pedido, fabricar), system: sistema, output: Output.json() });
+    const resposta = await comPrazoTotal(pedido.orcamento.tempoMs, (sinal) => generateText({ ...opcoesComuns(pedido, fabricar, sinal), system: sistema, output: Output.json() }));
     texto = resposta.text;
     finishReason = resposta.finishReason;
     usage = resposta.usage;

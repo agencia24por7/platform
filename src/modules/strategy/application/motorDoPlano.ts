@@ -90,6 +90,7 @@ import {
   esquemaQueApara,
   reconciliarOrcamentoPorCanal,
   reconciliarRascunho,
+  normalizarReferenciasDeSegmento,
   type CodigosDoPacote,
   type FocoDoPlano,
   urnsDoFoco,
@@ -882,6 +883,15 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     return alinhada.midia;
   }
 
+  function normalizarSegmentosDasSecoes<R extends Record<string, unknown>>(contexto: Contexto, secoes: R): R {
+    const normalizado = normalizarReferenciasDeSegmento(secoes);
+    anotarRecuperacao(contexto, 'campanhasReatribuidas', normalizado.campanhasReatribuidas);
+    anotarRecuperacao(contexto, 'testesDePublicoRemovidos', normalizado.testesDePublicoRemovidos);
+    if (normalizado.secoes === secoes) return secoes;
+    Object.assign(secoes, normalizado.secoes);
+    return secoes;
+  }
+
   function anotarRecuperacao(contexto: Contexto, chave: string, quantidade: number): void {
     if (quantidade <= 0) return;
     const acumulado = (contexto.recuperacoesDaSaida ??= {});
@@ -1108,9 +1118,11 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
         );
       };
       Object.assign(secoes, await redigirGrupo([]));
+      normalizarSegmentosDasSecoes(contexto, secoes);
       let problemas = problemasDoRascunho(secoes);
       if (problemas.length > 0) {
         Object.assign(secoes, await redigirGrupo(problemas));
+        normalizarSegmentosDasSecoes(contexto, secoes);
         problemas = problemasDoRascunho(secoes);
       }
       if (problemas.length > 0) throw falhaDeIA('saida_invalida', motivoDaIntegridade(problemas));
@@ -1799,7 +1811,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     if (!validarAjuste(pareceres, validado.data, personas).ok) throw falhaDeIA('saida_invalida', 'ajuste_nao_responde_aos_pontos');
     if (conferirAjusteContraOJuiz(pareceres, validado.data, vereditos, personas).length > 0) throw falhaDeIA('saida_invalida', 'ajuste_contra_o_veredito_do_juiz');
     if (!respostasDoAjusteSemDadoPessoal(validado.data.respostas).ok) throw falhaDeIA('saida_invalida', 'dado_pessoal_no_ajuste');
-    const lido = lerPlano(ajustado.corrente);
+    const lido = lerPlano(normalizarSegmentosDasSecoes(contexto, ajustado.corrente));
     if (!lido.ok) throw falhaDeIA('saida_invalida', motivoDoPlano('plano_ajustado_fora_do_esquema', lido.error.problemas));
     const orcamentoReconciliado = reconciliarOrcamentoPorCanal(lido.value);
     anotarRecuperacao(contexto, 'orcamentoPorCanalRecalculado', orcamentoReconciliado.recalculado ? 1 : 0);
