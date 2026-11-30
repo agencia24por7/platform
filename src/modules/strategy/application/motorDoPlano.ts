@@ -451,6 +451,28 @@ function motivoDaFalhaDeIA(erro: { readonly codigo: string; readonly mensagem: s
   return { motivo: `ia:${erro.codigo}:${caminhos}`, problemas };
 }
 
+export function pendenciasDoGate(eventos: readonly EventoDaVersao[]): PendenciaDoGate[] {
+  const ultimo = [...eventos].reverse().find((e) => e.tipo === 'gate');
+  if (!ultimo) return [];
+  const checagens = Array.isArray(ultimo.payload.checagens)
+    ? (ultimo.payload.checagens as { chave?: unknown; resultado?: unknown; motivo?: unknown; onde?: unknown }[])
+    : [];
+  const reprovadas = checagens
+    .filter((c) => c.resultado !== 'aprovado')
+    .map((c): ChecagemReprovada => ({ chave: String(c.chave), motivo: String(c.motivo), onde: Array.isArray(c.onde) ? c.onde.map(String) : [] }));
+  const doCodigo = checagensCorrigiveis({ checagens: reprovadas, modelo: [] }).map((c) => ({
+    texto: `${c.chave}: ${c.motivo}`,
+    grupos: gruposDaPendenciaDoGate(c.chave, c.onde),
+    trechos: [...c.onde],
+  }));
+  const modelo = ultimo.payload.modelo as { problemas?: { trecho?: unknown; problema?: unknown }[] } | null | undefined;
+  const doModelo = (modelo?.problemas ?? []).map((p) => ({
+    texto: `${String(p.trecho)}: ${String(p.problema)}`,
+    grupos: [grupoDoTrecho(String(p.trecho))],
+  }));
+  return [...doCodigo, ...doModelo];
+}
+
 type ProblemaParaCorrigir = { readonly texto: string; readonly secao: string | null; readonly plataforma: string | null };
 
 export function problemaParaCorrigir(texto: string): ProblemaParaCorrigir {
@@ -1329,27 +1351,6 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     const gravados = [...deliberacoes.map((d) => d.comite), ...comParecer];
     if (gravados.length === 0) return undefined;
     return [...new Set([...gravados, CHAVE_DO_COMITE_OBRIGATORIO])];
-  }
-
-  function pendenciasDoGate(eventos: readonly EventoDaVersao[]): PendenciaDoGate[] {
-    const ultimo = [...eventos].reverse().find((e) => e.tipo === 'gate');
-    if (!ultimo) return [];
-    const checagens = Array.isArray(ultimo.payload.checagens)
-      ? (ultimo.payload.checagens as { chave?: unknown; resultado?: unknown; motivo?: unknown; onde?: unknown }[])
-      : [];
-    const doCodigo = checagens
-      .filter((c) => c.resultado !== 'aprovado')
-      .map((c) => ({
-        texto: `${String(c.chave)}: ${String(c.motivo)}`,
-        grupos: gruposDaPendenciaDoGate(String(c.chave), Array.isArray(c.onde) ? c.onde.map(String) : []),
-        trechos: Array.isArray(c.onde) ? c.onde.map(String) : [],
-      }));
-    const modelo = ultimo.payload.modelo as { problemas?: { trecho?: unknown; problema?: unknown }[] } | null | undefined;
-    const doModelo = (modelo?.problemas ?? []).map((p) => ({
-      texto: `${String(p.trecho)}: ${String(p.problema)}`,
-      grupos: [grupoDoTrecho(String(p.trecho))],
-    }));
-    return [...doCodigo, ...doModelo];
   }
 
   function pendenciasDeFalhas(checagens: readonly ChecagemReprovada[], modelo: readonly ProblemaDoModelo[]): PendenciaDoGate[] {
