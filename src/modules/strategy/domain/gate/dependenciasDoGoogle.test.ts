@@ -54,7 +54,7 @@ describe('dependencias do Google Ads', () => {
     assert.deepEqual(problemas({ ad_headlines: itens(15) }), []);
     assert.deepEqual(problemas({ ad_headlines: itens(2) }), ['plano_de_midia/google/ad_headlines (de 3 a 15 itens; veio 2)']);
     assert.deepEqual(problemas({ ad_headlines: itens(16) }), ['plano_de_midia/google/ad_headlines (de 3 a 15 itens; veio 16)']);
-    assert.deepEqual(problemas({ ad_headlines: [...itens(2), 'x'.repeat(31)] }), ['plano_de_midia/google/ad_headlines (1 item(ns) com mais de 30 caracteres)']);
+    assert.deepEqual(problemas({ ad_headlines: [...itens(2), 'x'.repeat(31)] }), ['plano_de_midia/google/ad_headlines (1 item(ns) com mais de 30 caracteres: item 3 tem 31; encurte ou remova)']);
     assert.deepEqual(problemas({ ad_headlines: ['Igual', 'igual', 'Outro'] }), ['plano_de_midia/google/ad_headlines (itens repetidos; a API recusa DUPLICATE_ASSET)']);
   });
 
@@ -63,7 +63,7 @@ describe('dependencias do Google Ads', () => {
     assert.deepEqual(problemas({ ad_descriptions: itens(4) }), []);
     assert.deepEqual(problemas({ ad_descriptions: itens(1) }), ['plano_de_midia/google/ad_descriptions (de 2 a 4 itens; veio 1)']);
     assert.deepEqual(problemas({ ad_descriptions: itens(5) }), ['plano_de_midia/google/ad_descriptions (de 2 a 4 itens; veio 5)']);
-    assert.deepEqual(problemas({ ad_descriptions: [...itens(1), 'y'.repeat(91)] }), ['plano_de_midia/google/ad_descriptions (1 item(ns) com mais de 90 caracteres)']);
+    assert.deepEqual(problemas({ ad_descriptions: [...itens(1), 'y'.repeat(91)] }), ['plano_de_midia/google/ad_descriptions (1 item(ns) com mais de 90 caracteres: item 2 tem 91; encurte ou remova)']);
   });
 
   it('path1 e path2: ate 15 caracteres e path2 exige path1', () => {

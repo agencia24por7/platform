@@ -271,8 +271,8 @@ export function problemasDeDependenciaDoGoogle(
     if (itens.length < limites.minimo || itens.length > limites.maximo) {
       problemas.push(`${local(chave)} (de ${limites.minimo} a ${limites.maximo} itens; veio ${itens.length})`);
     }
-    const longos = limites.caracteres === undefined ? 0 : itens.filter((item) => item.length > limites.caracteres!).length;
-    if (longos > 0) problemas.push(`${local(chave)} (${longos} item(ns) com mais de ${limites.caracteres} caracteres)`);
+    const longos = limites.caracteres === undefined ? [] : itens.flatMap((item, indice) => (item.length > limites.caracteres! ? [`item ${indice + 1} tem ${item.length}`] : []));
+    if (longos.length > 0) problemas.push(`${local(chave)} (${longos.length} item(ns) com mais de ${limites.caracteres} caracteres: ${longos.join(', ')}; encurte ou remova)`);
     if (new Set(itens.map((item) => item.trim().toLowerCase())).size !== itens.length) {
       problemas.push(`${local(chave)} (itens repetidos; a API recusa DUPLICATE_ASSET)`);
     }

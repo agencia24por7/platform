@@ -83,3 +83,13 @@ O E2E real com Gemini mostrou o comitê `redator` truncado em `finishReason=leng
 
 - A rodada 14 mostrou o comitê `redator` falhando em `pontos.N.trecho:invalid_format` com o raciocínio já resolvido. `normalizarTrecho` passa a cortar o trecho a `seção` ou `seção/item` (no máximo dois segmentos; item truncado a 32 caracteres) e, se o item não ficar válido, cai para a seção. A seção é o que a consolidação usa para agrupar; a perda é só de precisão do item. Se a seção não normaliza, o valor continua recusado.
 - Campo de plano de mídia com mais de 3 evidências, ou sugestão de lacuna com mais de 5, é cortado ao limite, mantendo primeiro as evidências contra. A contagem excedente vai para `recuperacoesDaSaida.evidenciasExcedentes`. Risco aceito: evidência a favor descartada além do limite (já listado em "descarte parcial de evidência").
+
+## Texto acima do limite, item de anúncio longo e campo incoerente (rodadas 16 e 17)
+
+Nas rodadas 16 (Flash) e 17 (Pro na redação), nenhum plano concluiu. As falhas eram de tamanho e de coerência, não de raciocínio: o modelo escreve acima do limite e o reparo repete o erro.
+
+- **Texto livre acima do limite é cortado antes de validar.** `apararTextos.ts` percorre o esquema zod junto com a saída e corta, na última frase inteira que caiba (ou na palavra, com reticências), todo texto com `max` e sem formato, id, URN ou enum. O zod completo continua rodando depois. Vale para toda chamada do motor (redação, comitê, mesa, ajuste, juiz e gate) e é contado em `recuperacoesDaSaida.textosAparados`. O risco é perder o fim de um texto longo; por isso o corte só atua em prosa de leitura, nunca em valor literal.
+- **Margem nos limites que são nossos.** `posicao` da mesa passou de 400 para 600 caracteres e o resumo da divergência e o consenso de 300 para 450. Limite da API do fornecedor (títulos, descrições e caminhos do Google) não ganha margem.
+- **Copy de anúncio nunca é cortada no meio.** Item de lista do Google acima do limite de caracteres é descartado inteiro quando a lista continua com o mínimo exigido (`itensDeAnuncioDescartados`). Se o descarte deixaria menos que o mínimo, o gate reprova e a mensagem diz qual item tem quantos caracteres, para o reparo encurtar.
+- **Coerência determinística.** `tg_age_max` abaixo de 65 sai quando `adset_targeting_automation` é verdadeiro (`camposIncoerentesRemovidos`); `medida` em lacuna que não é de limite ausente é descartada (`medidasDescartadas`).
+- **Não resolvido por código:** segmento inexistente e campo que não se aplica ao objetivo seguem no reparo guiado, porque pedem decisão de conteúdo.

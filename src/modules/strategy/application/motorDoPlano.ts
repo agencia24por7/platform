@@ -87,6 +87,7 @@ import {
   abreviarUrnsParaCodigos,
   codigosDoPacote,
   esquemaQueAceitaCodigos,
+  esquemaQueApara,
   type CodigosDoPacote,
   type FocoDoPlano,
   urnsDoFoco,
@@ -753,12 +754,16 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     reparo?: readonly string[],
     extras: ExtrasDaChamada = {},
   ): Promise<T> {
-    const esquemaDaChamada = codigos === undefined ? esquema : esquemaQueAceitaCodigos(esquema, codigos, (quantidade) => { contexto.refsDescartados = (contexto.refsDescartados ?? 0) + quantidade; }, (formas) => {
+    const esquemaComCodigos = codigos === undefined ? esquema : esquemaQueAceitaCodigos(esquema, codigos, (quantidade) => { contexto.refsDescartados = (contexto.refsDescartados ?? 0) + quantidade; }, (formas) => {
       const acumulado = (contexto.refsMalformadas ??= {});
       for (const [forma, quantidade] of Object.entries(formas)) acumulado[forma] = (acumulado[forma] ?? 0) + quantidade;
     }, (recuperacoes) => {
       const acumulado = (contexto.recuperacoesDaSaida ??= {});
       for (const [forma, quantidade] of Object.entries(recuperacoes)) if (quantidade > 0) acumulado[forma] = (acumulado[forma] ?? 0) + quantidade;
+    });
+    const esquemaDaChamada = esquemaQueApara(esquema, esquemaComCodigos, (quantidade) => {
+      const acumulado = (contexto.recuperacoesDaSaida ??= {});
+      acumulado['textosAparados'] = (acumulado['textosAparados'] ?? 0) + quantidade;
     });
     if ((ORCAMENTO_DA_IA[tarefa] as OrcamentoDaChamada | undefined) === undefined) throw new FalhaDaEtapa('interno', false, false, `tarefa_sem_orcamento:${tarefa}`.slice(0, 80));
     await renovarLease(execucao, contexto);

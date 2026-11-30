@@ -2,9 +2,16 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { catalogoParaModelo } from './catalogo/compacto.ts';
 import { catalogoGoogle } from './catalogo/google.ts';
-import { descartarSugestoesIncoerentes, limitarEvidenciasExcedentes, marcarHipotesesSemEvidencia, type RecuperacoesDaSaida } from './recuperacaoDaSaida.ts';
+import {
+  descartarItensDeAnuncioAcimaDoLimite,
+  descartarSugestoesIncoerentes,
+  limitarEvidenciasExcedentes,
+  marcarHipotesesSemEvidencia,
+  recuperacoesZeradas,
+  removerIdadeMaximaComAudienciaAutomatica,
+} from './recuperacaoDaSaida.ts';
 
-const novo = (): RecuperacoesDaSaida => ({ sugestoesDescartadas: 0, hipotesesMarcadas: 0, evidenciasExcedentes: 0 });
+const novo = recuperacoesZeradas;
 const regra = { natureza: 'regra', categoria: 'tom', chave: 'tom_de_voz', escopo: 'global' };
 
 describe('recuperação da forma da saída', () => {
@@ -61,6 +68,59 @@ describe('evidência acima do limite', () => {
     const outro = { texto: 't', evidencias: Array.from({ length: 9 }, (_, i) => ({ urn: `u${i}`, papel: 'favor' })), hipotese: false };
     assert.deepEqual(limitarEvidenciasExcedentes(outro, contador), outro);
     assert.equal(contador.evidenciasExcedentes, 0);
+  });
+});
+
+describe('recuperação de lacuna, anúncio e Meta', () => {
+  it('descarta a medida de lacuna que não é de limite ausente e mantém a de limite ausente', () => {
+    const contador = novo();
+    const saida = descartarSugestoesIncoerentes(
+      { lacunas: { itens: [{ id: 'a', tipo: 'dado_ausente', medida: 'custom' }, { id: 'b', tipo: 'limite_ausente', medida: 'cpa' }] } },
+      contador,
+    ) as { lacunas: { itens: Array<Record<string, unknown>> } };
+    assert.equal(contador.medidasDescartadas, 1);
+    assert.equal('medida' in saida.lacunas.itens[0]!, false);
+    assert.equal(saida.lacunas.itens[1]!['medida'], 'cpa');
+  });
+
+  const descricoes = (valor: string[]) => ({ campo: 'ad_descriptions', valor, justificativa: 'j', evidencias: [] });
+
+  it('descarta item de anúncio acima do limite quando a lista continua com o mínimo', () => {
+    const contador = novo();
+    const longa = 'x'.repeat(91);
+    const lida = descartarItensDeAnuncioAcimaDoLimite(descricoes(['curta um', 'curta dois', 'curta tres', longa]), contador) as { valor: string[] };
+    assert.equal(contador.itensDeAnuncioDescartados, 1);
+    assert.deepEqual(lida.valor, ['curta um', 'curta dois', 'curta tres']);
+  });
+
+  it('mantém a lista quando o descarte deixaria menos que o mínimo', () => {
+    const contador = novo();
+    const entrada = descricoes(['curta', 'x'.repeat(91)]);
+    assert.deepEqual(descartarItensDeAnuncioAcimaDoLimite(entrada, contador), entrada);
+    assert.equal(contador.itensDeAnuncioDescartados, 0);
+  });
+
+  const plataforma = (idade: number, automacao: boolean) => ({
+    plataforma: 'meta',
+    secoes: [
+      { secao: 'targeting', campos: [{ campo: 'tg_age_max', valor: idade, justificativa: 'j' }, { campo: 'adset_targeting_automation', valor: automacao, justificativa: 'j' }] },
+    ],
+  });
+
+  it('remove tg_age_max abaixo de 65 quando a audiência automática está ligada', () => {
+    const contador = novo();
+    const saida = removerIdadeMaximaComAudienciaAutomatica(plataforma(55, true), contador) as { secoes: Array<{ campos: Array<{ campo: string }> }> };
+    assert.equal(contador.camposIncoerentesRemovidos, 1);
+    assert.deepEqual(saida.secoes[0]!.campos.map((campo) => campo.campo), ['adset_targeting_automation']);
+  });
+
+  it('não mexe em tg_age_max com automação desligada ou idade 65', () => {
+    const contador = novo();
+    const desligada = plataforma(55, false);
+    const sessenta = plataforma(65, true);
+    assert.deepEqual(removerIdadeMaximaComAudienciaAutomatica(desligada, contador), desligada);
+    assert.deepEqual(removerIdadeMaximaComAudienciaAutomatica(sessenta, contador), sessenta);
+    assert.equal(contador.camposIncoerentesRemovidos, 0);
   });
 });
 

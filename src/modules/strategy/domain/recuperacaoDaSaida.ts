@@ -1,6 +1,28 @@
+import { LIMITES_DE_LISTA } from './gate/dependenciasDoGoogle.ts';
 import { esquemaSugestaoDaLacuna } from './plano.ts';
 
-export type RecuperacoesDaSaida = { sugestoesDescartadas: number; hipotesesMarcadas: number; evidenciasExcedentes: number };
+export type RecuperacoesDaSaida = {
+  sugestoesDescartadas: number;
+  hipotesesMarcadas: number;
+  evidenciasExcedentes: number;
+  medidasDescartadas: number;
+  itensDeAnuncioDescartados: number;
+  camposIncoerentesRemovidos: number;
+};
+
+export const recuperacoesZeradas = (): RecuperacoesDaSaida => ({
+  sugestoesDescartadas: 0,
+  hipotesesMarcadas: 0,
+  evidenciasExcedentes: 0,
+  medidasDescartadas: 0,
+  itensDeAnuncioDescartados: 0,
+  camposIncoerentesRemovidos: 0,
+});
+
+export const houveRecuperacao = (recuperacoes: RecuperacoesDaSaida): boolean => Object.values(recuperacoes).some((quantidade) => quantidade > 0);
+
+const LIMITES_DE_LISTA_POR_CAMPO = new Map(LIMITES_DE_LISTA);
+const IDADE_MAXIMA_PADRAO = 65;
 
 const MAXIMO_DE_EVIDENCIAS_DO_CAMPO_DE_MIDIA = 3;
 const MAXIMO_DE_EVIDENCIAS_DA_SUGESTAO = 5;
@@ -20,8 +42,17 @@ function sugestaoCoerente(lacuna: Record<string, unknown>): boolean {
   return regra['natureza'] === 'regra';
 }
 
-function recuperarLacuna(lacuna: unknown, contador: RecuperacoesDaSaida): unknown {
-  if (!ehRegistro(lacuna) || lacuna['sugestao'] === undefined || lacuna['sugestao'] === null) return lacuna;
+function descartarMedidaForaDeLugar(lacuna: Record<string, unknown>, contador: RecuperacoesDaSaida): Record<string, unknown> {
+  if (lacuna['medida'] === undefined || lacuna['tipo'] === 'limite_ausente') return lacuna;
+  contador.medidasDescartadas += 1;
+  const { medida: _descartada, ...resto } = lacuna;
+  return resto;
+}
+
+function recuperarLacuna(candidata: unknown, contador: RecuperacoesDaSaida): unknown {
+  if (!ehRegistro(candidata)) return candidata;
+  const lacuna = descartarMedidaForaDeLugar(candidata, contador);
+  if (lacuna['sugestao'] === undefined || lacuna['sugestao'] === null) return lacuna;
   if (sugestaoCoerente(lacuna)) return lacuna;
   contador.sugestoesDescartadas += 1;
   const { sugestao: _descartada, ...resto } = lacuna;
@@ -76,5 +107,52 @@ export function limitarEvidenciasExcedentes(valor: unknown, contador: Recuperaco
     contador.evidenciasExcedentes += evidencias.length - maximo;
     const mantidas = [...evidencias.filter(contra), ...evidencias.filter((evidencia) => !contra(evidencia))].slice(0, maximo);
     return { ...registro, evidencias: mantidas };
+  });
+}
+
+function ehCampoDeMidia(registro: Record<string, unknown>): boolean {
+  return typeof registro['campo'] === 'string' && 'valor' in registro && 'justificativa' in registro;
+}
+
+function descartarItensLongosDaLista(registro: Record<string, unknown>, contador: RecuperacoesDaSaida): Record<string, unknown> {
+  if (!ehCampoDeMidia(registro) || !Array.isArray(registro['valor'])) return registro;
+  const limite = LIMITES_DE_LISTA_POR_CAMPO.get(registro['campo'] as string);
+  if (limite?.caracteres === undefined) return registro;
+  const itens = registro['valor'] as unknown[];
+  const mantidos = itens.filter((item) => typeof item !== 'string' || item.length <= limite.caracteres!);
+  if (mantidos.length === itens.length || mantidos.length < limite.minimo) return registro;
+  contador.itensDeAnuncioDescartados += itens.length - mantidos.length;
+  return { ...registro, valor: mantidos };
+}
+
+export function descartarItensDeAnuncioAcimaDoLimite(valor: unknown, contador: RecuperacoesDaSaida): unknown {
+  return percorrer(valor, (registro) => descartarItensLongosDaLista(registro, contador));
+}
+
+function camposDaPlataforma(registro: Record<string, unknown>): Record<string, unknown>[] {
+  const secoes = registro['secoes'];
+  if (!Array.isArray(secoes)) return [];
+  return secoes.flatMap((secao) => (ehRegistro(secao) && Array.isArray(secao['campos']) ? (secao['campos'] as unknown[]).filter(ehRegistro) : []));
+}
+
+function idadeMaximaIncoerente(campo: Record<string, unknown>): boolean {
+  return campo['campo'] === 'tg_age_max' && typeof campo['valor'] === 'number' && campo['valor'] < IDADE_MAXIMA_PADRAO;
+}
+
+function automacaoDeAudienciaLigada(campos: readonly Record<string, unknown>[]): boolean {
+  return campos.some((campo) => campo['campo'] === 'adset_targeting_automation' && campo['valor'] === true);
+}
+
+export function removerIdadeMaximaComAudienciaAutomatica(valor: unknown, contador: RecuperacoesDaSaida): unknown {
+  return percorrer(valor, (registro) => {
+    const campos = camposDaPlataforma(registro);
+    if (campos.length === 0 || !automacaoDeAudienciaLigada(campos) || !campos.some(idadeMaximaIncoerente)) return registro;
+    const secoes = (registro['secoes'] as unknown[]).map((secao) => {
+      if (!ehRegistro(secao) || !Array.isArray(secao['campos'])) return secao;
+      const mantidos = (secao['campos'] as unknown[]).filter((campo) => !(ehRegistro(campo) && idadeMaximaIncoerente(campo)));
+      contador.camposIncoerentesRemovidos += (secao['campos'] as unknown[]).length - mantidos.length;
+      return { ...secao, campos: mantidos };
+    });
+    return { ...registro, secoes };
   });
 }
