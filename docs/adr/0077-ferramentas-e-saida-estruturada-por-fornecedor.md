@@ -198,3 +198,11 @@ Com a Pro, todas as checagens determinísticas passaram e o Gate reprovou só pe
 
 - Cada problema do Gate por modelo ganha `gravidade`: `bloqueia` (viola regra ou limite do cliente; número, unidade, id ou local que se contradizem de forma verificável; copy que promete o que uma regra proíbe) ou `aviso` (plausibilidade, justificativa curta, sugestão de melhoria). Só `bloqueia` reprova. Se todos os problemas forem `aviso`, o Gate aprova e os avisos ficam registrados no evento do Gate como pendência visível. Sem `gravidade` o problema conta como `bloqueia` (compatível com versões e testes antigos), e `reprovado` sem problema continua reprovado.
 - Risco aceito: o modelo classificar como `aviso` algo que deveria bloquear. A proteção é que as violações de regra do cliente, os limites e as contradições numéricas verificáveis têm checagem determinística própria antes do modelo, e o Gate por modelo é a segunda barreira.
+
+## Orçamento da mídia recalculado em código (rodada 34, Flash)
+
+Na primeira rodada que concluiu (33, Pro) o plano passou; a rodada 34 (Flash, mesmo HEAD) reprovou só no Gate por modelo, em três versões seguidas, sempre na mesma área: orçamento diário do Google contra a verba da campanha e o horizonte (R$ 55,56 por dia em 90 dias dão R$ 5.000,40; a campanha tem R$ 7.500,00). Conta é trabalho do código, não do modelo.
+
+- `reconciliarOrcamentoDaMidia` recalcula o orçamento da plataforma a partir da verba e do período da campanha, quando há uma única campanha da plataforma: Google `budget_amount_micros` (diário: verba por dia, em micros e múltiplo de 10.000; `CUSTOM_PERIOD`: verba inteira) e Meta `campaign_daily_budget`, `adset_daily_budget` (verba por dia, em centavos) e `campaign_lifetime_budget`, `adset_lifetime_budget` (verba inteira). Só troca o valor se diferir da conta em mais de 1% (margem para arredondamento e centavos), e só em campo numérico inteiro. Contagem: `orcamentosDaMidiaRecalculados`.
+- Roda na redação e no ajuste, depois do recálculo das campanhas e do `por_canal`. Com mais de uma campanha na plataforma não há conta única e nada muda.
+- A instrução do Gate por modelo diz que essa conta é feita em código e que ele não deve reprovar arredondamento. Risco aceito: a verba da campanha passa a mandar sobre o orçamento que o modelo escolheu na mídia.

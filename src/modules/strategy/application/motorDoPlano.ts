@@ -89,6 +89,7 @@ import {
   esquemaQueAceitaCodigos,
   esquemaQueApara,
   reconciliarOrcamento,
+  reconciliarOrcamentoDaMidia,
   declararLimitesAusentes,
   medidasDeLimiteNaoDeclaradas,
   trechoDoGateDoModelo,
@@ -1155,7 +1156,9 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     anotarRecuperacao(contexto, 'orcamentoPorCanalRecalculado', reconciliado.orcamentoPorCanalRecalculado ? 1 : 0);
     anotarRecuperacao(contexto, 'campanhasEscaladas', reconciliado.campanhasEscaladas ? 1 : 0);
     anotarRecuperacao(contexto, 'testesContraditoriosRemovidos', reconciliado.testesContraditoriosRemovidos);
-    const plano = reconciliado.plano;
+    const midiaReconciliada = reconciliarOrcamentoDaMidia(reconciliado.plano);
+    anotarRecuperacao(contexto, 'orcamentosDaMidiaRecalculados', midiaReconciliada.camposRecalculados);
+    const plano = midiaReconciliada.plano;
     if (!planoSemDadoPessoal(plano, catalogos, intencaoConfiavel.whatsapp).ok) throw falhaDeIA('saida_invalida', 'dado_pessoal_no_plano');
     const referencias = referenciasConferidas(plano, execucao, await pacoteComAsCitadas(execucao, contexto, plano, pacote));
     const estado = await estadoDoPlano(execucao);
@@ -1874,7 +1877,9 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     const orcamentoReconciliado = reconciliarOrcamento(lido.value);
     anotarRecuperacao(contexto, 'orcamentoPorCanalRecalculado', orcamentoReconciliado.orcamentoPorCanalRecalculado ? 1 : 0);
     anotarRecuperacao(contexto, 'campanhasEscaladas', orcamentoReconciliado.campanhasEscaladas ? 1 : 0);
-    const testesReconciliados = reconciliarTestesDoAjuste(orcamentoReconciliado.plano, plano);
+    const midiaReconciliada = reconciliarOrcamentoDaMidia(orcamentoReconciliado.plano);
+    anotarRecuperacao(contexto, 'orcamentosDaMidiaRecalculados', midiaReconciliada.camposRecalculados);
+    const testesReconciliados = reconciliarTestesDoAjuste(midiaReconciliada.plano, plano);
     anotarRecuperacao(contexto, 'testesContraditoriosRemovidosNoAjuste', testesReconciliados.removidos);
     const aposRestauracao = basesDoNaoFaremos.length > 0 ? restaurarNaoFaremos(testesReconciliados.plano, basesDoNaoFaremos) : null;
     if (aposRestauracao !== null) anotarRecuperacao(contexto, 'naoFaremosRestaurados', aposRestauracao.restauradas.length);
