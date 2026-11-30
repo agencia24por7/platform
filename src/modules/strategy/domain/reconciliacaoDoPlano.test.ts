@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { planoMinimo } from './fixturesDeTeste.ts';
-import { escalarCampanhasAoTotal, reconciliarOrcamentoPorCanal, reconciliarRascunho, removerTestesDePublicoQueContradizemCampanhas } from './reconciliacaoDoPlano.ts';
+import { escalarCampanhasAoTotal, removerTestesQueProibemPlataformaDoPedido, reconciliarOrcamentoPorCanal, reconciliarRascunho, removerTestesDePublicoQueContradizemCampanhas } from './reconciliacaoDoPlano.ts';
 
 const BRL = (centavos: string) => ({ centavos, moeda: 'BRL' as const });
 
@@ -66,6 +66,7 @@ describe('reconciliação do rascunho', () => {
     assert.equal(resultado.plano, plano);
     assert.equal(resultado.orcamentoPorCanalRecalculado, false);
     assert.equal(resultado.testesDePublicoRemovidos, 0);
+    assert.equal(resultado.testesDePlataformaRemovidos, 0);
   });
 
   it('escala as campanhas ao total quando a diferença é de até 5%, com o resto no maior valor', () => {
@@ -104,5 +105,19 @@ describe('reconciliação do rascunho', () => {
     const { plano: reconciliado, recalculado } = reconciliarOrcamentoPorCanal(plano);
     assert.equal(recalculado, true);
     assert.deepEqual(reconciliado.orcamento.por_canal.map((item) => [item.canal_id, item.valor.centavos]), [['cn_ativacao', '750000'], ['cn_marca', '250000']]);
+  });
+
+  it('remove o teste que proíbe uma plataforma que o próprio pedido escolheu e mantém o texto', () => {
+    const plano = planoMinimo();
+    plano.intencao.plataformas = ['meta', 'google'];
+    plano.estrategia.nao_faremos = [
+      { id: 'nf_cookies', texto: 'Não usar cookies não essenciais.', teste: { tipo: 'plataforma_proibida', valor: 'meta' } },
+      { id: 'nf_tiktok', texto: 'Sem TikTok.', teste: { tipo: 'plataforma_proibida', valor: 'tiktok' } },
+    ];
+    const { plano: reconciliado, removidos } = removerTestesQueProibemPlataformaDoPedido(plano);
+    assert.equal(removidos, 1);
+    assert.equal(reconciliado.estrategia.nao_faremos[0]!.teste, undefined);
+    assert.equal(reconciliado.estrategia.nao_faremos[0]!.texto, 'Não usar cookies não essenciais.');
+    assert.deepEqual(reconciliado.estrategia.nao_faremos[1]!.teste, { tipo: 'plataforma_proibida', valor: 'tiktok' });
   });
 });

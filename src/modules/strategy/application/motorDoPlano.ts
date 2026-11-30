@@ -881,6 +881,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     contexto.camposRealocados = (contexto.camposRealocados ?? 0) + alinhada.realocados;
     contexto.valoresNormalizados = (contexto.valoresNormalizados ?? 0) + alinhada.valoresNormalizados;
     anotarRecuperacao(contexto, 'aConfirmarOmitidos', alinhada.aConfirmarOmitidos);
+    anotarRecuperacao(contexto, 'foraDoCatalogoRemovidos', alinhada.foraDoCatalogoRemovidos);
     return alinhada.midia;
   }
 
@@ -1134,6 +1135,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     anotarRecuperacao(contexto, 'orcamentoPorCanalRecalculado', reconciliado.orcamentoPorCanalRecalculado ? 1 : 0);
     anotarRecuperacao(contexto, 'campanhasEscaladas', reconciliado.campanhasEscaladas ? 1 : 0);
     anotarRecuperacao(contexto, 'testesDePublicoRemovidos', reconciliado.testesDePublicoRemovidos);
+    anotarRecuperacao(contexto, 'testesDePlataformaRemovidos', reconciliado.testesDePlataformaRemovidos);
     const plano = reconciliado.plano;
     if (!planoSemDadoPessoal(plano, catalogos, intencaoConfiavel.whatsapp).ok) throw falhaDeIA('saida_invalida', 'dado_pessoal_no_plano');
     const referencias = referenciasConferidas(plano, execucao, await pacoteComAsCitadas(execucao, contexto, plano, pacote));
@@ -1588,6 +1590,9 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
       const alvo = `g${indice}${plataforma ? `:${plataforma}` : ''}`;
       const faltantes = [...esperadas].filter((chave) => !vistas.has(chave));
       const naoAcatadas = dadas.filter((r) => r.decisao !== 'acatado').map((r) => `${r.persona}/${r.pontoId}`);
+      if (process.env['ORLA_DIAGNOSTICO_DO_AJUSTE'] === '1' && naoAcatadas.length > 0) {
+        console.error('DIAGNOSTICO_AJUSTE', alvo, JSON.stringify(dadas.filter((r) => r.decisao !== 'acatado').map((r) => ({ ponto: `${r.persona}/${r.pontoId}`, motivo: r.motivo.slice(0, 140) }))));
+      }
       const problemas = [
         ...faltantes.map((chave) => `Falta a resposta ao ponto ${chave}: responda a todos os pontos pedidos, uma resposta por ponto.`),
         ...naoAcatadas.map((chave) => `O ponto ${chave} é para aplicar: aplique a mudança no plano e responda com decisao "acatado".`),
@@ -1602,15 +1607,22 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
       plataforma: Plataforma | null,
       esperadas: ReadonlySet<string>,
       refazer: (problemas: readonly string[]) => Promise<S>,
+      integridade: (saida: S) => readonly { readonly caminho: string; readonly mensagem: string }[] = () => [],
     ): Promise<{ readonly saida: S; readonly respostas: RespostaDoAjuste[] }> => {
+      const conferir = (saida: S) => {
+        const respostas = validarRespostas(indice, plataforma, esperadas, saida.respostas);
+        const problemas = integridade(saida);
+        if (problemas.length > 0) throw falhaDeIA('saida_invalida', motivoDaIntegridade(problemas));
+        return { saida, respostas };
+      };
       try {
-        return { saida: primeira, respostas: validarRespostas(indice, plataforma, esperadas, primeira.respostas) };
+        return conferir(primeira);
       } catch (erro) {
         if (!(erro instanceof FalhaDaEtapa) || erro.problemas.length === 0) throw erro;
         contexto.reparos = (contexto.reparos ?? 0) + 1;
         const segunda = await refazer(erro.problemas);
         chamadas += 1;
-        return { saida: segunda, respostas: validarRespostas(indice, plataforma, esperadas, segunda.respostas) };
+        return conferir(segunda);
       }
     };
     const esperadasDe = (argumentos: readonly Argumento[]) => new Set(argumentos.flatMap((argumento) => argumento.pontos.map((p) => `${p.persona}/${p.pontoId}`)));
@@ -1711,6 +1723,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
           problemas,
           pedido.extras,
         ),
+        (saida) => problemasDoRascunho({ ...corrente, ...saida.secoes } as SecoesRedigidas),
       );
       const respostasDoGrupo = conferidaDoGrupo.respostas;
       corrente = { ...corrente, ...conferidaDoGrupo.saida.secoes };

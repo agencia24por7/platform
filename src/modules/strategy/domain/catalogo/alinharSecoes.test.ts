@@ -41,11 +41,12 @@ describe('alinhar a seção do campo à seção do catálogo', () => {
     assert.deepEqual(alinhada, midia);
   });
 
-  it('chave que não existe no catálogo fica onde o modelo a pôs, para o gate reprovar como campo fora do catálogo', () => {
+  it('chave que não existe no catálogo é removida e contada, porque a API não a aceitaria', () => {
     const midia = { plataformas: [{ plataforma: 'meta', secoes: [{ secao: 'extra', campos: [campo('campo_inventado'), campo('campaign_name')] }] }] };
-    const { midia: alinhada, realocados } = alinharSecoesAoCatalogo(midia, catalogo);
+    const { midia: alinhada, realocados, foraDoCatalogoRemovidos } = alinharSecoesAoCatalogo(midia, catalogo);
     assert.equal(realocados, 1);
-    assert.deepEqual(alinhada.plataformas[0]!.secoes.map((s) => [s.secao, s.campos.map((c) => c.campo)]), [['extra', ['campo_inventado']], ['campaign', ['campaign_name']]]);
+    assert.equal(foraDoCatalogoRemovidos, 1);
+    assert.deepEqual(alinhada.plataformas[0]!.secoes.map((s) => [s.secao, s.campos.map((c) => c.campo)]), [['campaign', ['campaign_name']]]);
   });
 
   it('só altera a plataforma do catálogo e não muta a entrada', () => {

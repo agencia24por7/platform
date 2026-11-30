@@ -140,3 +140,12 @@ A estrutura do plano reprovado na rodada 24 mostrou o que o gate via: total 1.50
 - **Campanhas ao total:** quando a soma das campanhas difere do total em até 5%, a verba de cada campanha é escalada proporcionalmente (resto em centavos para as maiores), com contagem em `campanhasEscaladas`. Acima de 5%, nada muda e o Gate reprova. Risco aceito: a divisão entre campanhas muda em até 5% sem o modelo decidir.
 - **`por_canal` pelas campanhas:** vários canais de mesmo tipo e plataforma dividem o total da chave na proporção que o plano declarou para eles. Sem proporção declarada, nada muda.
 - **`a_confirmar` em campo opcional que a API verifica** (ex.: `adset_po_pixel_rule`): o campo é omitido (`aConfirmarOmitidos`). Campo obrigatório ou que tolera `a_confirmar` não é tocado.
+
+## Contradição com o pedido, meta sem medição e campo fora do catálogo (rodada 25)
+
+Com o orçamento resolvido, o gate passou a reprovar só por duas checagens e as falhas do ajuste ficaram em três tipos.
+
+- **`nao_faremos` com `plataforma_proibida` para plataforma que o próprio pedido escolheu.** O modelo traduziu a regra "sem cookies não essenciais" em teste que proíbe a Meta, e o pedido era Meta e Google. Na redação (sem versão base), esse teste é removido e o texto fica (`testesDePlataformaRemovidos`), como já se faz com o de público. Risco: uma regra real do cliente que proíba uma plataforma pedida deixa de ser checada de forma estruturada e passa para o Gate por modelo; a contradição fica visível no texto.
+- **Meta sem item de medição** (a meta criada pelo ajuste para a campanha de marca): o rascunho agora reprova com a mensagem "A meta X não tem item de medição: adicione um item com meta_id X, como_medir e fonte", na redação e, com um reparo guiado, depois de cada grupo do ajuste. A regra não entra no esquema do plano, para não impedir a leitura de versões antigas.
+- **Campo fora do catálogo** (`tg_location_type_description`, `campaign_budget_id`): é removido do plano de mídia e contado (`foraDoCatalogoRemovidos`). Antes ficava para o Gate reprovar, e o reparo não o resolvia; a API não aceitaria o campo de qualquer jeito.
+- **Diagnóstico local:** com `ORLA_DIAGNOSTICO_DO_AJUSTE=1` o motor escreve no log do app o motivo (140 caracteres) das respostas não acatadas de um ponto a aplicar. É só para o E2E local e sai antes do PR.

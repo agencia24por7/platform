@@ -103,8 +103,32 @@ export function secoesDoGrupo(plano: Record<string, unknown>, indice: number): S
   return Object.fromEntries(secoes.filter((secao) => plano[secao] !== undefined).map((secao) => [secao, plano[secao]]));
 }
 
+type ProblemaDoRascunho = { readonly caminho: string; readonly mensagem: string };
+
+function registroDe(valor: unknown): Record<string, unknown> | null {
+  return valor !== null && typeof valor === 'object' && !Array.isArray(valor) ? (valor as Record<string, unknown>) : null;
+}
+
+function idsDe(secao: unknown, colecao: string, chave: string): string[] {
+  const lista = registroDe(secao)?.[colecao];
+  if (!Array.isArray(lista)) return [];
+  return lista.flatMap((item) => {
+    const id = registroDe(item)?.[chave];
+    return typeof id === 'string' ? [id] : [];
+  });
+}
+
+export function problemasDeMedicaoDoRascunho(secoes: SecoesRedigidas): readonly ProblemaDoRascunho[] {
+  const medidas = new Set(idsDe(secoes.medicao, 'itens', 'meta_id'));
+  const metas = idsDe(secoes.metas_e_metricas, 'metas', 'id');
+  if (secoes.medicao === undefined || metas.length === 0) return [];
+  const citadas = idsDe(secoes.campanhas, 'campanhas', 'meta_id');
+  const semMedicao = [...new Set([...metas, ...citadas.filter((id) => metas.includes(id))])].filter((id) => !medidas.has(id));
+  return semMedicao.map((id) => ({ caminho: 'medicao.itens', mensagem: `A meta ${id} não tem item de medição: adicione um item com meta_id ${id}, como_medir e fonte.` }));
+}
+
 export function problemasDoRascunho(secoes: SecoesRedigidas) {
-  return problemasDeIntegridadeParcial(secoes as SecoesParciaisDoPlano);
+  return [...problemasDeIntegridadeParcial(secoes as SecoesParciaisDoPlano), ...problemasDeMedicaoDoRascunho(secoes)];
 }
 
 export function montarPlanoDeSecoes(intencao: Intencao, secoes: SecoesRedigidas): Record<string, unknown> {

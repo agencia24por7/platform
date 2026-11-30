@@ -5,7 +5,7 @@ type SecaoDaMidia<C extends CampoComChave> = { readonly secao: string; readonly 
 type PlataformaDaMidia<C extends CampoComChave, S extends SecaoDaMidia<C>> = { readonly plataforma: string; readonly secoes: readonly S[] };
 export type MidiaComPlataformas<C extends CampoComChave, S extends SecaoDaMidia<C>, P extends PlataformaDaMidia<C, S>> = { readonly plataformas: readonly P[] };
 
-export type MidiaAlinhada<M> = { readonly midia: M; readonly realocados: number; readonly valoresNormalizados: number; readonly aConfirmarOmitidos: number };
+export type MidiaAlinhada<M> = { readonly midia: M; readonly realocados: number; readonly valoresNormalizados: number; readonly aConfirmarOmitidos: number; readonly foraDoCatalogoRemovidos: number };
 
 export function opcaoCanonica(valor: unknown, opcoes: readonly string[]): string | undefined {
   if (typeof valor !== 'string' && typeof valor !== 'number' && typeof valor !== 'boolean') return undefined;
@@ -23,13 +23,18 @@ export function alinharSecoesAoCatalogo<C extends CampoComChave, P extends { rea
   let realocados = 0;
   let valoresNormalizados = 0;
   let aConfirmarOmitidos = 0;
+  let foraDoCatalogoRemovidos = 0;
   const plataformas = midia.plataformas.map((entrada) => {
     if (entrada.plataforma !== catalogo.plataforma) return entrada;
     const porSecao = new Map<string, C[]>();
     for (const secao of entrada.secoes) {
       for (const campo of secao.campos) {
         const definicao = campoDoCatalogo.get(campo.campo);
-        if (campo.valor === VALOR_A_CONFIRMAR && definicao !== undefined && !definicao.obrigatorio && !campoAceitaAConfirmar(definicao)) {
+        if (definicao === undefined) {
+          foraDoCatalogoRemovidos += 1;
+          continue;
+        }
+        if (campo.valor === VALOR_A_CONFIRMAR && !definicao.obrigatorio && !campoAceitaAConfirmar(definicao)) {
           aConfirmarOmitidos += 1;
           continue;
         }
@@ -49,5 +54,5 @@ export function alinharSecoesAoCatalogo<C extends CampoComChave, P extends { rea
     }
     return { ...entrada, secoes: [...porSecao.entries()].map(([secao, campos]) => ({ secao, campos })) };
   });
-  return { midia: { ...midia, plataformas } as M, realocados, valoresNormalizados, aConfirmarOmitidos };
+  return { midia: { ...midia, plataformas } as M, realocados, valoresNormalizados, aConfirmarOmitidos, foraDoCatalogoRemovidos };
 }

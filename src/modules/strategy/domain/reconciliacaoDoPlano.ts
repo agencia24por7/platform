@@ -1,7 +1,7 @@
 import { dinheiroDeCentavos, somaDeCentavos } from './dinheiro.ts';
 import type { Plano } from './plano.ts';
 
-export type Reconciliacao = { readonly plano: Plano; readonly orcamentoPorCanalRecalculado: boolean; readonly campanhasEscaladas: boolean; readonly testesDePublicoRemovidos: number };
+export type Reconciliacao = { readonly plano: Plano; readonly orcamentoPorCanalRecalculado: boolean; readonly campanhasEscaladas: boolean; readonly testesDePublicoRemovidos: number; readonly testesDePlataformaRemovidos: number };
 
 export const TOLERANCIA_DO_TOTAL_EM_PERCENTUAL = 5n;
 
@@ -90,8 +90,22 @@ export function removerTestesDePublicoQueContradizemCampanhas(plano: Plano): { r
   return { plano: { ...plano, estrategia: { ...plano.estrategia, nao_faremos: naoFaremos } }, removidos };
 }
 
+export function removerTestesQueProibemPlataformaDoPedido(plano: Plano): { readonly plano: Plano; readonly removidos: number } {
+  const pedidas = new Set<string>(plano.intencao.plataformas ?? []);
+  let removidos = 0;
+  const naoFaremos = plano.estrategia.nao_faremos.map((item) => {
+    if (item.teste?.tipo !== 'plataforma_proibida' || !pedidas.has(item.teste.valor)) return item;
+    removidos += 1;
+    const { teste: _removido, ...semTeste } = item;
+    return semTeste;
+  });
+  if (removidos === 0) return { plano, removidos };
+  return { plano: { ...plano, estrategia: { ...plano.estrategia, nao_faremos: naoFaremos } }, removidos };
+}
+
 export function reconciliarRascunho(plano: Plano): Reconciliacao {
   const orcamento = reconciliarOrcamento(plano);
   const testes = removerTestesDePublicoQueContradizemCampanhas(orcamento.plano);
-  return { plano: testes.plano, orcamentoPorCanalRecalculado: orcamento.orcamentoPorCanalRecalculado, campanhasEscaladas: orcamento.campanhasEscaladas, testesDePublicoRemovidos: testes.removidos };
+  const plataformas = removerTestesQueProibemPlataformaDoPedido(testes.plano);
+  return { plano: plataformas.plano, testesDePlataformaRemovidos: plataformas.removidos, orcamentoPorCanalRecalculado: orcamento.orcamentoPorCanalRecalculado, campanhasEscaladas: orcamento.campanhasEscaladas, testesDePublicoRemovidos: testes.removidos };
 }
