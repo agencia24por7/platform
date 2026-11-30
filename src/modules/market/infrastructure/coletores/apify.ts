@@ -1,6 +1,6 @@
 import { dataDoSinal, type Sinal } from '../../domain/index.ts';
 
-export const PRAZO_DA_CORRIDA_MS = 80_000;
+export const PRAZO_DA_CORRIDA_MS = 100_000;
 export const MAXIMO_DE_ITENS_DA_RESPOSTA = 200;
 export const POSTS_POR_HASHTAG = 20;
 export const HASHTAGS_RELACIONADAS_NO_SINAL = 8;
