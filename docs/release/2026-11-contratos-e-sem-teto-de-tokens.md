@@ -12,7 +12,7 @@ Roteiro do ADR 0034. Este release sai de um PR direto para a `main` com os commi
 
 ## Antes de mergear (agente)
 1. `qualidade` e `integracao` verdes no head atual do PR.
-2. `git diff origin/main..HEAD --name-only`: nada em `db/`, `infra/`, `n8n/`, `.github/` nem `scripts/`.
+2. `git diff origin/main..HEAD --name-only`: nada em `db/`, `infra/`, `n8n/` nem `.github/`; em `scripts/` só `ia-contrato.ts` (constante do orçamento de teste, sem efeito em produção).
 
 ## Depois do deploy
 1. `/api/health` responde 200 e o smoke do deploy passa.
