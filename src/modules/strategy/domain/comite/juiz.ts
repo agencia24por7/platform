@@ -14,6 +14,7 @@ export const MAXIMO_DE_PONTOS_NO_JUIZ = 45;
 export const MAXIMO_DE_PROVAS_POR_VEREDITO = 3;
 export const MAXIMO_DE_PROVAS_LIDAS_POR_VEREDITO = 12;
 export const TAMANHO_MAXIMO_DO_VEREDITO_BYTES = 16384;
+export const TETO_DE_GRAVACAO_DO_VEREDITO_BYTES = 15000;
 export const PREFIXO_DO_MOTIVO_DO_JUIZ = 'Juiz: ';
 
 export const esquemaVereditoDoJuiz = z.strictObject({
@@ -63,7 +64,7 @@ const tamanhoEmBytes = (valor: unknown): number => new TextEncoder().encode(JSON
 
 export function caberNoTamanhoDoEvento(vereditos: readonly VereditoDoJuiz[]): VereditoDoJuiz[] {
   const ajustados = vereditos.map((veredito) => ({ ...veredito }));
-  for (let indice = ajustados.length - 1; indice >= 0 && tamanhoEmBytes(ajustados) > TAMANHO_MAXIMO_DO_VEREDITO_BYTES; indice -= 1) {
+  for (let indice = ajustados.length - 1; indice >= 0 && tamanhoEmBytes(ajustados) > TETO_DE_GRAVACAO_DO_VEREDITO_BYTES; indice -= 1) {
     ajustados[indice] = { ...ajustados[indice]!, prova: [] };
   }
   return ajustados;
