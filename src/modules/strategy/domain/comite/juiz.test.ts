@@ -13,6 +13,7 @@ import {
   MAXIMO_DE_PONTOS_NO_JUIZ,
   MAXIMO_DE_PROVAS_LIDAS_POR_VEREDITO,
   TAMANHO_MAXIMO_DO_VEREDITO_BYTES,
+  TETO_DE_GRAVACAO_DO_VEREDITO_BYTES,
   pontosParaJulgar,
   respostasDeRecusaDoJuiz,
   vereditosDoEvento,
@@ -118,7 +119,8 @@ describe('juiz do Comitê', () => {
     assert.deepEqual(caberNoTamanhoDoEvento(cabe), cabe);
     const grande = Array.from({ length: MAXIMO_DE_PONTOS_NO_JUIZ }, (_, i) => ({ ...veredito('redator', `p${i}`, 'aceito', [urn(i), urn(i + 100), urn(i + 200)]), motivo: 'm'.repeat(160) }));
     const ajustado = caberNoTamanhoDoEvento(grande);
-    assert.ok(new TextEncoder().encode(JSON.stringify({ vereditos: ajustado })).length <= TAMANHO_MAXIMO_DO_VEREDITO_BYTES);
+    assert.ok(new TextEncoder().encode(JSON.stringify({ vereditos: ajustado })).length <= TETO_DE_GRAVACAO_DO_VEREDITO_BYTES);
+    assert.ok(TETO_DE_GRAVACAO_DO_VEREDITO_BYTES < TAMANHO_MAXIMO_DO_VEREDITO_BYTES);
     assert.equal(ajustado[0]?.prova.length, 3);
     assert.equal(ajustado.at(-1)?.prova.length, 0);
     assert.ok(ajustado.every((v, i) => v.motivo === grande[i]?.motivo));
