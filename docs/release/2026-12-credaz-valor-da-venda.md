@@ -9,7 +9,9 @@ Roteiro do ADR 0034 para o merge de `dev` em `main`. A aplicação do fluxo segu
 
 ## O que não muda
 - Sem migração, infra, BigQuery, variável de ambiente nem código do app. Os eventos de etapa não mudam, nem a deduplicação por negociação e evento. Os outros fluxos também ficam iguais.
-- Negociação ganha sem valor liberado, sem produto ou com produto sem comissão: `value` 0, como antes.
+- Negociação ganha **sem** "Valor liberado" preenchido não é enviada: o fluxo responde `venda_sem_valor_liberado` e não grava a chave, então a próxima atualização da negociação (ao preencher o valor) envia o `Purchase` com o valor certo. Acima de R$ 500 mil liberados vale o mesmo, com `valor_liberado_suspeito`, até alguém corrigir. Se a venda nunca receber o valor, ela não chega à Meta, e a tarefa da etapa Aprovado já pede preencher o valor antes de marcar a venda.
+- Sem produto ou com produto sem comissão (empréstimo pessoal): `value` 0.
+- Mais de um produto com comissão: vale a taxa do primeiro produto da negociação que tiver comissão.
 
 ## Antes de mergear (agente)
 1. `qualidade`, `testes` e `smoke` verdes no head do PR de release.
@@ -17,7 +19,7 @@ Roteiro do ADR 0034 para o merge de `dev` em `main`. A aplicação do fluxo segu
 
 ## Depois do deploy
 1. O passo "Aplicar fluxos do n8n de clientes e da agência" fica verde.
-2. Teste ponta a ponta (humano, no RD): criar uma negociação com nome começando por "Teste", fonte Digital, produto "Empréstimo no cartão de crédito" e "Valor liberado (R$)" 5000, e marcar venda. O fluxo manda esse caso com `test_event_code`. Em "Eventos de teste" do conjunto de dados da Credaz deve aparecer `Purchase` com valor 150 BRL. Depois, apagar a negociação de teste.
+2. Teste ponta a ponta (humano, no RD): criar uma negociação com nome começando por "Teste", fonte Digital, produto "Empréstimo no cartão de crédito" e "Valor liberado (R$)" 5.000, e marcar venda. O fluxo manda esse caso com `test_event_code`. Em "Eventos de teste" do conjunto de dados da Credaz deve aparecer `Purchase` com valor 150 BRL. Depois, apagar a negociação de teste.
 
 ## Reversão
 - Reverter o PR em `dev` e fazer nova release. O deploy reaplica o JSON anterior.
