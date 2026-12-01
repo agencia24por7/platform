@@ -6,15 +6,20 @@ import {
   argumentosParaAplicar,
   chaveDoPontoDoJuiz,
   conferirAjusteContraOJuiz,
+  caberNoTamanhoDoEvento,
   conferirVereditos,
   destinosDosPontos,
   esquemaSaidaDoJuiz,
+  MAXIMO_DE_PONTOS_NO_JUIZ,
+  MAXIMO_DE_PROVAS_LIDAS_POR_VEREDITO,
+  TAMANHO_MAXIMO_DO_VEREDITO_BYTES,
   pontosParaJulgar,
   respostasDeRecusaDoJuiz,
   vereditosDoEvento,
   type VereditoDoJuiz,
 } from './juiz.ts';
 import { consolidarPareceres } from './consolidacao.ts';
+import type { PontoParaOJuiz } from './juiz.ts';
 
 const URN = 'urn:orla:11111111-1111-4111-8111-111111111111:22222222-2222-4222-8222-222222222222:conhecimento:benchmark-b';
 const veredito = (persona: string, pontoId: string, v: 'aceito' | 'rejeitado', prova: string[] = []): VereditoDoJuiz => ({ persona, pontoId, veredito: v, motivo: `Motivo ${pontoId}.`, prova });
@@ -89,6 +94,34 @@ describe('juiz do Comitê', () => {
     assert.deepEqual(conferido.ok && conferido.value[0]?.prova, urns.slice(1, 4));
     const longaDemais = { vereditos: [veredito('redator', 'p1', 'aceito', Array.from({ length: 13 }, (_, i) => `${urns[0]}-${String.fromCharCode(97 + i)}`))] };
     assert.equal(esquemaSaidaDoJuiz.safeParse(longaDemais).success, false);
+  });
+
+  it('lote cheio, 45 vereditos com 12 provas cada, passa no esquema e a conferência entrega um evento que cabe no teto', () => {
+    const urn = (i: number, j: number) => `orla:11111111-1111-4111-8111-111111111111:22222222-2222-4222-8222-222222222222:conhecimento:benchmark-${i}-${j}`;
+    const pontos: PontoParaOJuiz[] = Array.from({ length: MAXIMO_DE_PONTOS_NO_JUIZ }, (_, i) => ({ persona: 'redator', pontoId: `p${i}`, trecho: 'campanhas', problema: 'x', ajustePedido: 'y', fontes: [] }));
+    const provas = (i: number) => Array.from({ length: MAXIMO_DE_PROVAS_LIDAS_POR_VEREDITO }, (_, j) => urn(i, j));
+    const saida = { vereditos: pontos.map((p, i) => veredito('redator', p.pontoId, 'aceito', provas(i))) };
+    assert.ok(new TextEncoder().encode(JSON.stringify(saida)).length > TAMANHO_MAXIMO_DO_VEREDITO_BYTES);
+    assert.equal(esquemaSaidaDoJuiz.safeParse(saida).success, true);
+    const todas = new Set(saida.vereditos.flatMap((v) => v.prova));
+    const conferido = conferirVereditos(pontos, saida, todas);
+    assert.ok(conferido.ok);
+    const entregue = conferido.ok ? conferido.value : [];
+    assert.equal(entregue.length, MAXIMO_DE_PONTOS_NO_JUIZ);
+    assert.ok(new TextEncoder().encode(JSON.stringify({ vereditos: entregue })).length <= TAMANHO_MAXIMO_DO_VEREDITO_BYTES);
+    assert.equal(vereditosDoEvento({ vereditos: entregue })?.length, MAXIMO_DE_PONTOS_NO_JUIZ);
+  });
+
+  it('o ajuste de tamanho tira a prova só dos últimos vereditos e não mexe no que já cabe', () => {
+    const urn = (i: number) => `orla:11111111-1111-4111-8111-111111111111:22222222-2222-4222-8222-222222222222:conhecimento:benchmark-${i}`;
+    const cabe = [veredito('redator', 'p1', 'aceito', [urn(1)]), veredito('redator', 'p2', 'rejeitado')];
+    assert.deepEqual(caberNoTamanhoDoEvento(cabe), cabe);
+    const grande = Array.from({ length: MAXIMO_DE_PONTOS_NO_JUIZ }, (_, i) => ({ ...veredito('redator', `p${i}`, 'aceito', [urn(i), urn(i + 100), urn(i + 200)]), motivo: 'm'.repeat(160) }));
+    const ajustado = caberNoTamanhoDoEvento(grande);
+    assert.ok(new TextEncoder().encode(JSON.stringify({ vereditos: ajustado })).length <= TAMANHO_MAXIMO_DO_VEREDITO_BYTES);
+    assert.equal(ajustado[0]?.prova.length, 3);
+    assert.equal(ajustado.at(-1)?.prova.length, 0);
+    assert.ok(ajustado.every((v, i) => v.motivo === grande[i]?.motivo));
   });
 
   it('o esquema recusa veredito fora do formato e o evento só vale se o esquema passar', () => {
