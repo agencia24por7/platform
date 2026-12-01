@@ -30,17 +30,31 @@
       }
     },
     {
+      "id": "formularios",
+      "name": "Formulários de lead",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        120,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return [\n  { json: { form_id: '2394588564644506' } },\n  { json: { form_id: '1100619493022566' } }\n];"
+      }
+    },
+    {
       "id": "listar-leads",
       "name": "Listar leads do formulário",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        240,
+        360,
         0
       ],
       "parameters": {
         "method": "GET",
-        "url": "https://graph.facebook.com/v23.0/2394588564644506/leads",
+        "url": "=https://graph.facebook.com/v23.0/{{ $json.form_id }}/leads",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "facebookGraphApi",
         "sendQuery": true,
@@ -74,12 +88,12 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        480,
+        600,
         0
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const leads = ($input.first().json.data || []);\nreturn leads.map((lead) => ({\n  json: {\n    leadgen_id: String(lead.id),\n    page_id: '1000117996519094',\n    form_id: '2394588564644506',\n    origem: 'conciliacao'\n  }\n}));"
+        "jsCode": "const formularios = $('Formulários de lead').all();\nreturn $input.all().flatMap((item, indice) => (item.json.data || []).map((lead) => ({\n  json: {\n    leadgen_id: String(lead.id),\n    page_id: '1000117996519094',\n    form_id: String(formularios[indice].json.form_id),\n    origem: 'conciliacao'\n  }\n})));"
       }
     },
     {
@@ -88,7 +102,7 @@
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
       "position": [
-        720,
+        840,
         0
       ],
       "parameters": {
@@ -108,6 +122,17 @@
   ],
   "connections": {
     "A cada hora": {
+      "main": [
+        [
+          {
+            "node": "Formulários de lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Formulários de lead": {
       "main": [
         [
           {
