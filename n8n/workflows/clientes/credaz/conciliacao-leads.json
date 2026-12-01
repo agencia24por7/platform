@@ -62,7 +62,7 @@
           "parameters": [
             {
               "name": "fields",
-              "value": "id,created_time"
+              "value": "id,created_time,form_id"
             },
             {
               "name": "limit",
@@ -93,7 +93,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const formularios = $('Formulários de lead').all();\nreturn $input.all().flatMap((item, indice) => (item.json.data || []).map((lead) => ({\n  json: {\n    leadgen_id: String(lead.id),\n    page_id: '1000117996519094',\n    form_id: String(formularios[indice].json.form_id),\n    origem: 'conciliacao'\n  }\n})));"
+        "jsCode": "return $input.all().flatMap((item) => (item.json.data || []).map((lead) => ({\n  json: {\n    leadgen_id: String(lead.id),\n    page_id: '1000117996519094',\n    form_id: String(lead.form_id || ''),\n    origem: 'conciliacao'\n  }\n})));"
       }
     },
     {
