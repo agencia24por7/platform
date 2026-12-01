@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { err, ok, type Result } from '../../../../shared/result/result.ts';
+import { lerUrn } from '../../../brain/domain/urn.ts';
 import { esquemaId, esquemaUrn } from '../plano.ts';
 import type { Ajuste, RespostaDoAjuste } from './ajuste.ts';
 import { consolidarPareceres, type Argumento } from './consolidacao.ts';
@@ -13,21 +14,50 @@ export type DecisaoDoJuiz = (typeof VEREDITOS_DO_JUIZ)[number];
 export const MAXIMO_DE_PONTOS_NO_JUIZ = 45;
 export const MAXIMO_DE_PROVAS_POR_VEREDITO = 3;
 export const TAMANHO_MAXIMO_DO_VEREDITO_BYTES = 16384;
+export const TETO_DA_SAIDA_DO_JUIZ_BYTES = 15000;
 export const PREFIXO_DO_MOTIVO_DO_JUIZ = 'Juiz: ';
 
-export const esquemaVereditoDoJuiz = z.strictObject({
+const camposDoVeredito = {
   persona: z.string().regex(PADRAO_DA_CHAVE_DA_PERSONA),
   pontoId: esquemaId,
   veredito: z.enum(VEREDITOS_DO_JUIZ),
   motivo: z.string().min(1).max(160).regex(/\S/, 'Motivo não pode ser vazio.'),
+};
+
+export const esquemaVereditoDoJuiz = z.strictObject({
+  ...camposDoVeredito,
   prova: z.array(esquemaUrn).max(MAXIMO_DE_PROVAS_POR_VEREDITO),
 });
 export type VereditoDoJuiz = z.infer<typeof esquemaVereditoDoJuiz>;
 
+export type VereditoDecisivo = Pick<VereditoDoJuiz, 'persona' | 'pontoId' | 'veredito' | 'motivo'>;
+
+export function referenciaDaProva(urn: string): string {
+  const partes = lerUrn(urn);
+  return partes === null ? urn : `${partes.tipo}:${partes.id}`;
+}
+
+export function vereditosParaGravar(vereditos: readonly VereditoDoJuiz[]): VereditoGravado[] {
+  return vereditos.map((veredito) => ({ ...veredito, prova: veredito.prova.map(referenciaDaProva) }));
+}
+
+const bytesDoPayload = (vereditos: readonly unknown[]) => new TextEncoder().encode(JSON.stringify({ vereditos })).length;
+const MENSAGEM_DE_TAMANHO = 'Veredito acima do tamanho máximo.';
+
 export const esquemaSaidaDoJuiz = z
   .strictObject({ vereditos: z.array(esquemaVereditoDoJuiz).max(MAXIMO_DE_PONTOS_NO_JUIZ) })
-  .refine((saida) => new TextEncoder().encode(JSON.stringify(saida)).length <= TAMANHO_MAXIMO_DO_VEREDITO_BYTES, 'Veredito acima do tamanho máximo.');
+  .refine((saida) => bytesDoPayload(vereditosParaGravar(saida.vereditos)) <= TETO_DA_SAIDA_DO_JUIZ_BYTES, MENSAGEM_DE_TAMANHO);
 export type SaidaDoJuiz = z.infer<typeof esquemaSaidaDoJuiz>;
+
+const esquemaVereditoGravado = z.strictObject({
+  ...camposDoVeredito,
+  prova: z.array(z.string().min(1).max(320)).max(MAXIMO_DE_PROVAS_POR_VEREDITO),
+});
+export type VereditoGravado = z.infer<typeof esquemaVereditoGravado>;
+
+const esquemaPayloadDoVeredito = z
+  .strictObject({ vereditos: z.array(esquemaVereditoGravado).max(MAXIMO_DE_PONTOS_NO_JUIZ) })
+  .refine((payload) => bytesDoPayload(payload.vereditos) <= TAMANHO_MAXIMO_DO_VEREDITO_BYTES, MENSAGEM_DE_TAMANHO);
 
 export type PontoParaOJuiz = {
   readonly persona: string;
@@ -99,7 +129,7 @@ export function motivoDoJuiz(motivo: string): string {
 
 export function destinosDosPontos(
   pareceres: readonly Parecer[],
-  vereditos: readonly VereditoDoJuiz[] | undefined,
+  vereditos: readonly VereditoDecisivo[] | undefined,
   personas: readonly Persona[] = PERSONAS_DOS_COMITES,
 ): Result<ReadonlyMap<string, DestinoDoPonto>, ErroDoJuiz[]> {
   const obrigatorios = pontosObrigatorios(pareceres, personas);
@@ -162,7 +192,7 @@ export type ErroDeAjusteContraOJuiz = {
 export function conferirAjusteContraOJuiz(
   pareceres: readonly Parecer[],
   ajuste: Ajuste,
-  vereditos: readonly VereditoDoJuiz[] | undefined,
+  vereditos: readonly VereditoDecisivo[] | undefined,
   personas: readonly Persona[] = PERSONAS_DOS_COMITES,
 ): ErroDeAjusteContraOJuiz[] {
   const destinos = destinosDosPontos(pareceres, vereditos, personas);
@@ -179,7 +209,7 @@ export function conferirAjusteContraOJuiz(
   return erros;
 }
 
-export function vereditosDoEvento(payload: unknown): VereditoDoJuiz[] | undefined {
-  const lido = esquemaSaidaDoJuiz.safeParse(payload);
+export function vereditosDoEvento(payload: unknown): VereditoGravado[] | undefined {
+  const lido = esquemaPayloadDoVeredito.safeParse(payload);
   return lido.success ? lido.data.vereditos : undefined;
 }

@@ -76,6 +76,7 @@ import {
   respostasDeRecusaDoJuiz,
   restaurarNaoFaremos,
   vereditosDoEvento,
+  vereditosParaGravar,
   INDICE_DO_ULTIMO_GRUPO,
   MAXIMO_DE_BYTES_DO_PACOTE_POR_CHAMADA,
   MAXIMO_DE_MEMBROS_DO_COMITE,
@@ -91,7 +92,7 @@ import {
   type ChecagemReprovada,
   type EventoDaCadeia,
   type ProblemaDoModelo,
-  type VereditoDoJuiz,
+  type VereditoDecisivo,
   type Argumento,
   type Intencao,
   type PacoteDeLeitura,
@@ -1501,7 +1502,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     pareceres: readonly Parecer[],
     pacote: PacoteDeLeitura,
     codigos: CodigosDoPacote,
-  ): Promise<readonly VereditoDoJuiz[]> {
+  ): Promise<readonly VereditoDecisivo[]> {
     const pontos = pontosParaJulgar(pareceres, personas);
     if (pontos.length > MAXIMO_DE_PONTOS_NO_JUIZ) throw new FalhaDaEtapa('ia_saida_invalida', false, false, `juiz_acima_do_teto:${pontos.length}`);
     const citadas = new Set(pontos.flatMap((ponto) => ponto.fontes));
@@ -1524,7 +1525,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     const gravado = await repositorio.registrarEvento(execucao.organizationId, {
       versaoId: versao.id,
       tipo: 'veredito_juiz',
-      payload: { vereditos: conferidos.value },
+      payload: { vereditos: vereditosParaGravar(conferidos.value) },
       autoria: autoria(execucao, AGENTE_DO_JUIZ, chave, contexto),
       requestId: requestIdDe(execucao, 'juiz'),
     });
@@ -1542,7 +1543,7 @@ function autoria(execucao: Execucao, agentId: string, chave: string, contexto: C
     plano: Plano,
     pacote: PacoteDeLeitura,
     codigos: CodigosDoPacote,
-  ): Promise<readonly VereditoDoJuiz[] | undefined> {
+  ): Promise<readonly VereditoDecisivo[] | undefined> {
     const existente = vereditosDoEvento(raiz === null ? undefined : (cadeia.get(raiz) ?? []).find((evento) => evento.tipo === 'veredito_juiz')?.payload);
     if (existente !== undefined || pontosParaJulgar(pareceres, personas).length === 0) return existente;
     if (raiz !== versao.id) throw falhaDeIA('saida_invalida', 'juiz_ausente_na_cadeia');

@@ -10,6 +10,7 @@ import type { SecaoDoPlano } from '../domain/plano.ts';
 
 const chamadasDosConvocados = (secoesTocadas: SecaoDoPlano[]) =>
   comitesConvocados(COMITES, { secoesTocadas }).reduce((soma, comite) => soma + chamadasPorRodadaDoComite(comite), 0);
+import { referenciaDaProva } from '../domain/comite/juiz.ts';
 import { CATALOGOS_DE_TESTE, CLIENTE_ID, ORGANIZACAO_ID, URN_BENCHMARK_B, pacoteDeTeste, planoCompleto, secoesDoGrupoDaChave } from '../domain/fixturesDeTeste.ts';
 import type { NaoFaremos, Plano } from '../domain/plano.ts';
 
@@ -144,7 +145,7 @@ describe('juiz do Comitê no motor', () => {
     assert.equal(veredito[0]!.agentId, 'juiz');
     const salvos = veredito[0]!.payload.vereditos as Veredito[];
     assert.deepEqual(salvos.map((v) => [v.pontoId, v.veredito]), [['p1', 'aceito'], ['p2', 'rejeitado']]);
-    assert.deepEqual(salvos[0]!.prova, [URN_BENCHMARK_B]);
+    assert.deepEqual(salvos[0]!.prova, [referenciaDaProva(URN_BENCHMARK_B)]);
 
     const aoAjuste = chamadas(m, 'strategy_plan').filter((p) => p.chaveDeIdempotencia.includes(':ajustar:'));
     assert.ok(aoAjuste.length > 0);
@@ -241,7 +242,7 @@ describe('juiz do Comitê no motor', () => {
     );
     await ate(m);
     const salvos = eventosDe(m, 'veredito_juiz')[0]!.payload.vereditos as Veredito[];
-    assert.ok(salvos.every((v) => v.prova.length === 1 && v.prova[0] === URN_BENCHMARK_B));
+    assert.ok(salvos.every((v) => v.prova.length === 1 && v.prova[0] === referenciaDaProva(URN_BENCHMARK_B)));
   });
 
   it('só o worker grava o veredito: pessoa é recusada e uma segunda chamada na mesma versão é "já feito"', async () => {
