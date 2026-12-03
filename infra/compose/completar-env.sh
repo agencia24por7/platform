@@ -87,6 +87,10 @@ operadores_da_plataforma=$(valor PLATAFORMA_OPERADORES)
 [ -n "$operadores_da_plataforma" ] || operadores_da_plataforma=$(segredo_opcional plataforma-operadores)
 [ -n "$operadores_da_plataforma" ] || echo "PLATAFORMA_OPERADORES ausente: ninguém entra no n8n nem vê alertas de plataforma (ADR 0043)." >&2
 
+credencial_de_anuncios_do_google=$(segredo_opcional google-ads-developer-token)
+[ -n "$credencial_de_anuncios_do_google" ] || credencial_de_anuncios_do_google=$(valor GOOGLE_ADS_DEVELOPER_TOKEN)
+[ -n "$credencial_de_anuncios_do_google" ] || echo "GOOGLE_ADS_DEVELOPER_TOKEN ausente: as ferramentas de Google Ads do agente respondem 'não configurado' (ADR 0082)." >&2
+
 segredo_de_borda=$(segredo_opcional proxy-secret)
 if [ -z "$segredo_de_borda" ]; then
   segredo_de_borda=$(valor TRIA_PROXY_SECRET)
@@ -109,7 +113,7 @@ fi
 
 temporario=$(mktemp "$ARQUIVO.XXXXXX")
 grep -v -e '^DATABASE_URL_WORKER=' -e '^TOKENS_KMS_KEY=' -e '^META_EXCLUSAO_PEPPER=' \
-  -e '^LEADADS_LOGIN_CONFIG_ID=' -e '^ALERT_WEBHOOK_URL=' -e '^PLATAFORMA_OPERADORES=' -e '^TRIA_PROXY_SECRET=' -e '^CONTEXT_BUCKET=' "$ARQUIVO" > "$temporario" || true
+  -e '^LEADADS_LOGIN_CONFIG_ID=' -e '^ALERT_WEBHOOK_URL=' -e '^PLATAFORMA_OPERADORES=' -e '^TRIA_PROXY_SECRET=' -e '^CONTEXT_BUCKET=' -e '^GOOGLE_ADS_DEVELOPER_TOKEN=' "$ARQUIVO" > "$temporario" || true
 printf 'DATABASE_URL_WORKER=%s\n' "$url_do_worker" >> "$temporario"
 printf 'TOKENS_KMS_KEY=%s\n' "$chave_do_kms" >> "$temporario"
 printf 'META_EXCLUSAO_PEPPER=%s\n' "$pimenta_da_meta" >> "$temporario"
@@ -118,6 +122,7 @@ printf 'ALERT_WEBHOOK_URL=%s\n' "$webhook_de_alerta" >> "$temporario"
 printf 'PLATAFORMA_OPERADORES=%s\n' "$operadores_da_plataforma" >> "$temporario"
 printf 'TRIA_PROXY_SECRET=%s\n' "$segredo_de_borda" >> "$temporario"
 printf 'CONTEXT_BUCKET=%s\n' "$bucket_do_contexto" >> "$temporario"
+printf 'GOOGLE_ADS_DEVELOPER_TOKEN=%s\n' "$credencial_de_anuncios_do_google" >> "$temporario"
 chmod 600 "$temporario"
 mv "$temporario" "$ARQUIVO"
 echo "DATABASE_URL_WORKER derivada de DATABASE_URL (papel orla_worker, destino $destino)"

@@ -183,7 +183,7 @@ function montar(respostas: (pedido: PedidoDeExecucao<unknown>, indice: number) =
   };
   const pedidos: PedidoDeExecucao<unknown>[] = [];
   const auditoria: AuditEvent[] = [];
-  const executor: Executor = {
+  const executor: Pick<Executor, 'executar'> = {
     async executar<S>(pedido: PedidoDeExecucao<S>) {
       pedidos.push(pedido as PedidoDeExecucao<unknown>);
       return respostas(pedido as PedidoDeExecucao<unknown>, pedidos.length - 1) as unknown as Result<RespostaDoModelo<S>, Failure>;

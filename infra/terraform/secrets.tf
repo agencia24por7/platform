@@ -23,6 +23,7 @@ locals {
     "whatsapp-login-config-id",
     "whatsapp-webhook-verify-token",
     "leadads-login-config-id",
+    "google-ads-developer-token",
     "rdstation-client-id",
     "rdstation-client-secret",
     "meta-exclusao-pepper",

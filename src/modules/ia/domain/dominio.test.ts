@@ -26,8 +26,8 @@ describe('registro de ferramentas (ADR 0063 §4)', () => {
   });
 
   it('recusa classe que não é leitura, nome fora do padrão, descrição vazia e nome repetido', () => {
-    assert.throws(() => criarRegistro([ferramenta({ classe: 'reversivel_dentro_do_teto' })]), /ainda não é liberada/);
-    assert.throws(() => criarRegistro([ferramenta({ classe: 'irreversivel_ou_gasto_novo' })]), /ainda não é liberada/);
+    assert.throws(() => criarRegistro([ferramenta({ classe: 'reversivel_dentro_do_teto' })]), /não sai da plataforma/);
+    assert.throws(() => criarRegistro([ferramenta({ classe: 'irreversivel_ou_gasto_novo' })]), /não sai da plataforma/);
     assert.throws(() => criarRegistro([ferramenta({ nome: 'Nome Ruim' })]), /fora do padrão/);
     assert.throws(() => criarRegistro([ferramenta({ descricao: '' })]), /descrição/);
     assert.throws(() => criarRegistro([ferramenta(), ferramenta()]), /duas vezes/);

@@ -106,11 +106,11 @@ const ROTULO_DO_PROMPT: Readonly<Record<string, string>> = { copy: 'Prompt de te
 export const MOTIVO_DA_FALHA: Readonly<Record<string, string>> = {
   ia_nao_configurada: 'Nenhum modelo de IA está escolhido para o plano de produção. Escolha em Configurações da IA.',
   ia_limite: 'O limite de uso da IA da organização foi atingido. Tente mais tarde.',
-  ia_saida_invalida: 'A IA respondeu fora do formato duas vezes. Tente gerar de novo.',
-  ia_falha: 'O fornecedor de IA não respondeu. Tente gerar de novo.',
-  ia_tempo: 'A IA demorou demais. Tente gerar de novo.',
-  brain_indisponivel: 'O Brain não pôde ser lido. Tente gerar de novo.',
-  conferencia_reprovada: 'O plano de produção não passou na conferência (formato da plataforma, referências, custos ou prazos), nem depois de uma correção. Tente gerar de novo.',
+  ia_saida_invalida: 'A IA respondeu fora do formato duas vezes.',
+  ia_falha: 'O fornecedor de IA não respondeu.',
+  ia_tempo: 'A IA demorou demais.',
+  brain_indisponivel: 'O Brain não pôde ser lido.',
+  conferencia_reprovada: 'O plano de produção não passou na conferência (formato da plataforma, referências, custos ou prazos), nem depois de uma correção.',
   plano_fora_do_estado: 'A versão do plano deixou de estar autorizada durante a geração.',
   plano_sem_campanhas: 'O plano autorizado não tem campanhas para produzir.',
   interno: 'Falha interna ao gerar o plano de produção.',
@@ -118,7 +118,7 @@ export const MOTIVO_DA_FALHA: Readonly<Record<string, string>> = {
 
 function estadoDaGeracao(registro: RegistroDeProducao): EstadoNaTela {
   if (registro.status === 'pendente') {
-    return { tom: 'info', icone: 'agente', titulo: 'Gerando o plano de produção', texto: 'O agente está montando entregáveis, roteiros, prompts e workflow por campanha. A página se atualiza sozinha.' };
+    return { tom: 'info', icone: 'agente', titulo: 'Gerando o plano de produção', texto: 'O agente está montando entregáveis, roteiros, prompts e workflow por campanha.' };
   }
   if (registro.status === 'falhou') {
     return { tom: 'danger', icone: 'erro', titulo: 'A geração falhou', texto: MOTIVO_DA_FALHA[registro.erroCodigo ?? 'interno'] ?? MOTIVO_DA_FALHA['interno']! };
@@ -228,8 +228,8 @@ export function visaoDoPlanoDeProducao(entrada: {
           icone: 'orienta',
           titulo: 'Nenhum plano de produção ainda',
           texto: entrada.temVersaoAutorizada
-            ? 'Gere o plano de produção para transformar as campanhas autorizadas em entregáveis, roteiros, prompts e workflow.'
-            : 'Autorize o plano para liberar o plano de produção.',
+            ? 'Há versão autorizada do plano, mas nenhum plano de produção foi gerado ainda.'
+            : 'O plano de produção só existe a partir de uma versão autorizada do plano, e ainda não há uma.',
         }
       : estadoDaGeracao(maisRecente.registro);
   return {

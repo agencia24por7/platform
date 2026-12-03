@@ -160,6 +160,14 @@ export const PROVIDERS: Readonly<Record<PlataformaOauth, OauthProvider>> = {
   },
 };
 
+export type OpcoesDeEscopo = { readonly gestaoDaMeta: boolean };
+
+export function escoposDe(platform: PlataformaOauth, opcoes: OpcoesDeEscopo): readonly string[] {
+  const base = PROVIDERS[platform].scopes;
+  if (platform !== 'meta' || !opcoes.gestaoDaMeta) return base;
+  return [...base, 'ads_management'];
+}
+
 export type ProviderCredentials = {
   readonly clientId?: string;
   readonly clientSecret?: string;
@@ -180,6 +188,7 @@ export function authorizeUrlFor(
     readonly state: string;
     readonly codeChallenge?: string;
     readonly configId?: string;
+    readonly gestaoDaMeta?: boolean;
   },
 ): string {
   const url = new URL(provider.authorizeUrl);
@@ -203,6 +212,10 @@ export function authorizeUrlFor(
 
   if (usaOauthDaMeta(provider.platform) && input.configId) {
     url.searchParams.set('config_id', input.configId);
+  }
+
+  if (provider.platform === 'meta' && input.gestaoDaMeta) {
+    url.searchParams.set('scope', escoposDe('meta', { gestaoDaMeta: true }).join(','));
   }
 
   if (provider.usesPkce && input.codeChallenge) {

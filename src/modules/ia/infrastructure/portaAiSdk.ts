@@ -10,7 +10,7 @@ import { isIP } from 'node:net';
 import { z } from 'zod';
 import { failure, type Failure } from '@/shared/result/failure';
 import { err, ok, type Result } from '@/shared/result/result';
-import type { BuscaNaWeb, FalhaDoModelo, FerramentaDoPedido, FonteConsultada, ModeloResolvido, PedidoAoModelo, PortaDeModelo, RespostaDoModelo, TelemetriaDaChamada, Uso } from '../application/execucao.ts';
+import type { BuscaNaWeb, FalhaDoModelo, FerramentaDoPedido, FonteConsultada, ModeloResolvido, PedidoAoModelo, PedidoDeConversaAoModelo, PortaDeConversa, PortaDeModelo, RespostaDaConversa, RespostaDoModelo, TelemetriaDaChamada, Uso } from '../application/execucao.ts';
 import { ferramentasValemParaOFornecedor, textoDosDados, type Fornecedor } from '../domain/tarefa.ts';
 
 export type FabricaDeModelo = (modelo: ModeloResolvido) => LanguageModel;
@@ -630,7 +630,50 @@ async function gerarEmJsonLivre<S>(pedido: PedidoInterno<S>, fabricar: FabricaDe
   };
 }
 
-export function criarPortaAiSdk(fabricar: FabricaDeModelo = modeloDoFornecedor, buscar: BuscadorHttp = (url, opcoes) => globalThis.fetch(url, opcoes)): PortaDeModelo {
+const SEM_TEXTO_NA_CONVERSA = failure('unavailable', 'O modelo terminou sem escrever uma resposta.');
+
+function chaveDeCacheDaConversa(pedido: PedidoDeConversaAoModelo) {
+  if (pedido.modelo.fornecedor !== 'openai') return {};
+  return { providerOptions: { openai: { promptCacheKey: createHash('sha256').update(pedido.sistema).digest('hex').slice(0, 32) } } };
+}
+
+async function conversarComOModelo(pedido: PedidoDeConversaAoModelo, fabricar: FabricaDeModelo): Promise<Result<RespostaDaConversa, FalhaDoModelo>> {
+  const passos = pedido.orcamento.passos;
+  const consumido = { tokensDeEntrada: 0, tokensDeEntradaEmCache: 0, tokensDeSaida: 0, passos: 0 };
+  try {
+    const resposta = await comPrazoTotal(pedido.orcamento.tempoMs, (sinal) =>
+      generateText({
+        model: fabricar(pedido.modelo),
+        system: pedido.sistema,
+        onStepFinish: (passo) => {
+          consumido.tokensDeEntrada += passo.usage?.inputTokens ?? 0;
+          consumido.tokensDeEntradaEmCache += passo.usage?.inputTokenDetails?.cacheReadTokens ?? 0;
+          consumido.tokensDeSaida += passo.usage?.outputTokens ?? 0;
+          consumido.passos += 1;
+        },
+        messages: pedido.mensagens.map((mensagem) => ({ role: mensagem.papel === 'usuario' ? ('user' as const) : ('assistant' as const), content: mensagem.texto })),
+        tools: ferramentasDoSdk(pedido.ferramentas),
+        stopWhen: isStepCount(passos),
+        ...(pedido.ferramentas.length > 0 && passos > 1
+          ? { prepareStep: ({ stepNumber }: { stepNumber: number }) => (stepNumber >= passos - 1 ? { toolChoice: 'none' as const } : undefined) }
+          : {}),
+        maxRetries: TENTATIVAS_EXTRAS,
+        abortSignal: pedido.sinal === undefined ? sinal : AbortSignal.any([sinal, pedido.sinal]),
+        ...(pedido.raciocinio ? { reasoning: pedido.raciocinio } : {}),
+        ...chaveDeCacheDaConversa(pedido),
+      }),
+    );
+    const uso = usoDaResposta(resposta.totalUsage, resposta.steps.length);
+    const texto = resposta.text.trim();
+    if (texto.length === 0) return err({ ...SEM_TEXTO_NA_CONVERSA, uso });
+    return ok({ texto, uso, encerradaPor: String(resposta.finishReason) });
+  } catch (erro) {
+    const falha = falhaDe(erro, 'estruturado');
+    return err(consumido.passos > 0 ? { ...falha, uso: { ...consumido } } : falha);
+  }
+}
+
+export function criarPortaAiSdk(fabricar: FabricaDeModelo = modeloDoFornecedor, buscar: BuscadorHttp = (url, opcoes) => globalThis.fetch(url, opcoes)): PortaDeModelo & PortaDeConversa {
   type RecusaLembrada = { readonly recusa: RecusaDoEsquema | undefined; readonly relaxadoRecusado: boolean };
   const recusasLembradas = new Map<string, RecusaLembrada>();
   const lembrarRecusa = (chave: string | null, lembrada: RecusaLembrada) => {
@@ -724,6 +767,9 @@ export function criarPortaAiSdk(fabricar: FabricaDeModelo = modeloDoFornecedor, 
   return {
     gerar(pedido) {
       return pedido.buscaNaWeb === undefined ? gerarEstruturadoComFallback(pedido) : gerarComBusca(pedido, pedido.buscaNaWeb);
+    },
+    conversar(pedido) {
+      return conversarComOModelo(pedido, fabricar);
     },
   };
 }

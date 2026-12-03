@@ -77,6 +77,7 @@ export async function GET(
     state,
     codeChallenge: provider.usesPkce ? challenge : undefined,
     configId: credentials.configId,
+    gestaoDaMeta: env().META_ESCOPO_DE_GESTAO === 'true',
   });
 
   const response = NextResponse.redirect(destination);
