@@ -43,6 +43,8 @@ export type ConfiguracaoDoAgente = { readonly modoAutomatico: boolean };
 export type ConfiguracaoRepository = {
   ler(organizationId: string): Promise<ConfiguracaoDoAgente>;
   gravar(organizationId: string, modoAutomatico: boolean, userId: string): Promise<void>;
+  avisoAceito(organizationId: string, userId: string, versao: number): Promise<boolean>;
+  aceitarAviso(organizationId: string, userId: string, versao: number): Promise<void>;
 };
 
 export type VereditoDeGasto = 'dentro_do_limite' | 'sem_limite' | 'bloqueada';

@@ -5,6 +5,7 @@ import { MENSAGEM_MAXIMA } from '@/modules/conversas/domain/conversa';
 import { env } from '@/shared/config/env';
 import { atorAtual } from '@/shared/http/ator';
 import { activeContext } from '@/shared/http/currentOrganization';
+import { declaradoAcimaDoLimite, lerCorpoLimitado } from '@/shared/http/corpoLimitado';
 import { logger } from '@/shared/logging/logger';
 import { consume } from '@/shared/security/rateLimit';
 import { escopoDoAgente, podeAlterarContas, quemConversa } from '../../../../chat/_contexto';
@@ -33,10 +34,9 @@ function mesmaOrigem(request: NextRequest): boolean {
 
 async function textoDoCorpo(request: NextRequest): Promise<string | null> {
   if (!(request.headers.get('content-type') ?? '').toLowerCase().startsWith('application/json')) return null;
-  if (Number(request.headers.get('content-length') ?? '0') > CORPO_MAXIMO) return null;
-  const bruto = await request.text();
-  if (bruto.length > CORPO_MAXIMO) return null;
+  if (declaradoAcimaDoLimite(request.headers.get('content-length'), CORPO_MAXIMO)) return null;
   try {
+    const bruto = await lerCorpoLimitado(request.body, CORPO_MAXIMO);
     const corpo = JSON.parse(bruto) as { texto?: unknown };
     const texto = typeof corpo.texto === 'string' ? corpo.texto.trim() : '';
     return texto.length > 0 && texto.length <= MENSAGEM_MAXIMA ? texto : null;
@@ -60,6 +60,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!consume('ia', `chat:${quem.organizationId}:${quem.userId}`, MENSAGENS_POR_MINUTO, JANELA_MS).allowed) {
     return recusa(429, 'Muitas mensagens em pouco tempo. Aguarde um minuto.');
   }
+  const escritaLiberada = podeAlterarContas(ctx) && (await modules().conversas.service.avisoDeEscritaAceito(quem));
   const ator = await atorAtual();
   const escopo = escopoDoAgente(ctx, id, ator);
   const codificador = new TextEncoder();
@@ -83,7 +84,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           texto,
           escopo,
           organizacao: ctx.organization.name,
-          podeAlterarContas: podeAlterarContas(ctx),
+          podeAlterarContas: escritaLiberada,
           sinal: request.signal,
           emitir,
         });

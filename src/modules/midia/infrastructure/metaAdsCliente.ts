@@ -18,6 +18,7 @@ import {
 import {
   LIMITE_DA_PLATAFORMA,
   PLATAFORMA_INDISPONIVEL,
+  PLATAFORMA_RECUSOU,
   SEM_PERMISSAO_DE_GESTAO,
   chamarJson,
   falhaDeValidacao,
@@ -80,6 +81,7 @@ function falhaDaResposta(status: number, corpo: unknown, credencial: CredencialD
   if (status === 401 || status === 403 || emPermissao) return SEM_PERMISSAO_DE_GESTAO;
   if (status === 429 || CODIGOS_DE_LIMITE.includes(codigo)) return LIMITE_DA_PLATAFORMA;
   if (codigo === CODIGO_DE_PARAMETRO_INVALIDO) return falhaDeValidacao(texto(erro.error_user_msg) ?? texto(erro.message), credencial);
+  if (status >= 400 && status < 500) return PLATAFORMA_RECUSOU;
   return PLATAFORMA_INDISPONIVEL;
 }
 

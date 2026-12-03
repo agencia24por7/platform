@@ -18,6 +18,7 @@ import {
 import {
   LIMITE_DA_PLATAFORMA,
   PLATAFORMA_INDISPONIVEL,
+  PLATAFORMA_RECUSOU,
   SEM_PERMISSAO_DE_GESTAO,
   chamarJson,
   falhaDeValidacao,
@@ -86,6 +87,7 @@ function falhaDaResposta(status: number, corpo: unknown, credencial: CredencialD
   if (status === 401 || status === 403 || situacao === 'PERMISSION_DENIED' || situacao === 'UNAUTHENTICATED') return SEM_PERMISSAO_DE_GESTAO;
   if (status === 429 || situacao === 'RESOURCE_EXHAUSTED') return LIMITE_DA_PLATAFORMA;
   if (status === 400 || situacao === 'INVALID_ARGUMENT') return falhaDeValidacao(mensagemDoErro(corpo), credencial);
+  if (status >= 400 && status < 500) return PLATAFORMA_RECUSOU;
   return PLATAFORMA_INDISPONIVEL;
 }
 

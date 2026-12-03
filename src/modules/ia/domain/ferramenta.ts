@@ -55,7 +55,7 @@ export type Ferramenta<E = unknown> = {
   readonly entrada: z.ZodType<E>;
   readonly titulo?: string;
   readonly grupo?: GrupoDeFerramenta;
-  executar(entrada: E, escopo: EscopoDoAgente): Promise<Result<unknown, Failure>>;
+  executar(entrada: E, escopo: EscopoDoAgente, previaAprovada?: PreviaDaAcao): Promise<Result<unknown, Failure>>;
   previa?(entrada: E, escopo: EscopoDoAgente): Promise<Result<PreviaDaAcao, Failure>>;
 };
 
@@ -94,12 +94,12 @@ export async function preverAcao(ferramenta: FerramentaRegistrada, entrada: unkn
   return ferramenta.previa(lida.data, escopo);
 }
 
-export async function aplicarAcao(ferramenta: FerramentaRegistrada, entrada: unknown, escopo: EscopoDoAgente): Promise<Result<unknown, Failure>> {
+export async function aplicarAcao(ferramenta: FerramentaRegistrada, entrada: unknown, escopo: EscopoDoAgente, previaAprovada?: PreviaDaAcao): Promise<Result<unknown, Failure>> {
   if (!alteraConta(ferramenta) || !ferramenta.previa) return err(SEM_PREVIA);
   if (!escopo.ator) return err(ESCRITA_FORA_DO_PORTAO);
   const lida = ferramenta.entrada.safeParse(entrada);
   if (!lida.success) return err(ENTRADA_INVALIDA);
-  return ferramenta.executar(lida.data, escopo);
+  return ferramenta.executar(lida.data, escopo, previaAprovada);
 }
 
 export function clienteNoEscopo(escopo: Pick<EscopoDoAgente, 'clienteIds'>, clienteId: string): boolean {

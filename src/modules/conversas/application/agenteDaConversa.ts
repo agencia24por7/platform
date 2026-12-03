@@ -45,12 +45,29 @@ const MENSAGEM_INVALIDA = failure('validation', `A mensagem precisa ter entre 1 
 const FALHA_GENERICA_DE_FERRAMENTA = { erro: 'A ferramenta não pôde ser executada agora.' } as const;
 const LIMITE_DE_FERRAMENTAS = { erro: 'Limite de chamadas de ferramenta deste turno atingido: responda com o que já foi lido.' } as const;
 export const ACOES_AUTOMATICAS_POR_TURNO = 5;
-const SEM_PERMISSAO_DE_ESCRITA = { erro: 'O papel desta pessoa na organização não permite alterar contas de anúncio.' } as const;
+const SEM_PERMISSAO_DE_ESCRITA = {
+  erro: 'Esta pessoa ainda não pode alterar contas de anúncio: falta o papel de operador ou o aceite do aviso de escrita na tela do agente. Diga isso a ela.',
+} as const;
 
 const dataDeHoje = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' });
 
 function tituloDe(ferramenta: FerramentaRegistrada): string {
   return ferramenta.titulo ?? ferramenta.nome;
+}
+
+const ESPERA_MAXIMA_DAS_FERRAMENTAS_MS = 90_000;
+
+async function aguardarEmAndamento(emAndamento: ReadonlySet<Promise<unknown>>): Promise<void> {
+  if (emAndamento.size === 0) return;
+  let temporizador: ReturnType<typeof setTimeout> | undefined;
+  const limite = new Promise<void>((resolver) => {
+    temporizador = setTimeout(resolver, ESPERA_MAXIMA_DAS_FERRAMENTAS_MS);
+  });
+  try {
+    await Promise.race([Promise.allSettled([...emAndamento]), limite]);
+  } finally {
+    clearTimeout(temporizador);
+  }
 }
 
 export function createAgenteDaConversa(deps: {
@@ -65,7 +82,7 @@ export function createAgenteDaConversa(deps: {
   const avisar = deps.avisar ?? (() => undefined);
   const agora = deps.relogio ?? (() => new Date());
 
-  function ferramentasDoTurno(pedido: PedidoDeTurno, modoAutomatico: boolean, usadas: FerramentaUsada[]): readonly FerramentaDoPedido[] {
+  function ferramentasDoTurno(pedido: PedidoDeTurno, modoAutomatico: boolean, usadas: FerramentaUsada[], emAndamento: Set<Promise<unknown>>): readonly FerramentaDoPedido[] {
     let chamadas = 0;
     let aplicadasSozinhas = 0;
 
@@ -77,11 +94,20 @@ export function createAgenteDaConversa(deps: {
       }
       if (!pedido.podeAlterarContas) return { saida: SEM_PERMISSAO_DE_ESCRITA, usada: { ...base, desfecho: 'falhou' } };
 
-      const submetida = await deps.portao.submeter(ferramenta, entrada, pedido.escopo, modoAutomatico && aplicadasSozinhas < ACOES_AUTOMATICAS_POR_TURNO);
-      if (!submetida.ok) return { saida: { estado: 'recusada', motivo: submetida.error.message }, usada: { ...base, desfecho: 'falhou' } };
+      const reservouVaga = modoAutomatico && aplicadasSozinhas < ACOES_AUTOMATICAS_POR_TURNO;
+      if (reservouVaga) aplicadasSozinhas += 1;
+      const submetida = await deps.portao.submeter(ferramenta, entrada, pedido.escopo, reservouVaga);
+      if (!submetida.ok) {
+        const desconhecido = submetida.error.details?.desfecho === 'desconhecido';
+        if (reservouVaga && !desconhecido) aplicadasSozinhas -= 1;
+        return {
+          saida: { estado: desconhecido ? 'desfecho_desconhecido' : 'recusada', motivo: submetida.error.message },
+          usada: { ...base, desfecho: 'falhou' },
+        };
+      }
       pedido.emitir({ tipo: 'acao', acao: submetida.value.acao });
+      if (reservouVaga && submetida.value.estado !== 'aplicada') aplicadasSozinhas -= 1;
       if (submetida.value.estado === 'aplicada') {
-        aplicadasSozinhas += 1;
         return {
           saida: { estado: 'aplicada', acaoId: submetida.value.acao.id, previa: submetida.value.acao.previa, resultado: submetida.value.resultado },
           usada: { ...base, desfecho: 'aplicada', acaoId: submetida.value.acao.id },
@@ -93,13 +119,21 @@ export function createAgenteDaConversa(deps: {
       };
     }
 
-    return deps.registro.todas().map((ferramenta) => ({
+    const lista: readonly FerramentaDoPedido[] = deps.registro.todas().map((ferramenta) => ({
       nome: ferramenta.nome,
       descricao: ferramenta.descricao,
       entrada: ferramenta.entrada as FerramentaDoPedido['entrada'],
-      async executar(entrada) {
+      executar(entrada: unknown) {
         chamadas += 1;
-        if (chamadas > FERRAMENTAS_POR_MENSAGEM) return LIMITE_DE_FERRAMENTAS;
+        if (chamadas > FERRAMENTAS_POR_MENSAGEM) return Promise.resolve(LIMITE_DE_FERRAMENTAS);
+        const execucao = executarUma(ferramenta, entrada);
+        emAndamento.add(execucao);
+        void execucao.finally(() => emAndamento.delete(execucao));
+        return execucao;
+      },
+    }));
+
+    async function executarUma(ferramenta: FerramentaRegistrada, entrada: unknown): Promise<unknown> {
         pedido.emitir({ tipo: 'ferramenta_iniciada', nome: ferramenta.nome, titulo: tituloDe(ferramenta) });
         try {
           const { saida, usada } = await chamar(ferramenta, entrada);
@@ -112,8 +146,8 @@ export function createAgenteDaConversa(deps: {
           pedido.emitir({ tipo: 'ferramenta_concluida', nome: ferramenta.nome, desfecho: 'falhou' });
           return FALHA_GENERICA_DE_FERRAMENTA;
         }
-      },
-    }));
+    }
+    return lista;
   }
 
   return {
@@ -154,14 +188,17 @@ export function createAgenteDaConversa(deps: {
           : [...historico, { papel: 'usuario' as const, texto: comContexto }];
 
       const usadas: FerramentaUsada[] = [];
+      const emAndamento = new Set<Promise<unknown>>();
       const resposta = await deps.executor.conversar({
         organizationId: conversa.organizationId,
         requestId: escopo.requestId,
         instrucao: INSTRUCAO_DO_AGENTE,
         mensagens,
-        ferramentas: ferramentasDoTurno(pedido, configuracao.modoAutomatico, usadas),
+        ferramentas: ferramentasDoTurno(pedido, configuracao.modoAutomatico, usadas, emAndamento),
         ...(pedido.sinal === undefined ? {} : { sinal: pedido.sinal }),
       });
+
+      await aguardarEmAndamento(emAndamento);
 
       if (!resposta.ok) {
         const registro = await deps.repositorio.gravarMensagem({

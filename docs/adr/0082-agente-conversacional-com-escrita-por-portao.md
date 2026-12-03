@@ -4,7 +4,7 @@ date: 2026-12-03
 ---
 # ADR-0082: Agente conversacional de mídia, escrita em conta por portão de confirmação e Estratégia como ferramenta
 
-Supera o ADR 0063 no §4 (só ferramentas de leitura) e no §8 (agente sem ferramenta de escrita), **somente para o agente interno da conversa**; o servidor MCP e a credencial de agente continuam como o ADR 0063 descreve. Supera o ADR 0071 na lista de abas da página do cliente (a aba Estratégia sai) e o ADR 0056 §6 no caminho da escrita em conta (deixa de passar por `automation.account_tasks` e pelo executor do n8n). Complementa os ADRs 0005, 0032, 0044, 0049, 0051, 0056, 0062, 0064 e 0069. Decidido em 2026-12-03 pelo dono do produto, na sessão.
+Supera o ADR 0063 no §4 (só ferramentas de leitura) e no §8 (agente sem ferramenta de escrita), **somente para o agente interno da conversa**; o servidor MCP e a credencial de agente continuam como o ADR 0063 descreve. Supera o ADR 0071 na lista de abas da página do cliente (a aba Estratégia sai) e o ADR 0056 §6 no caminho da escrita em conta (deixa de passar por `automation.account_tasks` e pelo executor do n8n). Parcialmente superado pelo ADR 0083 no que manda a escrita nascer desligada (§4). Complementa os ADRs 0005, 0032, 0044, 0049, 0051, 0056, 0062, 0064 e 0069. Decidido em 2026-12-03 pelo dono do produto, na sessão.
 
 ## Contexto
 
@@ -36,7 +36,7 @@ Toda ferramenta que altera conta de anúncio passa por `portaoDeAcoes`:
 
 **Modo automático** (`core.agent_settings.auto_mode`, desligado por padrão): só administrador ou dono liga, e a política do banco confere o papel. Ligado, é aplicada sem perguntar a ação validada pela plataforma **que não aumenta nem pode aumentar gasto**: pausar e reduzir orçamento. Aumentar orçamento, retomar item pausado e criar campanha **sempre pedem confirmação**, com ou sem limite vigente (ADR 0056 §8), porque a plataforma ainda não soma o gasto do cliente para comparar com o teto. No máximo cinco ações automáticas por turno; da sexta em diante o turno volta a pedir confirmação. Leitor (`viewer`) nunca altera conta, nem pela conversa.
 
-Escrita que estoura o tempo ou recebe erro do servidor da plataforma deixa a ação em `executando` (desfecho desconhecido), nunca em `falhou`: pedir de novo sem conferir poderia duplicar.
+Escrita que estoura o tempo, perde a conexão ou recebe erro 5xx da plataforma deixa a ação em `executando` (desfecho desconhecido), nunca em `falhou`: pedir de novo sem conferir poderia duplicar. Recusa 4xx da plataforma é definitiva: a ação vai a `falhou` e nada foi aplicado. O modelo recebe o estado `desfecho_desconhecido` (turno) ou um registro que manda conferir na conta (confirmação), nunca "não foi aplicada". Na aplicação, o portão passa a prévia aprovada à ferramenta: se o estado da conta mudou desde a prévia, ou a mudança não alteraria nada, nada é aplicado. O teto de cinco ações automáticas por turno é reservado antes da chamada à plataforma, então vale também para chamadas paralelas.
 
 Toda proposta, execução, falha e recusa vai para a auditoria com a pessoa como ator, a conversa e o cliente, sem o texto da conversa.
 
@@ -99,4 +99,4 @@ Aumento de gasto sem confirmação (depende de somar o gasto do cliente por per�
 - Google Ads e Meta: nenhuma chamada real foi feita (faltam o developer token no app e o escopo de escrita). Os clientes das duas plataformas só foram provados com respostas simuladas.
 - Provado com fornecedor real em 2026-12-03 (Google, `gemini-3.5-flash`): `scripts/ia-conversa-contrato.ts` passou 4 de 4 (lê antes de afirmar, encadeia cliente, campanhas e ação com o id certo, ignora instrução escondida em nome de campanha, trata dois clientes no mesmo pedido), e a conversa inteira pelo app, com as ferramentas reais de clientes, Brain, contas e especialistas, respondeu em 4 a 25 s por turno. Anthropic e OpenAI não foram provados no modo conversa.
 - Custo medido no teste real: cerca de 20 mil tokens de entrada por turno simples (16 ferramentas declaradas em cada passo) e 37 mil num turno que lê o Brain. O resultado de ferramenta enviado ao modelo tem teto de 24 mil caracteres; sem ele o mesmo turno gastou 147 mil.
-- Chamada de escrita que estoura o tempo é registrada como falha, mas a plataforma pode tê-la aplicado.
+- Chamada de escrita que estoura o tempo fica em `executando` (desfecho desconhecido) e a plataforma pode tê-la aplicado; a pessoa confere na conta antes de repetir.

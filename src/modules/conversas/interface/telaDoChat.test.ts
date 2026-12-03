@@ -146,6 +146,27 @@ describe('reducer do turno', () => {
     assert.equal(estado.erro, null);
   });
 
+  it('depois de refresh a tela passa a mostrar a ação como o servidor a tem', () => {
+    let estado = inicial(true, [acao()]);
+    assert.equal(estado.dialogo, 'a1');
+    const servidor = inicial(true, [acao({ estado: 'expirada' })]);
+    estado = reduzir(estado, { tipo: 'sincronizar', servidor });
+    assert.equal(estado.acoes[0]?.id, 'a1');
+    assert.equal(estado.acoes[0]?.podeConfirmar, false);
+    assert.equal(estado.dialogo, null);
+  });
+
+  it('não sobrescreve a tela enquanto um turno está em andamento', () => {
+    const enviando = reduzir(inicial(), { tipo: 'enviar', texto: 'oi' });
+    assert.equal(reduzir(enviando, { tipo: 'sincronizar', servidor: inicial(true, [acao()]) }).acoes.length, 0);
+  });
+
+  it('depois que o servidor gravou a mensagem, o erro não oferece reenviar o texto', () => {
+    let estado = reduzir(inicial(), { tipo: 'enviar', texto: 'oi' });
+    estado = reduzir(estado, { tipo: 'evento', agora: AGORA, evento: { tipo: 'mensagem_do_usuario', mensagem: mensagem('u1', 'usuario') } });
+    assert.equal(estado.ultimoTexto, null);
+  });
+
   it('fim sem resposta vira erro', () => {
     const estado = reduzir(reduzir(inicial(), { tipo: 'enviar', texto: 'oi' }), { tipo: 'fim' });
     assert.ok(estado.erro);

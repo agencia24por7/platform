@@ -23,7 +23,8 @@ Decisão e motivos: `docs/adr/0063-camada-de-ia-e-mcp.md`, `docs/adr/0064-chave-
 - Grupos: `clientes`, `brain`, `midia`, `estrategia` e `especialistas`. A tarefa `agente_conversacional` e a `agente_especialista` precisam de modelo escolhido em `/config/ia`.
 - Ferramenta que altera conta nunca aplica direto: `portaoDeAcoes` grava a ação pendente com a prévia e a tela pede confirmação. Com o modo automático da organização ligado, pausar e reduzir orçamento são aplicados sem perguntar (até cinco por turno); o que aumenta ou pode aumentar gasto sempre pede confirmação.
 - Acrescentar uma ação: no módulo dono, `definirFerramenta` com classe `reversivel_dentro_do_teto` ou `irreversivel_ou_gasto_novo`, `previa` (lê o estado atual, monta antes e depois, valida na plataforma) e `executar` (aplica de verdade). Registre na lista passada a `criarConversas` em `src/composition.ts`. Teste: escopo de cliente, outra organização e bloqueio por limite.
-- Google Ads precisa de `GOOGLE_ADS_DEVELOPER_TOKEN`. Escrita na Meta precisa de `META_ESCOPO_DE_GESTAO=true`, do escopo `ads_management` aprovado no app da Meta e de reautorizar as conexões.
+- A escrita nasce ligada (ADR 0083): funciona onde a conexão tem permissão. Google Ads precisa do segredo `<prefixo>-google-ads-developer-token` no Secret Manager (sem valor, responde "não configurado"). Meta precisa do escopo `ads_management` aprovado no app e na configuração do Login for Business, e das conexões reautorizadas.
+- Antes de qualquer escrita a pessoa vê o aviso do agente e aceita (`core.agent_write_consents`, versão em `src/modules/conversas/domain/avisoDeEscrita.ts`). Sem o aceite o agente só lê e a confirmação de ação é recusada no servidor.
 
 ## Ligar o servidor MCP
 
@@ -96,4 +97,4 @@ A primeira roda três casos com pedido trivial, sem dado de cliente: saída estr
 | `IA_MCP_CHAMADAS_POR_MINUTO` | `60` | Limite por credencial. |
 | `IA_FORNECEDORES_HABILITADOS` | `anthropic,google,openai` | Fornecedores aceitos. `xai` e `moonshot` só entram se listados; o `moonshot`, depois do aceite legal. |
 | `GOOGLE_ADS_DEVELOPER_TOKEN` | vazio | Developer token usado pelas ferramentas de Google Ads da conversa. Sem ele elas respondem "não configurado". |
-| `META_ESCOPO_DE_GESTAO` | `false` | Com `true`, a autorização da Meta pede `ads_management`. Só ligue depois da aprovação do escopo no app da Meta. |
+| `META_ESCOPO_DE_GESTAO` | `true` | Desligador de emergência: com `false`, a autorização da Meta deixa de pedir `ads_management`. |

@@ -1,7 +1,9 @@
+import { cookies } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 import { MensagemDaUrl } from '@/../app/_components/MensagemDaUrl';
 import { modules } from '@/composition';
 import { estadoInicial, opcoesDeClientes, type AcaoBruta } from '@/modules/conversas/interface/telaDoChat';
+import { COOKIE_DA_PRIMEIRA_MENSAGEM, primeiraMensagemDaConversa } from '@/modules/conversas/interface/primeiraMensagem';
 import { requireContext } from '@/shared/http/currentOrganization';
 import { podeAlterarContas, quemConversa } from '../_contexto';
 import { Conversa } from '../_componentes/Conversa';
@@ -34,6 +36,8 @@ export default async function ConversaPage({ params, searchParams }: Props) {
     agora: new Date(),
   });
 
+  const primeiraMensagem = mensagens.length === 0 ? primeiraMensagemDaConversa((await cookies()).get(COOKIE_DA_PRIMEIRA_MENSAGEM)?.value, conversa.id) : null;
+
   return (
     <>
       <MensagemDaUrl erro={consulta.erro} feito={consulta.feito} n={consulta.n} />
@@ -43,6 +47,7 @@ export default async function ConversaPage({ params, searchParams }: Props) {
         titulo={conversa.titulo}
         opcoes={opcoes}
         clientesEmFoco={emFoco}
+        primeiraMensagem={primeiraMensagem}
       />
     </>
   );

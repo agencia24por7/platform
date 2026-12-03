@@ -218,7 +218,7 @@ describe('visão do plano: rascunho', () => {
     assert.equal(aplicar?.habilitada, false);
     assert.deepEqual(aplicar?.motivos, [
       'O plano ainda está em revisão. Aguarde a conferência terminar.',
-      'O plano não passou na conferência final. Peça uma mudança ao agente ou edite o plano.',
+      'O plano não passou na conferência final. Não há aplicação disponível enquanto a conferência estiver reprovada.',
     ]);
     assert.doesNotMatch(JSON.stringify(aplicar?.motivos), /Comitê|Gate/);
   });
@@ -507,7 +507,7 @@ describe('visão do plano: tentar de novo', () => {
     assert.equal(temAcao('operator', painel({ versaoExibida: null, ultimaExecucao: falha('ia_falha') })), true);
     assert.equal(temAcao('operator', painel({ ultimaExecucao: falha('ia_tempo', 'ajustar') })), true);
     const aviso = ver('operator', painel({ versaoExibida: null, ultimaExecucao: falha('ia_falha') })).avisos.find((a) => a.chave === 'execucao_falhou');
-    assert.match(aviso?.texto ?? '', /Tentar de novo/);
+    assert.match(aviso?.texto ?? '', /não há ação de retomada disponível pelo agente/);
   });
 
   it('não oferece para viewer, erro de configuração, gate reprovado, corrigir_gate, execução ativa ou última que não falhou', () => {

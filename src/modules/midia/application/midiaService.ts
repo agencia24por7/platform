@@ -1,8 +1,10 @@
 import type { AuditRecorder } from '@/modules/audit/application/auditRecorder';
-import { clienteNoEscopo, type EscopoDoAgente, type PreviaDaAcao } from '@/modules/ia/domain/ferramenta';
+import {
+  clienteNoEscopo, type EscopoDoAgente, type PreviaDaAcao } from '@/modules/ia/domain/ferramenta';
 import { failure, type Failure } from '@/shared/result/failure';
 import { err, ok, type Result } from '@/shared/result/result';
 import {
+  arredondarParaMoeda,
   OBJETIVOS_DE_CRIACAO,
   orcamentoComVariacao,
   periodoValido,
@@ -38,6 +40,8 @@ function escritaConcluida<T>(resultado: Result<T, Failure>): Result<T, Failure> 
   return resultado;
 }
 
+const ESTADO_MUDOU = failure('validation', 'A conta mudou desde a prévia que a pessoa aprovou. Nada foi aplicado; peça uma prévia nova.');
+const SEM_MUDANCA = failure('validation', 'O item já está nesse estado. Nada foi aplicado.');
 const SEM_USUARIO = failure('forbidden', 'Esta ação só roda numa conversa com usuário identificado.');
 const LIMITE_PADRAO = 25;
 const LIMITE_MAXIMO = 200;
@@ -218,9 +222,10 @@ export function createMidiaService(deps: DependenciasDoMidiaService) {
     if (antes === null) {
       return err(failure('validation', 'Esta campanha não tem orçamento diário próprio (o orçamento fica nos grupos ou é vitalício).'));
     }
-    const novo = temValor ? entrada.valor! : orcamentoComVariacao(antes, entrada.variacaoPercentual!);
-    const valido = validarOrcamentoDiario(novo);
+    const bruto = temValor ? entrada.valor! : orcamentoComVariacao(antes, entrada.variacaoPercentual!);
+    const valido = validarOrcamentoDiario(bruto);
     if (!valido.ok) return valido;
+    const novo = arredondarParaMoeda(bruto, preparo.value.conta.moeda);
     if (novo === antes) return err(failure('validation', 'O orçamento diário já é esse valor.'));
     const avisos: string[] = [];
     if (novo > antes) {
@@ -317,12 +322,14 @@ export function createMidiaService(deps: DependenciasDoMidiaService) {
       });
     },
 
-    async aplicarMudarStatus(escopo: Escopo, entrada: EntradaDeStatus): Promise<Result<ResultadoAplicado, Failure>> {
+    async aplicarMudarStatus(escopo: Escopo, entrada: EntradaDeStatus, previa?: PreviaDaAcao): Promise<Result<ResultadoAplicado, Failure>> {
       if (!escopo.ator) return err(SEM_USUARIO);
       const plano = await planejarStatus(escopo, entrada);
       if (!plano.ok) return plano;
       const { preparo, alvo } = plano.value;
       const { conta, credencial, cliente } = preparo;
+      if (alvo.status === entrada.status) return err(SEM_MUDANCA);
+      if (previa && previa.mudancas[0]?.antes !== ROTULO_DO_STATUS[alvo.status]) return err(ESTADO_MUDOU);
       const aplicada = escritaConcluida(await cliente.mudarStatus(conta, credencial, { nivel: entrada.nivel, id: entrada.id, status: entrada.status }, { validarSomente: false }));
       if (!aplicada.ok) return aplicada;
       const auditoriaRegistrada = await registrar(escopo, conta, 'midia.campanha.status_alterado', {
@@ -353,12 +360,14 @@ export function createMidiaService(deps: DependenciasDoMidiaService) {
       });
     },
 
-    async aplicarMudarOrcamentoDiario(escopo: Escopo, entrada: EntradaDeOrcamento): Promise<Result<ResultadoAplicado, Failure>> {
+    async aplicarMudarOrcamentoDiario(escopo: Escopo, entrada: EntradaDeOrcamento, previa?: PreviaDaAcao): Promise<Result<ResultadoAplicado, Failure>> {
       if (!escopo.ator) return err(SEM_USUARIO);
       const plano = await planejarOrcamento(escopo, entrada);
       if (!plano.ok) return plano;
       const { preparo, antes, novo } = plano.value;
       const { conta, credencial, cliente } = preparo;
+      if (antes === novo) return err(SEM_MUDANCA);
+      if (previa && previa.mudancas[0]?.antes !== dinheiro(conta.moeda, antes)) return err(ESTADO_MUDOU);
       const aplicada = escritaConcluida(await cliente.mudarOrcamentoDiario(conta, credencial, { campanhaId: entrada.campanhaId, valor: novo }, { validarSomente: false }));
       if (!aplicada.ok) return aplicada;
       const auditoriaRegistrada = await registrar(escopo, conta, 'midia.campanha.orcamento_alterado', {

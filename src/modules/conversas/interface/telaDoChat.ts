@@ -243,6 +243,7 @@ export type PassoDaTela =
   | { readonly tipo: 'evento'; readonly evento: EventoNaTela; readonly agora: Date }
   | { readonly tipo: 'falha'; readonly mensagem: string }
   | { readonly tipo: 'fim' }
+  | { readonly tipo: 'sincronizar'; readonly servidor: EstadoDaTela }
   | { readonly tipo: 'abrir_dialogo'; readonly acaoId: string }
   | { readonly tipo: 'fechar_dialogo' }
   | { readonly tipo: 'decisao_iniciada'; readonly acaoId: string }
@@ -276,6 +277,11 @@ export function reduzir(estado: EstadoDaTela, passo: PassoDaTela): EstadoDaTela 
       return { ...estado, enviando: true, erro: null, respondeu: false, ultimoTexto: passo.texto, atividade: ATIVIDADE_ENVIANDO };
     case 'falha':
       return { ...estado, enviando: false, atividade: null, erro: passo.mensagem };
+    case 'sincronizar': {
+      if (estado.enviando || estado.acaoEmDecisao !== null) return estado;
+      const dialogoValido = estado.dialogo !== null && passo.servidor.acoes.some((acao) => acao.id === estado.dialogo && acao.podeConfirmar);
+      return { ...estado, mensagens: passo.servidor.mensagens, acoes: passo.servidor.acoes, dialogo: dialogoValido ? estado.dialogo : null };
+    }
     case 'fim':
       if (estado.respondeu || estado.erro) return { ...estado, enviando: false, atividade: null };
       return { ...estado, enviando: false, atividade: null, erro: ERRO_INTERROMPIDO };
@@ -307,7 +313,7 @@ export function reduzir(estado: EstadoDaTela, passo: PassoDaTela): EstadoDaTela 
 function reduzirEvento(estado: EstadoDaTela, evento: EventoNaTela, agora: Date): EstadoDaTela {
   switch (evento.tipo) {
     case 'mensagem_do_usuario':
-      return { ...estado, mensagens: acrescentar(estado.mensagens, evento.mensagem), atividade: ATIVIDADE_PENSANDO };
+      return { ...estado, mensagens: acrescentar(estado.mensagens, evento.mensagem), atividade: ATIVIDADE_PENSANDO, ultimoTexto: null };
     case 'ferramenta_iniciada':
       return { ...estado, atividade: comoAtividade(evento.titulo) };
     case 'ferramenta_concluida':

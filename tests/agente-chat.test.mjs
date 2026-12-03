@@ -117,6 +117,31 @@ describe('Chat com o agente', { concurrency: false }, () => {
     assert.equal(query(`select result || '|' || (steps > 0) from core.ai_usage where organization_id = '${a.org}' and task = 'agente_conversacional' order by id desc limit 1`), 'ok|true');
   });
 
+  it('o aviso de escrita aparece para quem opera contas até aceitar, é gravado na auditoria e não aparece para leitor', async () => {
+    const aviso = /O agente pode alterar as suas contas de anúncio/;
+    const leitor = membro(a.org, 'viewer');
+    signIn(leitor);
+    assert.equal(aviso.test(await (await browse('/chat')).text()), false);
+    signOut();
+
+    signIn(a.dono);
+    const antes = await (await browse('/chat')).text();
+    assert.match(antes, aviso);
+    assert.match(antes, /Li e autorizo/);
+    const formulario = antes.split('<form').slice(1).map((pedaco) => pedaco.slice(0, pedaco.indexOf('</form>'))).find((candidato) => candidato.includes('Li e autorizo'));
+    assert.ok(formulario, 'formulário do aceite');
+    const idDaAcao = formulario.match(/name="\$ACTION_ID_([a-f0-9]+)"/)?.[1];
+    assert.ok(idDaAcao, 'ação do aceite');
+    const base = Number(query(`select coalesce(max(id), 0) from audit.audit_log`));
+    const resposta = await submitAction('/chat', idDaAcao, { voltarPara: '/chat' });
+    assert.ok(resposta.status < 400, `status ${resposta.status}`);
+
+    assert.equal(query(`select count(*) from core.agent_write_consents where organization_id = '${a.org}' and user_id = '${a.dono}' and notice_version = 1`), '1');
+    assert.equal(query(`select metadata::text from audit.audit_log where id > ${base} and action = 'agente.aviso_de_escrita.aceito' and organization_id = '${a.org}'`), '{"versao": 1}');
+    assert.equal(aviso.test(await (await browse('/chat')).text()), false);
+    signOut();
+  });
+
   it('a tela antiga da estratégia leva ao chat', async () => {
     signIn(a.dono);
     const resposta = await browse(`/clientes/${a.cliente}/estrategia`);

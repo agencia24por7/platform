@@ -210,20 +210,20 @@ const MOTIVO_POR_FALTA: Readonly<Record<FaltaParaAplicar, string>> = {
   falta_gate: MOTIVO_DA_REVISAO_EM_ANDAMENTO,
   gate_anterior_ao_parecer: MOTIVO_DA_REVISAO_EM_ANDAMENTO,
   gate_de_outra_execucao: MOTIVO_DA_REVISAO_EM_ANDAMENTO,
-  gate_reprovado: 'O plano não passou na conferência final. Peça uma mudança ao agente ou edite o plano.',
+  gate_reprovado: 'O plano não passou na conferência final. Não há aplicação disponível enquanto a conferência estiver reprovada.',
 };
 
 export type MensagemDeFalha = { readonly titulo: string; readonly texto: string | null; readonly textoSemBotao: string | null; readonly link: 'config' | null };
 
 export const MENSAGEM_POR_ERRO_DA_EXECUCAO: Readonly<Record<string, MensagemDeFalha>> = {
   ia_nao_configurada: { titulo: 'A inteligência artificial ainda não está configurada', texto: 'Sem ela o plano não pode ser criado nem ajustado.', textoSemBotao: null, link: 'config' },
-  ia_limite: { titulo: 'O limite de uso da inteligência artificial foi atingido', texto: 'Quando o limite voltar, use Tentar de novo.', textoSemBotao: 'Quem pode pedir o plano deve repetir mais tarde.', link: null },
-  ia_saida_invalida: { titulo: 'A resposta da inteligência artificial não pôde ser usada', texto: 'Ela veio fora do formato esperado. Use Tentar de novo.', textoSemBotao: 'Ela veio fora do formato esperado. Quem pode pedir o plano deve repetir.', link: null },
-  ia_falha: { titulo: 'O serviço de inteligência artificial falhou', texto: 'Use Tentar de novo em alguns minutos.', textoSemBotao: 'Quem pode pedir o plano deve repetir em alguns minutos.', link: null },
-  ia_tempo: { titulo: 'O pedido demorou mais do que o permitido', texto: 'Use Tentar de novo.', textoSemBotao: 'Quem pode pedir o plano deve repetir.', link: null },
-  brain_indisponivel: { titulo: 'Não foi possível ler o contexto do cliente agora', texto: 'Use Tentar de novo em alguns minutos.', textoSemBotao: 'Quem pode pedir o plano deve repetir em alguns minutos.', link: null },
-  gate_reprovado: { titulo: 'O plano não passou na conferência final', texto: 'Peça uma mudança ao agente ou edite o plano.', textoSemBotao: null, link: null },
-  interno: { titulo: 'Algo deu errado ao montar o plano', texto: 'Use Tentar de novo. Se repetir, avise a equipe.', textoSemBotao: 'Se repetir, avise a equipe.', link: null },
+  ia_limite: { titulo: 'O limite de uso da inteligência artificial foi atingido', texto: 'Plano com falha na geração; não há ação de retomada disponível pelo agente.', textoSemBotao: 'Quem pode pedir o plano deve repetir mais tarde.', link: null },
+  ia_saida_invalida: { titulo: 'A resposta da inteligência artificial não pôde ser usada', texto: 'Ela veio fora do formato esperado. Não há ação de retomada disponível pelo agente.', textoSemBotao: 'Ela veio fora do formato esperado. Quem pode pedir o plano deve repetir.', link: null },
+  ia_falha: { titulo: 'O serviço de inteligência artificial falhou', texto: 'Plano com falha na geração; não há ação de retomada disponível pelo agente.', textoSemBotao: 'Quem pode pedir o plano deve repetir em alguns minutos.', link: null },
+  ia_tempo: { titulo: 'O pedido demorou mais do que o permitido', texto: 'Plano com falha na geração; não há ação de retomada disponível pelo agente.', textoSemBotao: 'Quem pode pedir o plano deve repetir.', link: null },
+  brain_indisponivel: { titulo: 'Não foi possível ler o contexto do cliente agora', texto: 'Plano com falha na geração; não há ação de retomada disponível pelo agente.', textoSemBotao: 'Quem pode pedir o plano deve repetir em alguns minutos.', link: null },
+  gate_reprovado: { titulo: 'O plano não passou na conferência final', texto: 'O plano foi reprovado na conferência final e não foi aplicado.', textoSemBotao: null, link: null },
+  interno: { titulo: 'Algo deu errado ao montar o plano', texto: 'Falha interna; não há ação de retomada disponível pelo agente. Se repetir, avise a equipe.', textoSemBotao: 'Se repetir, avise a equipe.', link: null },
 };
 
 const MENSAGEM_DE_FALHA_DESCONHECIDA: MensagemDeFalha = MENSAGEM_POR_ERRO_DA_EXECUCAO['interno']!;

@@ -156,10 +156,31 @@ describe('agente da conversa', () => {
     assert.equal(gravadas[1]!.ferramentas[0]!.desfecho, 'aguardando_confirmacao');
   });
 
+  it('chamadas paralelas no modo automático não passam do teto de ações automáticas por turno', async () => {
+    const { responder, submetidas } = montar(async (ferramentas) => {
+      await Promise.all(Array.from({ length: 7 }, (_, indice) => chamar(ferramentas, 'conta_pausar', { id: String(indice) })));
+      return 'Feito.';
+    }, { modoAutomatico: true });
+    await responder('Pause tudo');
+    assert.equal(submetidas.length, 7);
+    assert.equal(submetidas.filter((submissao) => submissao.modoAutomatico).length, 5);
+  });
+
+  it('turno que falha com ferramenta ainda em curso espera por ela e registra o que ela fez', async () => {
+    const { responder, gravadas } = montar(async (ferramentas) => {
+      void chamar(ferramentas, 'conta_pausar', { id: '1' });
+      return null;
+    });
+    const resposta = await responder('Pause a campanha 1');
+    assert.equal(resposta.ok, false);
+    assert.equal(gravadas[1]!.papel, 'registro');
+    assert.equal(gravadas[1]!.ferramentas[0]?.desfecho, 'aguardando_confirmacao');
+  });
+
   it('quem não pode alterar contas não chega ao portão', async () => {
     const { responder, submetidas } = montar(async (ferramentas) => {
       const saida = (await chamar(ferramentas, 'conta_pausar', { id: '1' })) as { erro: string };
-      assert.match(saida.erro, /não permite alterar/);
+      assert.match(saida.erro, /não pode alterar contas/);
       return 'Seu papel não permite.';
     });
     await responder('Pause a campanha 1', false);

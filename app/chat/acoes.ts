@@ -1,12 +1,18 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { modules } from '@/composition';
 import type { Acao, Conversa, Mensagem } from '@/modules/conversas/domain/conversa';
 import { list, text } from '@/shared/http/actions';
 import { atorAtual } from '@/shared/http/ator';
 import { requireContext } from '@/shared/http/currentOrganization';
+import {
+  COOKIE_DA_PRIMEIRA_MENSAGEM,
+  empacotarPrimeiraMensagem,
+  VALIDADE_DA_PRIMEIRA_MENSAGEM_S,
+} from '@/modules/conversas/interface/primeiraMensagem';
 import { escopoDoAgente, podeAlterarContas, quemConversa } from './_contexto';
 
 export type EstadoDaDecisao = { readonly erro?: string; readonly acao?: Acao; readonly registro?: Mensagem };
@@ -16,8 +22,23 @@ export async function criarConversa(formData: FormData): Promise<void> {
   const ctx = await requireContext();
   const criada = await modules().conversas.service.criar(quemConversa(ctx), { clienteIds: list(formData, 'clienteId'), primeiraMensagem: text(formData, 'mensagem') });
   if (!criada.ok) redirect(`/chat?erro=${encodeURIComponent(criada.error.message)}`);
+  const pacote = empacotarPrimeiraMensagem(criada.value.id, text(formData, 'mensagem'));
+  if (pacote) {
+    (await cookies()).set(COOKIE_DA_PRIMEIRA_MENSAGEM, pacote, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      path: '/chat',
+      maxAge: VALIDADE_DA_PRIMEIRA_MENSAGEM_S,
+    });
+  }
   revalidatePath('/chat');
   redirect(`/chat/${criada.value.id}`);
+}
+
+export async function consumirPrimeiraMensagem(): Promise<void> {
+  await requireContext();
+  (await cookies()).delete({ name: COOKIE_DA_PRIMEIRA_MENSAGEM, path: '/chat' });
 }
 
 export async function renomearConversa(formData: FormData): Promise<void> {
@@ -64,6 +85,15 @@ export async function definirModoAutomatico(formData: FormData): Promise<void> {
   const ctx = await requireContext();
   const ligado = text(formData, 'ligado') === 'sim';
   const resultado = await modules().conversas.service.definirModoAutomatico({ ...quemConversa(ctx), papel: ctx.role }, ligado, await atorAtual());
+  revalidatePath('/chat');
+  const voltarPara = text(formData, 'voltarPara');
+  const destino = /^\/chat(\/[0-9a-f-]{36})?$/.test(voltarPara) ? voltarPara : '/chat';
+  redirect(resultado.ok ? destino : `${destino}?erro=${encodeURIComponent(resultado.error.message)}`);
+}
+
+export async function aceitarAvisoDeEscrita(formData: FormData): Promise<void> {
+  const ctx = await requireContext();
+  const resultado = await modules().conversas.service.aceitarAvisoDeEscrita({ ...quemConversa(ctx), papel: ctx.role }, await atorAtual());
   revalidatePath('/chat');
   const voltarPara = text(formData, 'voltarPara');
   const destino = /^\/chat(\/[0-9a-f-]{36})?$/.test(voltarPara) ? voltarPara : '/chat';
