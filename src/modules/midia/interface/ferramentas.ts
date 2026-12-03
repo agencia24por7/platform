@@ -145,7 +145,7 @@ export function ferramentasDeMidia(midia: MidiaService): readonly FerramentaRegi
       classe: 'reversivel_dentro_do_teto',
       entrada: entradaDeStatus,
       previa: (entrada, escopo) => midia.preverMudarStatus(escopo, entrada),
-      executar: (entrada, escopo) => midia.aplicarMudarStatus(escopo, entrada),
+      executar: (entrada, escopo, previa) => midia.aplicarMudarStatus(escopo, entrada, previa),
     }),
     definirFerramenta({
       nome: 'midia_mudar_orcamento_diario',
@@ -161,7 +161,7 @@ export function ferramentasDeMidia(midia: MidiaService): readonly FerramentaRegi
         if (!previa.ok || typeof valor !== 'number') return previa;
         return ok({ ...previa.value, entradaParaAplicar: { contaId: entrada.contaId, campanhaId: entrada.campanhaId, valor } });
       },
-      executar: (entrada, escopo) => midia.aplicarMudarOrcamentoDiario(escopo, entrada),
+      executar: (entrada, escopo, previa) => midia.aplicarMudarOrcamentoDiario(escopo, entrada, previa),
     }),
     definirFerramenta({
       nome: 'midia_criar_campanha_pausada',

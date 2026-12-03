@@ -639,11 +639,18 @@ function chaveDeCacheDaConversa(pedido: PedidoDeConversaAoModelo) {
 
 async function conversarComOModelo(pedido: PedidoDeConversaAoModelo, fabricar: FabricaDeModelo): Promise<Result<RespostaDaConversa, FalhaDoModelo>> {
   const passos = pedido.orcamento.passos;
+  const consumido = { tokensDeEntrada: 0, tokensDeEntradaEmCache: 0, tokensDeSaida: 0, passos: 0 };
   try {
     const resposta = await comPrazoTotal(pedido.orcamento.tempoMs, (sinal) =>
       generateText({
         model: fabricar(pedido.modelo),
         system: pedido.sistema,
+        onStepFinish: (passo) => {
+          consumido.tokensDeEntrada += passo.usage?.inputTokens ?? 0;
+          consumido.tokensDeEntradaEmCache += passo.usage?.inputTokenDetails?.cacheReadTokens ?? 0;
+          consumido.tokensDeSaida += passo.usage?.outputTokens ?? 0;
+          consumido.passos += 1;
+        },
         messages: pedido.mensagens.map((mensagem) => ({ role: mensagem.papel === 'usuario' ? ('user' as const) : ('assistant' as const), content: mensagem.texto })),
         tools: ferramentasDoSdk(pedido.ferramentas),
         stopWhen: isStepCount(passos),
@@ -661,7 +668,8 @@ async function conversarComOModelo(pedido: PedidoDeConversaAoModelo, fabricar: F
     if (texto.length === 0) return err({ ...SEM_TEXTO_NA_CONVERSA, uso });
     return ok({ texto, uso, encerradaPor: String(resposta.finishReason) });
   } catch (erro) {
-    return err(falhaDe(erro, 'estruturado'));
+    const falha = falhaDe(erro, 'estruturado');
+    return err(consumido.passos > 0 ? { ...falha, uso: { ...consumido } } : falha);
   }
 }
 

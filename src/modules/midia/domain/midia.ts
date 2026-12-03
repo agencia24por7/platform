@@ -77,6 +77,10 @@ export function menorUnidadeDe(valor: number, moeda: string): number {
   return Math.round(valor * fatorDaMenorUnidade(moeda));
 }
 
+export function arredondarParaMoeda(valor: number, moeda: string): number {
+  return menorUnidadeDe(valor, moeda) / fatorDaMenorUnidade(moeda);
+}
+
 export function valorDeMenorUnidade(menorUnidade: number | string, moeda: string): number {
   return Number(menorUnidade) / fatorDaMenorUnidade(moeda);
 }

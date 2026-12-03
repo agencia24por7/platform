@@ -47,6 +47,15 @@ Prévia validada na plataforma, limites do cliente, confirmação por ação, re
 - Texto do aviso é código (`src/modules/conversas/domain/avisoDeEscrita.ts`): mudar o alcance do agente exige subir a versão.
 - Em produção a escrita no Google só funciona depois que alguém guarda o valor do token no Secret Manager; na Meta, depois da aprovação do escopo e da reautorização das conexões. Até lá o comportamento visível é "não configurado" e "reautorize a conexão".
 
+## Endurecimentos da revisão (mesmo PR)
+
+- Turno que falha espera até 90 s pelas ferramentas ainda em curso e grava no registro o que elas fizeram; o registro de falha leva ao modelo as ferramentas e os ids curtos das ações.
+- A primeira mensagem de uma conversa nova vai num cookie httpOnly de 10 minutos amarrado ao id da conversa, não em `sessionStorage`.
+- A tela relê mensagens e ações do servidor depois de cada `refresh`; erro depois de a mensagem do usuário ter sido gravada não oferece reenviar o texto.
+- Ação que vence antes da decisão deixa registro na conversa. Novo orçamento é arredondado para a unidade da moeda antes da prévia, para a prévia mostrar o que será aplicado.
+- Turno que falha informa à reserva o uso por passo, em vez de cobrar a reserva inteira.
+- Estados `estrategia_*` que dependiam de botões removidos ficam congelados: o agente só lê planos existentes.
+
 ## Não verificado
 
 - Se a Meta aceita pedidos de autorização com `ads_management` enquanto o escopo não estiver aprovado no app: se recusar, novas autorizações falham até a aprovação ou até `META_ESCOPO_DE_GESTAO=false`.

@@ -202,6 +202,20 @@ describe('mudar status', () => {
     assert.ok(!JSON.stringify([evento, resposta]).includes(TOKEN));
   });
 
+  it('aplicar recusa a mudança que não altera nada e a conta que mudou desde a prévia aprovada', async () => {
+    const { servico, chamadas } = montar();
+    const igual = await servico.aplicarMudarStatus(escopo(), { contaId: 'conta-a', nivel: 'campanha', id: '10', status: 'pausada' });
+    assert.ok(!igual.ok && igual.error.code === 'validation', JSON.stringify(igual));
+    const previa = await servico.preverMudarStatus(escopo(), { contaId: 'conta-a', nivel: 'campanha', id: '10', status: 'ativa' });
+    assert.ok(previa.ok);
+    const defasada = { ...previa.value, mudancas: [{ campo: 'status', antes: 'ativa', depois: 'pausada' }] };
+    const mudou = await servico.aplicarMudarStatus(escopo(), { contaId: 'conta-a', nivel: 'campanha', id: '10', status: 'ativa' }, defasada);
+    assert.ok(!mudou.ok && /mudou desde a prévia/.test(mudou.error.message));
+    assert.ok(!chamadas.some((chamada) => chamada.metodo === 'mudarStatus' && (chamada.args[3] as { validarSomente: boolean }).validarSomente === false));
+    const igualAPrevia = await servico.aplicarMudarStatus(escopo(), { contaId: 'conta-a', nivel: 'campanha', id: '10', status: 'ativa' }, previa.value);
+    assert.ok(igualAPrevia.ok);
+  });
+
   it('aplicar sem usuário identificado é recusado', async () => {
     const { servico } = montar();
     const resposta = await servico.aplicarMudarStatus(escopo({ ator: undefined }), { contaId: 'conta-a', nivel: 'campanha', id: '10', status: 'ativa' });
