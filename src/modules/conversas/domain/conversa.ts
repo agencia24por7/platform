@@ -99,9 +99,11 @@ export function saidaParaOModelo(saida: unknown): unknown {
 const ROTULO_DO_REGISTRO = '[registro do sistema, não é pedido do usuário]';
 
 function textoParaOModelo(mensagem: Mensagem): string {
-  if (mensagem.papel === 'registro') return `${ROTULO_DO_REGISTRO} ${mensagem.texto}`;
-  if (mensagem.papel === 'usuario' || mensagem.ferramentas.length === 0) return mensagem.texto;
-  const usadas = mensagem.ferramentas.map((ferramenta) => `${ferramenta.nome} (${ferramenta.desfecho})`).join(', ');
+  if (mensagem.papel === 'usuario' || mensagem.ferramentas.length === 0) {
+    return mensagem.papel === 'registro' ? `${ROTULO_DO_REGISTRO} ${mensagem.texto}` : mensagem.texto;
+  }
+  const usadas = mensagem.ferramentas.map((ferramenta) => `${ferramenta.nome} (${ferramenta.desfecho}${ferramenta.acaoId ? `, ação ${ferramenta.acaoId.slice(0, 8)}` : ''})`).join(', ');
+  if (mensagem.papel === 'registro') return `${ROTULO_DO_REGISTRO} ${mensagem.texto}\n\n${ABERTURA_DA_NOTA_DE_FERRAMENTAS}${usadas}]`;
   return `${mensagem.texto}\n\n${ABERTURA_DA_NOTA_DE_FERRAMENTAS}${usadas}]`;
 }
 

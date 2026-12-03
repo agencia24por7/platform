@@ -57,6 +57,9 @@ function idsValidos(ids: readonly string[]): readonly string[] | null {
 function textoDoRegistro(acao: Acao, decisao: 'confirmar' | 'recusar', falha: Failure | null): string {
   const qual = `"${acao.previa.titulo}" (ação ${acao.id.slice(0, 8)})`;
   if (decisao === 'recusar') return `A pessoa recusou a ação ${qual}. Nada foi alterado.`;
+  if (falha?.details?.desfecho === 'desconhecido') {
+    return `A pessoa confirmou a ação ${qual}, mas a plataforma não confirmou o resultado: ela pode ou não ter sido aplicada. Não proponha de novo sem pedir à pessoa que confira na conta.`;
+  }
   if (falha) return `A pessoa confirmou a ação ${qual}, mas ela não foi aplicada: ${falha.message}`;
   return `A pessoa confirmou e a ação ${qual} foi aplicada na plataforma.`;
 }

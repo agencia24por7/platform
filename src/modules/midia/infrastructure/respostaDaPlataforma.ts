@@ -9,6 +9,7 @@ export const SEM_PERMISSAO_DE_GESTAO = failure(
   'A conexão não tem permissão de gestão nesta conta: reautorize a conexão com permissão de gerenciar anúncios.',
 );
 export const LIMITE_DA_PLATAFORMA = failure('rate_limited', 'A plataforma pediu para esperar antes de novas chamadas.');
+export const PLATAFORMA_RECUSOU = failure('conflict', 'A plataforma de anúncios recusou o pedido. Nada foi aplicado.');
 export const PLATAFORMA_INDISPONIVEL = failure('unavailable', 'A plataforma de anúncios não respondeu agora. Tente de novo em instantes.');
 
 const ENDERECO = /https?:\/\/\S+/gi;
