@@ -95,3 +95,12 @@ export function IconePausa({ className }: Props) {
     </svg>
   );
 }
+
+export function IconeChat({ className }: Props) {
+  return (
+    <svg className={className} {...BASE}>
+      <path d="M4 4.5h12a1 1 0 0 1 1 1v7.5a1 1 0 0 1-1 1H9l-3.5 2.8V14H4a1 1 0 0 1-1-1V5.5a1 1 0 0 1 1-1Z" />
+      <path d="M7 8.2h6M7 10.8h3.6" />
+    </svg>
+  );
+}

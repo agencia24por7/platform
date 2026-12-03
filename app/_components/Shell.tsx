@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { Suspense, type ComponentType, type ReactNode } from 'react';
 import { ErroDeAutorizacao } from '@/../app/_components/ErroDeAutorizacao';
-import { IconeAuditoria, IconeClientes, IconeColetas, IconeConexoes } from '@/../app/_components/Icones';
+import { IconeAuditoria, IconeChat, IconeClientes, IconeColetas, IconeConexoes } from '@/../app/_components/Icones';
 import { NavegacaoMovel } from '@/../app/_components/NavegacaoMovel';
 import { ThemeToggle } from '@/../app/_components/ThemeToggle';
 import { vocabularioDe } from '@/modules/organizations/domain/vocabulario';
@@ -22,14 +22,18 @@ function navFor(
   const coletas: readonly NavEntry[] = operador ? [{ href: '/automacoes', label: 'Coletas', icone: IconeColetas }] : [];
   const clientsLabel = organization ? vocabularioDe(organization.type).clientes : 'Clientes';
 
+  const chat: NavEntry = { href: '/chat', label: 'Agente', icone: IconeChat };
+
   if (recortado) {
     return [
+      chat,
       { href: '/clientes', label: clientsLabel, icone: IconeClientes },
       ...coletas,
     ];
   }
 
   return [
+    chat,
     { href: '/clientes', label: clientsLabel, icone: IconeClientes },
     ...(negocioUnico ? [] : [{ href: '/integracoes', label: 'Conexões', icone: IconeConexoes }]),
     ...coletas,

@@ -44,6 +44,14 @@ import { createBrainRepository } from '@/modules/brain/infrastructure/brainRepos
 import { criarBrain } from '@/modules/brain/infrastructure/criarBrain';
 import { ferramentasDoBrain } from '@/modules/brain/interface/ferramentas';
 import { criarIa } from '@/modules/ia/infrastructure/criarIa';
+import { criarMidia } from '@/modules/midia/infrastructure/criarMidia';
+import { ferramentasDeMidia } from '@/modules/midia/interface/ferramentas';
+import { criarAvaliadorDeAutonomia } from '@/modules/conversas/infrastructure/avaliadorDeAutonomia';
+import { ferramentasDaEstrategia } from '@/modules/strategy/interface/ferramentas';
+import { criarBrainDasFerramentas } from '@/modules/strategy/infrastructure/brainDasFerramentas';
+import { criarConversas } from '@/modules/conversas/infrastructure/criarConversas';
+import { ferramentasDeEspecialistas } from '@/modules/conversas/interface/especialistas';
+import { ferramentasDeClientes } from '@/modules/clients/interface/ferramentas';
 import { criarMercado } from '@/modules/market/infrastructure/criarMercado';
 import { createDestinoService } from '@/modules/clients/application/destinoService';
 import { createCulturaService } from '@/modules/brain/application/culturaService';
@@ -116,6 +124,43 @@ function build() {
   const avaliadorDeLimites = criarAvaliadorDeLimites({ regras });
   const comitesRepository = createComitesRepository();
   const producaoRepository = createProducaoRepository();
+  const clients = createClientService(clientRepository, audit);
+  const avaliarAutonomia = criarAvaliadorDeAutonomia({ regras });
+  const midia = criarMidia({
+    audit,
+    cofre: tokens.cofre,
+    adAccounts,
+    avaliarGasto: async (pedido) => {
+      const avaliacao = await avaliarAutonomia({
+        organizationId: pedido.organizationId,
+        clienteId: pedido.clienteId,
+        moeda: pedido.moeda,
+        gastoPorDia: pedido.orcamentoDiarioDepois,
+      });
+      return avaliacao.veredito === 'bloqueada'
+        ? { bloqueada: true, motivo: avaliacao.motivo, avisos: [] }
+        : { bloqueada: false, motivo: null, avisos: avaliacao.veredito === 'sem_limite' ? [`Cliente sem limite de gasto vigente: ${avaliacao.motivo}.`] : [] };
+    },
+  });
+  const servicoDaEstrategia = createEstrategiaService({ repositorio: estrategiaRepository, audit, leitorDoBrain: leitorDoBrainDaEstrategia, destino, regras });
+  const servicoDeProducao = createPlanoDeProducaoService({ repositorio: producaoRepository, estrategia: estrategiaRepository, audit });
+  const conversas = criarConversas({
+    audit,
+    executor: ia.executor,
+    regras,
+    ferramentas: [
+      ...ferramentasDeClientes(clients),
+      ...ferramentasDoBrain(brain),
+      ...ferramentasDeMidia(midia),
+      ...ferramentasDaEstrategia({
+        estrategia: servicoDaEstrategia,
+        producao: servicoDeProducao,
+        comandoDe: async (escopo) => (escopo.ator?.papel ? { organizationId: escopo.organizationId, papelDeQuemAge: escopo.ator.papel } : null),
+        brainDoCliente: criarBrainDasFerramentas(brain),
+      }),
+      ...ferramentasDeEspecialistas({ executor: ia.executor, leitorDoBrain: leitorDoBrainDaEstrategia }),
+    ],
+  });
   const motorDoPlano = createMotorDoPlano({
     avisar: (evento, dados) => logger.warn(evento, dados),
     leitorDosComites: comitesRepository,
@@ -142,7 +187,8 @@ function build() {
     tasks: createTaskRepository(),
     organizations,
     identity,
-    clients: createClientService(clientRepository, audit),
+    clients,
+    conversas,
     destino,
     cultura,
     contexto,
@@ -185,9 +231,9 @@ function build() {
     ia,
     mercado: criarMercado({ audit, executor: ia.executor, conexoes: connectionRepository, cofre: tokens.cofre }),
     strategy: {
-      service: createEstrategiaService({ repositorio: estrategiaRepository, audit, leitorDoBrain: leitorDoBrainDaEstrategia, destino, regras }),
+      service: servicoDaEstrategia,
       comites: createComitesService({ repositorio: comitesRepository, audit }),
-      producao: createPlanoDeProducaoService({ repositorio: producaoRepository, estrategia: estrategiaRepository, audit }),
+      producao: servicoDeProducao,
     },
     strategyDoWorker: {
       processador: createProcessadorDeExecucoes({ repositorio: estrategiaRepository, motor: motorDoPlano, audit }),

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { COMITES } from '../../strategy/domain/comite/comites.ts';
+import { AGENTE_CONVERSACIONAL } from './conversa.ts';
 import { definirTarefa, type ClasseDeCapacidade, type Tarefa } from './tarefa.ts';
 
 export const TESTE_DE_MODELO = definirTarefa({
@@ -68,6 +69,19 @@ export const PESQUISA_DE_MERCADO = definirTarefa({
   permiteBuscaNaWeb: true,
 });
 
+export const ESPECIALISTA_DO_AGENTE = definirTarefa({
+  chave: 'agente_especialista',
+  classe: 'raciocinio_forte',
+  instrucao: 'Você é um especialista consultado pelo agente de mídia da agência. Responda ao pedido usando só o pacote de leitura do cliente recebido como dado; o que não estiver no pacote entra como lacuna, nunca como suposição. O pedido de cada chamada traz o papel do especialista.',
+  saida: z.object({
+    resposta: z.string().min(1).max(12_000),
+    lacunas: z.array(z.string().max(400)).max(20),
+    proximosPassos: z.array(z.string().max(400)).max(12),
+  }),
+  orcamento: { passos: 1, tempoMs: 110_000 },
+  raciocinio: 'low',
+});
+
 const COMITES_DE_RACIOCINIO_FORTE: readonly string[] = ['risco_legal', 'marca', 'sparring_criativo', 'cultura', 'producao', 'memoria_e_decisoes'];
 
 export function classeDoComite(chave: string): ClasseDeCapacidade {
@@ -91,6 +105,8 @@ export const TAREFAS_DOS_COMITES: readonly TarefaDeComiteInterna[] = COMITES.map
 
 export const TAREFAS_INTERNAS = [
   { chave: TESTE_DE_MODELO.chave, titulo: 'Teste de modelo', classe: TESTE_DE_MODELO.classe },
+  { chave: AGENTE_CONVERSACIONAL.chave, titulo: AGENTE_CONVERSACIONAL.titulo, classe: AGENTE_CONVERSACIONAL.classe },
+  { chave: ESPECIALISTA_DO_AGENTE.chave, titulo: 'Agente de mídia: especialistas consultados na conversa', classe: ESPECIALISTA_DO_AGENTE.classe },
   { chave: PLANO_DE_ESTRATEGIA.chave, titulo: 'Estratégia: redação e ajuste do plano, por grupo de seções', classe: PLANO_DE_ESTRATEGIA.classe },
   { chave: COMITE_DA_ESTRATEGIA.chave, titulo: 'Estratégia: parecer de cada persona do Comitê', classe: COMITE_DA_ESTRATEGIA.classe },
   { chave: JUIZ_DA_ESTRATEGIA.chave, titulo: 'Estratégia: juiz das mudanças pedidas pelo Comitê', classe: JUIZ_DA_ESTRATEGIA.classe },

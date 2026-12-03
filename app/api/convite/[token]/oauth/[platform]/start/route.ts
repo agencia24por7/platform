@@ -71,6 +71,7 @@ async function tratarGet(
     state,
     codeChallenge: provider.usesPkce ? challenge : undefined,
     configId: credentials.configId,
+    gestaoDaMeta: env().META_ESCOPO_DE_GESTAO === 'true',
   });
 
   const nao = request.nextUrl.searchParams.get('nao') ?? '';

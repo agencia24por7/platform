@@ -10,6 +10,33 @@ export const CLASSES_LIBERADAS: readonly ClasseDeFerramenta[] = ['leitura'];
 export const PADRAO_DO_NOME_DE_FERRAMENTA = /^[a-z][a-z0-9_]{2,63}$/;
 const DESCRICAO_MAXIMA = 600;
 
+export const GRUPOS_DE_FERRAMENTA = ['brain', 'clientes', 'midia', 'estrategia', 'especialistas'] as const;
+export type GrupoDeFerramenta = (typeof GRUPOS_DE_FERRAMENTA)[number];
+
+export type MudancaDaPrevia = { readonly campo: string; readonly antes: string | null; readonly depois: string };
+
+export type ImpactoFinanceiro = {
+  readonly moeda: string;
+  readonly antesPorDia: number | null;
+  readonly depoisPorDia: number | null;
+};
+
+export type PreviaDaAcao = {
+  readonly clienteId: string;
+  readonly titulo: string;
+  readonly alvo: string;
+  readonly mudancas: readonly MudancaDaPrevia[];
+  readonly impactoFinanceiro: ImpactoFinanceiro | null;
+  readonly avisos: readonly string[];
+  readonly validadaNaPlataforma: boolean;
+  readonly podeAumentarGasto: boolean;
+  readonly entradaParaAplicar?: Readonly<Record<string, unknown>>;
+};
+
+export type PapelDoAtor = 'owner' | 'admin' | 'operator' | 'viewer';
+
+export type AtorDaConversa = { readonly userId: string; readonly conversaId: string; readonly papel?: PapelDoAtor };
+
 export type EscopoDoAgente = {
   readonly credencialId: string;
   readonly organizationId: string;
@@ -18,6 +45,7 @@ export type EscopoDoAgente = {
   readonly requestId: string;
   readonly sourceIp: string | null;
   readonly visao?: 'cliente' | 'equipe';
+  readonly ator?: AtorDaConversa;
 };
 
 export type Ferramenta<E = unknown> = {
@@ -25,7 +53,10 @@ export type Ferramenta<E = unknown> = {
   readonly descricao: string;
   readonly classe: ClasseDeFerramenta;
   readonly entrada: z.ZodType<E>;
+  readonly titulo?: string;
+  readonly grupo?: GrupoDeFerramenta;
   executar(entrada: E, escopo: EscopoDoAgente): Promise<Result<unknown, Failure>>;
+  previa?(entrada: E, escopo: EscopoDoAgente): Promise<Result<PreviaDaAcao, Failure>>;
 };
 
 export type FerramentaRegistrada = Ferramenta<never>;
@@ -33,6 +64,8 @@ export type FerramentaRegistrada = Ferramenta<never>;
 export type RegistroDeFerramentas = {
   nomes(): readonly string[];
   permitidas(escopo: Pick<EscopoDoAgente, 'ferramentas'>): readonly FerramentaRegistrada[];
+  todas(): readonly FerramentaRegistrada[];
+  porNome(nome: string): FerramentaRegistrada | null;
 };
 
 export function definirFerramenta<E>(ferramenta: Ferramenta<E>): FerramentaRegistrada {
@@ -40,8 +73,30 @@ export function definirFerramenta<E>(ferramenta: Ferramenta<E>): FerramentaRegis
 }
 
 const ENTRADA_INVALIDA = failure('validation', 'Entrada inválida para a ferramenta.');
+const ESCRITA_FORA_DO_PORTAO = failure('forbidden', 'Esta ferramenta altera uma conta e só roda pelo portão de ações da conversa.');
+const SEM_PREVIA = failure('unavailable', 'Esta ferramenta não sabe descrever a mudança antes de aplicá-la.');
+
+export function alteraConta(ferramenta: Pick<FerramentaRegistrada, 'classe'>): boolean {
+  return ferramenta.classe !== 'leitura';
+}
 
 export async function executarFerramenta(ferramenta: FerramentaRegistrada, entrada: unknown, escopo: EscopoDoAgente): Promise<Result<unknown, Failure>> {
+  if (alteraConta(ferramenta)) return err(ESCRITA_FORA_DO_PORTAO);
+  const lida = ferramenta.entrada.safeParse(entrada);
+  if (!lida.success) return err(ENTRADA_INVALIDA);
+  return ferramenta.executar(lida.data, escopo);
+}
+
+export async function preverAcao(ferramenta: FerramentaRegistrada, entrada: unknown, escopo: EscopoDoAgente): Promise<Result<PreviaDaAcao, Failure>> {
+  if (!alteraConta(ferramenta) || !ferramenta.previa) return err(SEM_PREVIA);
+  const lida = ferramenta.entrada.safeParse(entrada);
+  if (!lida.success) return err(ENTRADA_INVALIDA);
+  return ferramenta.previa(lida.data, escopo);
+}
+
+export async function aplicarAcao(ferramenta: FerramentaRegistrada, entrada: unknown, escopo: EscopoDoAgente): Promise<Result<unknown, Failure>> {
+  if (!alteraConta(ferramenta) || !ferramenta.previa) return err(SEM_PREVIA);
+  if (!escopo.ator) return err(ESCRITA_FORA_DO_PORTAO);
   const lida = ferramenta.entrada.safeParse(entrada);
   if (!lida.success) return err(ENTRADA_INVALIDA);
   return ferramenta.executar(lida.data, escopo);
@@ -51,14 +106,37 @@ export function clienteNoEscopo(escopo: Pick<EscopoDoAgente, 'clienteIds'>, clie
   return escopo.clienteIds === null || escopo.clienteIds.includes(clienteId);
 }
 
-function recusa(ferramenta: FerramentaRegistrada): string | null {
+function recusaDeForma(ferramenta: FerramentaRegistrada): string | null {
   if (!PADRAO_DO_NOME_DE_FERRAMENTA.test(ferramenta.nome)) return 'nome fora do padrão';
   if (ferramenta.descricao.length === 0 || ferramenta.descricao.length > DESCRICAO_MAXIMA) return 'descrição vazia ou longa demais';
-  if (!CLASSES_LIBERADAS.includes(ferramenta.classe)) return `classe ${ferramenta.classe} ainda não é liberada (ADR 0063 §4)`;
+  return null;
+}
+
+function recusaExterna(ferramenta: FerramentaRegistrada): string | null {
+  const forma = recusaDeForma(ferramenta);
+  if (forma) return forma;
+  if (!CLASSES_LIBERADAS.includes(ferramenta.classe)) return `classe ${ferramenta.classe} não sai da plataforma (ADR 0063 §4 e ADR 0082)`;
+  return null;
+}
+
+function recusaInterna(ferramenta: FerramentaRegistrada): string | null {
+  const forma = recusaDeForma(ferramenta);
+  if (forma) return forma;
+  if (!ferramenta.titulo || !ferramenta.grupo) return 'ferramenta do agente interno sem título ou grupo';
+  if (alteraConta(ferramenta) && !ferramenta.previa) return 'ferramenta que altera conta sem prévia (ADR 0082)';
+  if (!alteraConta(ferramenta) && ferramenta.previa) return 'ferramenta de leitura não tem prévia';
   return null;
 }
 
 export function criarRegistro(ferramentas: readonly FerramentaRegistrada[]): RegistroDeFerramentas {
+  return montarRegistro(ferramentas, recusaExterna);
+}
+
+export function criarRegistroInterno(ferramentas: readonly FerramentaRegistrada[]): RegistroDeFerramentas {
+  return montarRegistro(ferramentas, recusaInterna);
+}
+
+function montarRegistro(ferramentas: readonly FerramentaRegistrada[], recusa: (ferramenta: FerramentaRegistrada) => string | null): RegistroDeFerramentas {
   const porNome = new Map<string, FerramentaRegistrada>();
   for (const ferramenta of ferramentas) {
     const motivo = recusa(ferramenta);
@@ -71,5 +149,7 @@ export function criarRegistro(ferramentas: readonly FerramentaRegistrada[]): Reg
   return {
     nomes: () => ordenadas.map((ferramenta) => ferramenta.nome),
     permitidas: (escopo) => ordenadas.filter((ferramenta) => escopo.ferramentas.includes(ferramenta.nome)),
+    todas: () => ordenadas,
+    porNome: (nome) => porNome.get(nome) ?? null,
   };
 }

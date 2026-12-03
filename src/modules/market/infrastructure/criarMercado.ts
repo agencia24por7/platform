@@ -11,7 +11,7 @@ import { criarTokenDoApify } from './tokenDoApify.ts';
 
 export type DependenciasDoMercado = {
   readonly audit: AuditRecorder;
-  readonly executor: Executor;
+  readonly executor: Pick<Executor, 'executar'>;
   readonly conexoes: Pick<ConnectionRepository, 'list'>;
   readonly cofre: Pick<CofreDeTokens, 'obterAcesso'>;
 };

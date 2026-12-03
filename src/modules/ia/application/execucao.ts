@@ -3,6 +3,7 @@ import { failure, type Failure } from '@/shared/result/failure';
 import { err, type Result } from '@/shared/result/result';
 import { executarFerramenta, type EscopoDoAgente, type RegistroDeFerramentas } from '../domain/ferramenta.ts';
 import { createHash } from 'node:crypto';
+import { AGENTE_CONVERSACIONAL, type MensagemDaConversa } from '../domain/conversa.ts';
 import { RESERVA_DE_SAIDA_POR_PASSO, entradaDoUsuario, ferramentasValemParaOFornecedor, instrucaoDoSistema, prefixoEstavelDaEntrada, type Fornecedor, type Orcamento, type Raciocinio, type Tarefa } from '../domain/tarefa.ts';
 
 export type ModeloResolvido = {
@@ -72,6 +73,31 @@ export type PortaDeModelo = {
   gerar<S>(pedido: PedidoAoModelo<S>): Promise<Result<RespostaDoModelo<S>, FalhaDoModelo>>;
 };
 
+export type PedidoDeConversaAoModelo = {
+  readonly modelo: ModeloResolvido;
+  readonly sistema: string;
+  readonly mensagens: readonly MensagemDaConversa[];
+  readonly ferramentas: readonly FerramentaDoPedido[];
+  readonly orcamento: Orcamento;
+  readonly raciocinio?: Raciocinio;
+  readonly sinal?: AbortSignal;
+};
+
+export type RespostaDaConversa = { readonly texto: string; readonly uso: Uso; readonly encerradaPor: string };
+
+export type PortaDeConversa = {
+  conversar(pedido: PedidoDeConversaAoModelo): Promise<Result<RespostaDaConversa, FalhaDoModelo>>;
+};
+
+export type PedidoDeConversa = {
+  readonly organizationId: string;
+  readonly requestId: string;
+  readonly instrucao: string;
+  readonly mensagens: readonly MensagemDaConversa[];
+  readonly ferramentas: readonly FerramentaDoPedido[];
+  readonly sinal?: AbortSignal;
+};
+
 export type Reserva = {
   readonly organizationId: string;
   readonly tarefa: string;
@@ -105,7 +131,7 @@ export type PedidoDeExecucao<S> = {
 
 export type DependenciasDaExecucao = {
   readonly resolver: ResolvedorDeModelo;
-  readonly porta: PortaDeModelo;
+  readonly porta: PortaDeModelo & Partial<PortaDeConversa>;
   readonly registro: RegistroDeFerramentas;
   readonly fornecedores: readonly Fornecedor[];
   readonly livro: LivroDeUso;
@@ -115,7 +141,11 @@ export type DependenciasDaExecucao = {
 
 export type Executor = {
   executar<S>(pedido: PedidoDeExecucao<S>): Promise<Result<RespostaDoModelo<S>, FalhaDoModelo>>;
+  conversar(pedido: PedidoDeConversa): Promise<Result<RespostaDaConversa, FalhaDoModelo>>;
 };
+
+const CONVERSA_INDISPONIVEL = failure('unavailable', 'Esta instalação não tem o modo conversa da camada de IA.');
+const CONVERSA_VAZIA = failure('validation', 'A conversa precisa terminar com uma mensagem do usuário.');
 
 const SEM_USO: Uso = { tokensDeEntrada: 0, tokensDeEntradaEmCache: 0, tokensDeSaida: 0, passos: 0 };
 const FORNECEDOR_DESLIGADO = failure('forbidden', 'O fornecedor de modelo desta tarefa não está habilitado na plataforma.');
@@ -255,6 +285,51 @@ export function createExecutor(deps: DependenciasDaExecucao): Executor {
         raciocinio: pedido.tarefa.raciocinio,
         ...(pedido.buscaNaWeb === undefined ? {} : { buscaNaWeb: pedido.buscaNaWeb }),
         ferramentas: ferramentasValemParaOFornecedor(fornecedor) ? ferramentasDoPedido(pedido.tarefa as Tarefa<unknown>, pedido.agente, deps.registro, avisar) : [],
+      });
+      await fechar(resposta.ok ? 'ok' : resposta.error.code, resposta.ok ? resposta.value.uso : (resposta.error.uso ?? usoDaFalha(resposta.error)));
+      return resposta;
+    },
+
+    async conversar(pedido) {
+      const inicio = agora();
+      const conversar = deps.porta.conversar?.bind(deps.porta);
+      if (!conversar) return err(CONVERSA_INDISPONIVEL);
+      if (pedido.mensagens.at(-1)?.papel !== 'usuario') return err(CONVERSA_VAZIA);
+
+      const escolhido = await deps.resolver(pedido.organizationId, AGENTE_CONVERSACIONAL.chave);
+      if (!escolhido.ok) return escolhido;
+      const { fornecedor, modelo } = escolhido.value;
+      if (!deps.fornecedores.includes(fornecedor)) return err(FORNECEDOR_DESLIGADO);
+
+      const reserva = await deps.livro.reservar({
+        organizationId: pedido.organizationId,
+        tarefa: AGENTE_CONVERSACIONAL.chave,
+        fornecedor,
+        modelo,
+        tokensReservados: tokensReservados(AGENTE_CONVERSACIONAL.orcamento),
+        requestId: pedido.requestId,
+      });
+      if (!reserva.ok) return reserva;
+      const fechar = (resultado: Desfecho['resultado'], uso: Uso) =>
+        concluir(pedido.organizationId, reserva.value, { resultado, uso, duracaoMs: agora() - inicio }, pedido.requestId);
+
+      const chave = await escolhido.value.abrirChave().catch((erro: unknown): Result<string, Failure> => {
+        avisar('ia.execucao.chave_nao_abriu', { requestId: pedido.requestId, erro: erro instanceof Error ? erro.name : 'desconhecido' });
+        return err(CHAVE_NAO_ABRIU);
+      });
+      if (!chave.ok) {
+        await fechar(chave.error.code, SEM_USO);
+        return chave;
+      }
+
+      const resposta = await conversar({
+        modelo: { fornecedor, modelo, chave: chave.value },
+        sistema: instrucaoDoSistema({ instrucao: pedido.instrucao }),
+        mensagens: pedido.mensagens,
+        ferramentas: pedido.ferramentas,
+        orcamento: AGENTE_CONVERSACIONAL.orcamento,
+        raciocinio: AGENTE_CONVERSACIONAL.raciocinio,
+        ...(pedido.sinal === undefined ? {} : { sinal: pedido.sinal }),
       });
       await fechar(resposta.ok ? 'ok' : resposta.error.code, resposta.ok ? resposta.value.uso : (resposta.error.uso ?? usoDaFalha(resposta.error)));
       return resposta;

@@ -15,7 +15,6 @@ import { visaoDoCabecalho } from '@/modules/clients/domain/painel/cabecalho';
 import { acaoPrincipal } from '@/modules/clients/domain/painel/prontidao';
 import { podeCadastrarCliente } from '@/modules/clients/domain/painel/permissoes';
 import { estadoDoBlocoDeRegras, podeRegistrarOuMexer } from '@/modules/clients/domain/painel/regras';
-import { podeVerAEstrategia } from '@/modules/strategy/domain/papeis';
 import { noVocabularioDe, vocabularioDe } from '@/modules/organizations/domain/vocabulario';
 
 export const dynamic = 'force-dynamic';
@@ -126,7 +125,7 @@ export default async function LayoutDoCliente({
           </>
         }
       />
-      <AbasDoCliente clienteId={cliente.id} blocos={{ conexoes: prontidao?.conexoes ?? null, contexto: prontidao?.contexto ?? null, regras: blocoDeRegras, estrategia: null, atividade: null }} contadores={{ regras: contadorDeRegras }} abasOcultas={podeVerAEstrategia(ctx.role) ? [] : ['estrategia']} />
+      <AbasDoCliente clienteId={cliente.id} blocos={{ conexoes: prontidao?.conexoes ?? null, contexto: prontidao?.contexto ?? null, regras: blocoDeRegras, atividade: null }} contadores={{ regras: contadorDeRegras }} />
       <div className="cliente-aba">{children}</div>
     </Shell>
   );

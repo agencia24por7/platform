@@ -1,12 +1,14 @@
 # Camada de IA e MCP
 
-Decisão e motivos: `docs/adr/0063-camada-de-ia-e-mcp.md` e `docs/adr/0064-chave-de-fornecedor-de-ia-modelo-por-tarefa-e-teto.md`. Este arquivo diz o que existe e como usar.
+Decisão e motivos: `docs/adr/0063-camada-de-ia-e-mcp.md`, `docs/adr/0064-chave-de-fornecedor-de-ia-modelo-por-tarefa-e-teto.md` e `docs/adr/0082-agente-conversacional-com-escrita-por-portao.md`. Este arquivo diz o que existe e como usar.
 
 ## O que existe
 
 | Peça | Onde | Para quê |
 | -- | -- | -- |
-| Registro de ferramentas | `src/modules/ia/domain/ferramenta.ts` | Uma ferramenta declarada uma vez serve o agente interno e o MCP. Só aceita classe `leitura`. |
+| Registro de ferramentas | `src/modules/ia/domain/ferramenta.ts` | `criarRegistro` alimenta o MCP e só aceita classe `leitura`. `criarRegistroInterno` alimenta o agente da conversa, aceita ferramenta que altera conta e exige dela uma `previa`. |
+| Agente da conversa | tela `/chat`, `src/modules/conversas` | Conversa persistida por pessoa, com clientes em foco, ferramentas, subagentes especialistas e o portão de confirmação de ações (ADR 0082). |
+| Gestão de mídia | `src/modules/midia` | Leitura e escrita em Google Ads e Meta Ads, sempre com prévia validada na plataforma. |
 | Ferramenta `brain_consultar_catalogo` | `src/modules/brain/interface/ferramentas.ts` | Lê o catálogo do Brain de um cliente, com a política de uso do Brain. |
 | Ferramenta `brain_consultar_item` | `src/modules/brain/interface/ferramentas.ts` | Lê uma entrada do catálogo pela URN, do mesmo cliente, com a política de uso do Brain (ADR 0067). |
 | Credencial de agente | `core.agent_credentials`, `src/modules/ia/application/credencialService.ts`, tela `/config/agentes` | Dá a um agente acesso de leitura a uma organização, com lista de clientes, ferramentas e validade. |
@@ -14,6 +16,14 @@ Decisão e motivos: `docs/adr/0063-camada-de-ia-e-mcp.md` e `docs/adr/0064-chave
 | Executor | `modules().ia.executor.executar(...)` | Ponto único para chamar modelo de linguagem. Nenhum módulo importa SDK de fornecedor. |
 | Chaves, modelos e limites | tela `/config/ia`, `src/modules/ia/application/modelosService.ts` | A organização guarda a chave de cada fornecedor, escolhe o modelo por tarefa, vê o uso do dia, muda os tetos e desliga a IA. |
 | Suíte de contrato | `scripts/ia-contrato.ts` | Prova um fornecedor com chave real, à mão, fora do CI. |
+
+## Agente da conversa (`/chat`)
+
+- A pessoa conversa com o agente, que chama as ferramentas do registro interno. O painel "O que o agente pode fazer" é desenhado a partir do próprio registro (`modules().conversas.catalogo()`), então ferramenta nova aparece na tela sem código de tela.
+- Grupos: `clientes`, `brain`, `midia`, `estrategia` e `especialistas`. A tarefa `agente_conversacional` e a `agente_especialista` precisam de modelo escolhido em `/config/ia`.
+- Ferramenta que altera conta nunca aplica direto: `portaoDeAcoes` grava a ação pendente com a prévia e a tela pede confirmação. Com o modo automático da organização ligado, pausar e reduzir orçamento são aplicados sem perguntar (até cinco por turno); o que aumenta ou pode aumentar gasto sempre pede confirmação.
+- Acrescentar uma ação: no módulo dono, `definirFerramenta` com classe `reversivel_dentro_do_teto` ou `irreversivel_ou_gasto_novo`, `previa` (lê o estado atual, monta antes e depois, valida na plataforma) e `executar` (aplica de verdade). Registre na lista passada a `criarConversas` em `src/composition.ts`. Teste: escopo de cliente, outra organização e bloqueio por limite.
+- Google Ads precisa de `GOOGLE_ADS_DEVELOPER_TOKEN`. Escrita na Meta precisa de `META_ESCOPO_DE_GESTAO=true`, do escopo `ads_management` aprovado no app da Meta e de reautorizar as conexões.
 
 ## Ligar o servidor MCP
 
@@ -28,7 +38,7 @@ A credencial é segredo: não vai para repositório, log nem URL. Revogar em `/c
 1. No módulo dono do dado, declare com `definirFerramenta`: nome (`modulo_verbo_objeto`), descrição fixa, esquema zod estrito de entrada, classe `leitura` e o executor.
 2. O executor recebe o escopo do agente (`EscopoDoAgente`). Use a organização do escopo, nunca uma organização vinda da entrada, e confira o cliente com `clienteNoEscopo`.
 3. Devolva pouco por padrão: página pequena, cursor e um modo resumido.
-4. Registre em `src/composition.ts`, na lista passada a `criarIa`.
+4. Registre em `src/composition.ts`: na lista passada a `criarIa` para sair pelo MCP, na passada a `criarConversas` para o agente da conversa (esta exige `titulo` e `grupo`).
 5. Teste: sucesso, cliente fora do escopo e outra organização. A ferramenta aparece no MCP e no agente interno ao mesmo tempo.
 
 ## Usar IA num módulo
@@ -83,3 +93,5 @@ Roda três casos com pedido trivial, sem dado de cliente: saída estruturada, la
 | `IA_MCP_HABILITADO` | `false` | Liga `POST /api/mcp`. |
 | `IA_MCP_CHAMADAS_POR_MINUTO` | `60` | Limite por credencial. |
 | `IA_FORNECEDORES_HABILITADOS` | `anthropic,google,openai` | Fornecedores aceitos. `xai` e `moonshot` só entram se listados; o `moonshot`, depois do aceite legal. |
+| `GOOGLE_ADS_DEVELOPER_TOKEN` | vazio | Developer token usado pelas ferramentas de Google Ads da conversa. Sem ele elas respondem "não configurado". |
+| `META_ESCOPO_DE_GESTAO` | `false` | Com `true`, a autorização da Meta pede `ads_management`. Só ligue depois da aprovação do escopo no app da Meta. |

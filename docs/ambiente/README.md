@@ -79,6 +79,7 @@ Rode a skill `revisar-ambiente` quando:
 - 2026-11-26: ADR 0069 supera 0039, 0046, 0047 e 0048. Saem hooks do git, varredura de segredo, Stop e prompt; o agente opera produção sem confirmação por operação (24K-129).
 - 2026-11-28: `.claude/rules/n8n.md` passa a mandar sincronizar a produção por `scripts/n8n-sincronizar-producao.sh`, que lê a chave sem eco (adendo do ADR 0009; a guarda nega ler o segredo no comando).
 - 2026-11-27: `.claude/rules/frontend.md` ganha a exceção da Memória do plano à regra de que Comitê não aparece ao usuário (ADR 0073, que supera em parte o 0069 da Estratégia; 24K-134).
+- 2026-12-03: `.claude/rules/frontend.md` passa a descrever quatro abas no painel do cliente (sai a Estratégia, que vira ferramenta do agente em `/chat`; ADR 0082).
 
 ## Identidade visual
 `CLAUDE.md` aponta para `docs/marca/LEIA-ME.md` (cor, tipografia, azulejo, link do Figma e referência visual da azulejaria). Material visual novo parte dali.
