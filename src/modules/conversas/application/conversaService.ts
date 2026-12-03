@@ -1,7 +1,7 @@
 import type { AuditRecorder } from '@/modules/audit/application/auditRecorder';
 import type { Ator } from '@/modules/audit/domain/actor';
 import type { EscopoDoAgente } from '@/modules/ia/domain/ferramenta';
-import { canAdminister, type MemberRole } from '@/modules/identity/domain/user';
+import { canAdminister, canOperate, type MemberRole } from '@/modules/identity/domain/user';
 import { failure, type Failure } from '@/shared/result/failure';
 import { err, ok, type Result } from '@/shared/result/result';
 import {
@@ -13,6 +13,7 @@ import {
   type Conversa,
   type Mensagem,
 } from '../domain/conversa.ts';
+import { VERSAO_DO_AVISO_DE_ESCRITA } from '../domain/avisoDeEscrita.ts';
 import type { PortaoDeAcoes } from './portaoDeAcoes.ts';
 import type { ConfiguracaoDoAgente, ConfiguracaoRepository, ConversasRepository } from './portas.ts';
 
@@ -37,11 +38,15 @@ export type ConversaService = {
   decidirAcao(conversaId: string, acaoId: string, decisao: 'confirmar' | 'recusar', escopo: EscopoDoAgente): Promise<Result<{ readonly acao: Acao; readonly registro: Mensagem }, Failure>>;
   configuracao(organizationId: string): Promise<ConfiguracaoDoAgente>;
   definirModoAutomatico(quem: Quem & { readonly papel: MemberRole }, ligado: boolean, ator: Ator): Promise<Result<ConfiguracaoDoAgente, Failure>>;
+  avisoDeEscritaAceito(quem: Quem): Promise<boolean>;
+  aceitarAvisoDeEscrita(quem: Quem & { readonly papel: MemberRole }, ator: Ator): Promise<Result<true, Failure>>;
 };
 
 const NAO_ENCONTRADA = failure('not_found', 'Conversa não encontrada.');
 const TITULO_INVALIDO = failure('validation', 'O título precisa ter entre 1 e 120 caracteres.');
 const CLIENTES_INVALIDOS = failure('validation', `Escolha até ${CLIENTES_POR_CONVERSA} clientes que você alcança nesta organização.`);
+const SO_OPERADOR_ACEITA = failure('forbidden', 'Só quem opera contas de anúncio (operador, administrador ou dono) aceita o aviso de escrita.');
+const AVISO_PENDENTE = failure('forbidden', 'Aceite o aviso de escrita na tela do agente antes de confirmar alterações em contas de anúncio.');
 const SO_ADMIN = failure('forbidden', 'Só administrador ou dono da organização liga ou desliga o modo automático.');
 
 function idsValidos(ids: readonly string[]): readonly string[] | null {
@@ -126,7 +131,11 @@ export function createConversaService(deps: {
     },
 
     async decidirAcao(conversaId, acaoId, decisao, escopo) {
-      if (!UUID.test(conversaId) || !UUID.test(acaoId) || escopo.ator?.conversaId !== conversaId) return err(NAO_ENCONTRADA);
+      const ator = escopo.ator;
+      if (!UUID.test(conversaId) || !UUID.test(acaoId) || !ator || ator.conversaId !== conversaId) return err(NAO_ENCONTRADA);
+      if (decisao === 'confirmar' && !(await deps.configuracao.avisoAceito(escopo.organizationId, ator.userId, VERSAO_DO_AVISO_DE_ESCRITA))) {
+        return err(AVISO_PENDENTE);
+      }
       const antes = await repositorio.acao(escopo.organizationId, acaoId);
       if (!antes || antes.conversaId !== conversaId) return err(NAO_ENCONTRADA);
 
@@ -147,6 +156,27 @@ export function createConversaService(deps: {
 
     configuracao(organizationId) {
       return deps.configuracao.ler(organizationId);
+    },
+
+    avisoDeEscritaAceito(quem) {
+      return deps.configuracao.avisoAceito(quem.organizationId, quem.userId, VERSAO_DO_AVISO_DE_ESCRITA);
+    },
+
+    async aceitarAvisoDeEscrita(quem, ator) {
+      if (!canOperate(quem.papel)) return err(SO_OPERADOR_ACEITA);
+      await deps.configuracao.aceitarAviso(quem.organizationId, quem.userId, VERSAO_DO_AVISO_DE_ESCRITA);
+      await deps.audit.record({
+        organizationId: quem.organizationId,
+        actorType: 'user',
+        actorId: quem.userId,
+        action: 'agente.aviso_de_escrita.aceito',
+        targetType: 'organization',
+        targetId: quem.organizationId,
+        requestId: ator.requestId,
+        sourceIp: ator.sourceIp,
+        metadata: { versao: VERSAO_DO_AVISO_DE_ESCRITA },
+      });
+      return ok(true);
     },
 
     async definirModoAutomatico(quem, ligado, ator) {

@@ -97,7 +97,7 @@ export function createPortaoDeAcoes(deps: {
       aplicada = await aplicarAcao(ferramenta, acao.entrada, escopo);
     } catch {
       await auditar(reservada, escopo, 'agente.acao.desfecho_desconhecido');
-      return err(failure('unavailable', DESFECHO_DESCONHECIDO));
+      return err(failure('unavailable', DESFECHO_DESCONHECIDO, { desfecho: 'desconhecido' }));
     }
 
     if (!aplicada.ok) {

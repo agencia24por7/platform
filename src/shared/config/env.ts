@@ -47,7 +47,7 @@ const schema = z.object({
   GOOGLE_OAUTH_CLIENT_ID: opcional(z.string().min(10)),
   GOOGLE_OAUTH_CLIENT_SECRET: opcional(z.string().min(10)),
   GOOGLE_ADS_DEVELOPER_TOKEN: opcional(z.string().min(10)),
-  META_ESCOPO_DE_GESTAO: z.enum(['true', 'false']).default('false'),
+  META_ESCOPO_DE_GESTAO: z.enum(['true', 'false']).default('true'),
   META_APP_ID: opcional(z.string().min(5)),
   META_APP_SECRET: opcional(z.string().min(10)),
   META_LOGIN_CONFIG_ID: opcional(z.string().min(5)),

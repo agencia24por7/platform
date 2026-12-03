@@ -2,10 +2,12 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { Shell } from '@/../app/_components/Shell';
 import { modules } from '@/composition';
-import { canAdminister } from '@/modules/identity/domain/user';
+import { canAdminister, canOperate } from '@/modules/identity/domain/user';
+import { avisoDeEscritaNaTela } from '@/modules/conversas/interface/avisoDeEscritaNaTela';
 import { itemDaLista, painelDoAgente } from '@/modules/conversas/interface/telaDoChat';
 import { requireContext } from '@/shared/http/currentOrganization';
 import { quemConversa } from './_contexto';
+import { AvisoDeEscrita } from './_componentes/AvisoDeEscrita';
 import { ItemDaConversa } from './_componentes/ItemDaConversa';
 import { MoldeDoChat } from './_componentes/MoldeDoChat';
 import { PainelDoAgente } from './_componentes/PainelDoAgente';
@@ -19,6 +21,10 @@ export default async function ChatLayout({ children }: { readonly children: Reac
   const ctx = await requireContext();
   const conversas = await modules().conversas.service.listar(quemConversa(ctx));
   const configuracao = await modules().conversas.service.configuracao(ctx.organization.id);
+  const aviso = avisoDeEscritaNaTela({
+    podeOperarContas: canOperate(ctx.role),
+    aceito: await modules().conversas.service.avisoDeEscritaAceito(quemConversa(ctx)),
+  });
   const painel = painelDoAgente({
     catalogo: modules().conversas.catalogo(),
     modoAutomatico: configuracao.modoAutomatico,
@@ -27,6 +33,7 @@ export default async function ChatLayout({ children }: { readonly children: Reac
 
   return (
     <Shell title="Agente" organization={ctx.organization} active="/chat">
+      {aviso ? <AvisoDeEscrita aviso={aviso} /> : null}
       <MoldeDoChat
         rotuloEsquerda="Conversas"
         rotuloDireita="O que o agente pode fazer"

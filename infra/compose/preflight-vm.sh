@@ -13,7 +13,7 @@ BQ_DDL_APLICADO="${BQ_DDL_APLICADO:-}"
 ESPERA_DO_POSTGRES="${ESPERA_DO_POSTGRES:-60}"
 
 SEGREDOS_OBRIGATORIOS="postgres-password app-db-password worker-db-password database-url worker-token session-secret n8n-encryption-key n8n-db-password proxy-basic-auth"
-SEGREDOS_OPCIONAIS="n8n-api-key meta-login-config-id leadads-login-config-id alert-webhook-url google-oauth-client-id meta-app-id rdstation-client-id"
+SEGREDOS_OPCIONAIS="n8n-api-key meta-login-config-id leadads-login-config-id alert-webhook-url google-ads-developer-token google-oauth-client-id meta-app-id rdstation-client-id"
 
 falhas=0
 falhar() { echo "FALHA: $*" >&2; falhas=$((falhas + 1)); }

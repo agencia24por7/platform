@@ -45,7 +45,9 @@ const MENSAGEM_INVALIDA = failure('validation', `A mensagem precisa ter entre 1 
 const FALHA_GENERICA_DE_FERRAMENTA = { erro: 'A ferramenta não pôde ser executada agora.' } as const;
 const LIMITE_DE_FERRAMENTAS = { erro: 'Limite de chamadas de ferramenta deste turno atingido: responda com o que já foi lido.' } as const;
 export const ACOES_AUTOMATICAS_POR_TURNO = 5;
-const SEM_PERMISSAO_DE_ESCRITA = { erro: 'O papel desta pessoa na organização não permite alterar contas de anúncio.' } as const;
+const SEM_PERMISSAO_DE_ESCRITA = {
+  erro: 'Esta pessoa ainda não pode alterar contas de anúncio: falta o papel de operador ou o aceite do aviso de escrita na tela do agente. Diga isso a ela.',
+} as const;
 
 const dataDeHoje = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' });
 
@@ -77,11 +79,20 @@ export function createAgenteDaConversa(deps: {
       }
       if (!pedido.podeAlterarContas) return { saida: SEM_PERMISSAO_DE_ESCRITA, usada: { ...base, desfecho: 'falhou' } };
 
-      const submetida = await deps.portao.submeter(ferramenta, entrada, pedido.escopo, modoAutomatico && aplicadasSozinhas < ACOES_AUTOMATICAS_POR_TURNO);
-      if (!submetida.ok) return { saida: { estado: 'recusada', motivo: submetida.error.message }, usada: { ...base, desfecho: 'falhou' } };
+      const reservouVaga = modoAutomatico && aplicadasSozinhas < ACOES_AUTOMATICAS_POR_TURNO;
+      if (reservouVaga) aplicadasSozinhas += 1;
+      const submetida = await deps.portao.submeter(ferramenta, entrada, pedido.escopo, reservouVaga);
+      if (!submetida.ok) {
+        const desconhecido = submetida.error.details?.desfecho === 'desconhecido';
+        if (reservouVaga && !desconhecido) aplicadasSozinhas -= 1;
+        return {
+          saida: { estado: desconhecido ? 'desfecho_desconhecido' : 'recusada', motivo: submetida.error.message },
+          usada: { ...base, desfecho: 'falhou' },
+        };
+      }
       pedido.emitir({ tipo: 'acao', acao: submetida.value.acao });
+      if (reservouVaga && submetida.value.estado !== 'aplicada') aplicadasSozinhas -= 1;
       if (submetida.value.estado === 'aplicada') {
-        aplicadasSozinhas += 1;
         return {
           saida: { estado: 'aplicada', acaoId: submetida.value.acao.id, previa: submetida.value.acao.previa, resultado: submetida.value.resultado },
           usada: { ...base, desfecho: 'aplicada', acaoId: submetida.value.acao.id },

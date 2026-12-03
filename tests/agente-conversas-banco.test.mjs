@@ -176,6 +176,26 @@ describe('Conversas do agente no banco (0160)', { concurrency: false, skip: disp
     assert.equal(comoApp(ids.orgB, ids.caio, `SELECT count(*) FROM core.agent_settings WHERE organization_id = '${ids.orgA}';`), '0');
   });
 
+  it('aceite do aviso de escrita: só a própria pessoa lê e grava, uma vez por versão, sem alterar nem apagar', () => {
+    const aceitar = (organizacao, quem, alvoOrg, alvoUsuario, versao = 1) =>
+      comoApp(organizacao, quem, `INSERT INTO core.agent_write_consents (organization_id, user_id, notice_version) VALUES ('${alvoOrg}', '${alvoUsuario}', ${versao}) RETURNING notice_version;`);
+    assert.equal(aceitar(ids.orgA, ids.ana, ids.orgA, ids.ana), '1');
+    assert.match(recusa(() => aceitar(ids.orgA, ids.bia, ids.orgA, ids.ana, 2)) ?? '', /row-level security/);
+    assert.match(recusa(() => aceitar(ids.orgB, ids.caio, ids.orgA, ids.caio)) ?? '', /row-level security/);
+    assert.match(recusa(() => aceitar(ids.orgA, ids.ana, ids.orgA, ids.ana)) ?? '', /duplicate key/);
+    assert.equal(
+      comoApp(ids.orgA, ids.ana, `INSERT INTO core.agent_write_consents (organization_id, user_id, notice_version) VALUES ('${ids.orgA}', '${ids.ana}', 1) ON CONFLICT DO NOTHING RETURNING notice_version;`),
+      '',
+    );
+    assert.equal(comoApp(ids.orgA, ids.ana, `SELECT count(*) FROM core.agent_write_consents;`), '1');
+    assert.equal(comoApp(ids.orgA, ids.bia, `SELECT count(*) FROM core.agent_write_consents;`), '0');
+    assert.equal(comoApp(ids.orgB, ids.caio, `SELECT count(*) FROM core.agent_write_consents;`), '0');
+    assert.equal(comoApp(ids.orgA, ids.ana, `SELECT count(*) FROM core.agent_write_consents;`, ids.cliA1), '1');
+    assert.match(recusa(() => comoApp(ids.orgA, ids.ana, `UPDATE core.agent_write_consents SET notice_version = 9 RETURNING notice_version;`)) ?? '', /permission denied/);
+    assert.match(recusa(() => comoApp(ids.orgA, ids.ana, `DELETE FROM core.agent_write_consents RETURNING notice_version;`)) ?? '', /permission denied/);
+    assert.match(recusa(() => comoApp(ids.orgA, ids.ana, `INSERT INTO core.agent_write_consents (organization_id, user_id, notice_version, accepted_at) VALUES ('${ids.orgA}', '${ids.ana}', 3, '2020-01-01') RETURNING 1;`)) ?? '', /permission denied/);
+  });
+
   it('apagar a conversa leva mensagens, vínculos e ações, e só o dono apaga', () => {
     assert.equal(comoApp(ids.orgA, ids.bia, `DELETE FROM core.agent_conversations WHERE id = '${ids.conversaDaAna}' RETURNING id;`), '');
     assert.equal(comoApp(ids.orgA, ids.ana, `DELETE FROM core.agent_conversations WHERE id = '${ids.conversaDaAna}' RETURNING id;`), ids.conversaDaAna);

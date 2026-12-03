@@ -69,3 +69,12 @@ export async function definirModoAutomatico(formData: FormData): Promise<void> {
   const destino = /^\/chat(\/[0-9a-f-]{36})?$/.test(voltarPara) ? voltarPara : '/chat';
   redirect(resultado.ok ? destino : `${destino}?erro=${encodeURIComponent(resultado.error.message)}`);
 }
+
+export async function aceitarAvisoDeEscrita(formData: FormData): Promise<void> {
+  const ctx = await requireContext();
+  const resultado = await modules().conversas.service.aceitarAvisoDeEscrita({ ...quemConversa(ctx), papel: ctx.role }, await atorAtual());
+  revalidatePath('/chat');
+  const voltarPara = text(formData, 'voltarPara');
+  const destino = /^\/chat(\/[0-9a-f-]{36})?$/.test(voltarPara) ? voltarPara : '/chat';
+  redirect(resultado.ok ? destino : `${destino}?erro=${encodeURIComponent(resultado.error.message)}`);
+}

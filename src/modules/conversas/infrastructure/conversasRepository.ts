@@ -233,5 +233,23 @@ export function createConfiguracaoRepository(): ConfiguracaoRepository {
           ON CONFLICT (organization_id) DO UPDATE SET auto_mode = EXCLUDED.auto_mode, updated_by = EXCLUDED.updated_by, updated_at = now()`;
       });
     },
+
+    async avisoAceito(organizationId, userId, versao) {
+      return withTenant(organizationId, async (tx) => {
+        const linhas = (await tx`
+          SELECT 1 FROM core.agent_write_consents
+           WHERE organization_id = ${organizationId} AND user_id = ${userId} AND notice_version = ${versao}`) as unknown as unknown[];
+        return linhas.length === 1;
+      });
+    },
+
+    async aceitarAviso(organizationId, userId, versao) {
+      await withTenant(organizationId, async (tx) => {
+        await tx`
+          INSERT INTO core.agent_write_consents (organization_id, user_id, notice_version)
+          VALUES (${organizationId}, ${userId}, ${versao})
+          ON CONFLICT (organization_id, user_id, notice_version) DO NOTHING`;
+      });
+    },
   };
 }

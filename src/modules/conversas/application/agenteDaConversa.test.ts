@@ -159,7 +159,7 @@ describe('agente da conversa', () => {
   it('quem não pode alterar contas não chega ao portão', async () => {
     const { responder, submetidas } = montar(async (ferramentas) => {
       const saida = (await chamar(ferramentas, 'conta_pausar', { id: '1' })) as { erro: string };
-      assert.match(saida.erro, /não permite alterar/);
+      assert.match(saida.erro, /não pode alterar contas/);
       return 'Seu papel não permite.';
     });
     await responder('Pause a campanha 1', false);
