@@ -17,10 +17,10 @@ describe('endereços do painel do cliente', () => {
     assert.equal(comAviso(`/x?a=1`, 'erro', 'e'), '/x?a=1&erro=e');
   });
 
-  it('enumera as cinco abas na ordem e monta a rota da Estratégia', () => {
-    assert.deepEqual([...ABAS_DO_CLIENTE], ['conexoes', 'contexto', 'regras', 'estrategia', 'atividade']);
-    assert.deepEqual(ABAS_DO_CLIENTE.map((aba) => ROTULO_DA_ABA[aba]), ['Conexões', 'Contexto', 'Regras', 'Estratégia', 'Atividade']);
-    assert.equal(rotaDoCliente(ID, 'estrategia', { novo: '1' }), `/clientes/${ID}/estrategia?novo=1`);
+  it('enumera as quatro abas na ordem e monta a rota de Regras', () => {
+    assert.deepEqual([...ABAS_DO_CLIENTE], ['conexoes', 'contexto', 'regras', 'atividade']);
+    assert.deepEqual(ABAS_DO_CLIENTE.map((aba) => ROTULO_DA_ABA[aba]), ['Conexões', 'Contexto', 'Regras', 'Atividade']);
+    assert.equal(rotaDoCliente(ID, 'regras', { secao: 'registrar' }), `/clientes/${ID}/regras?secao=registrar`);
   });
 
   it('a ação de conexão sai do cabeçalho em Conexões e fica ao lado do pedido', () => {
@@ -34,7 +34,7 @@ describe('endereços do painel do cliente', () => {
 
   it('o segmento da rota define a aba ativa, com Conexões como padrão', () => {
     assert.equal(abaDoSegmento('atividade'), 'atividade');
-    assert.equal(abaDoSegmento('estrategia'), 'estrategia');
+    assert.equal(abaDoSegmento('estrategia'), 'conexoes');
     assert.equal(abaDoSegmento(null), 'conexoes');
     assert.equal(abaDoSegmento('contas'), 'conexoes');
   });

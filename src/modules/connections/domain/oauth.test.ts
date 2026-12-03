@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import {
   PROVIDERS,
   authorizeUrlFor,
+  escoposDe,
   hasRequiredScopes,
   isConfigured,
   isSafeReturnPath,
@@ -283,3 +284,28 @@ describe('isSafeReturnPath com segmentos de ponto', () => {
   });
 });
 
+
+describe('escopo de gestão da Meta', () => {
+  const pedido = (gestaoDaMeta?: boolean) =>
+    new URL(
+      authorizeUrlFor(PROVIDERS.meta, {
+        clientId: 'cliente',
+        redirectUri: 'http://localhost:3000/api/oauth/meta/callback',
+        state: 'estado',
+        configId: 'cfg',
+        gestaoDaMeta,
+      }),
+    );
+
+  it('por padrão não inclui ads_management nem muda a URL', () => {
+    assert.ok(!escoposDe('meta', { gestaoDaMeta: false }).includes('ads_management'));
+    assert.equal(pedido().searchParams.get('scope'), null);
+    assert.equal(pedido(false).searchParams.get('scope'), null);
+  });
+
+  it('com a variável ligada inclui ads_management só na Meta', () => {
+    assert.ok(escoposDe('meta', { gestaoDaMeta: true }).includes('ads_management'));
+    assert.ok(pedido(true).searchParams.get('scope')?.split(',').includes('ads_management'));
+    assert.ok(!escoposDe('google', { gestaoDaMeta: true }).includes('ads_management'));
+  });
+});

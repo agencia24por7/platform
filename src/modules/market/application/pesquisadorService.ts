@@ -95,7 +95,7 @@ export type PesquisadorService = {
 
 export type DependenciasDoPesquisador = {
   readonly repositorio: MercadoRepository;
-  readonly executor: Executor;
+  readonly executor: Pick<Executor, 'executar'>;
   readonly coletor?: ColetorDeSinais;
   readonly audit: AuditRecorder;
   readonly relogio?: () => Date;
