@@ -55,6 +55,21 @@ function tituloDe(ferramenta: FerramentaRegistrada): string {
   return ferramenta.titulo ?? ferramenta.nome;
 }
 
+const ESPERA_MAXIMA_DAS_FERRAMENTAS_MS = 90_000;
+
+async function aguardarEmAndamento(emAndamento: ReadonlySet<Promise<unknown>>): Promise<void> {
+  if (emAndamento.size === 0) return;
+  let temporizador: ReturnType<typeof setTimeout> | undefined;
+  const limite = new Promise<void>((resolver) => {
+    temporizador = setTimeout(resolver, ESPERA_MAXIMA_DAS_FERRAMENTAS_MS);
+  });
+  try {
+    await Promise.race([Promise.allSettled([...emAndamento]), limite]);
+  } finally {
+    clearTimeout(temporizador);
+  }
+}
+
 export function createAgenteDaConversa(deps: {
   readonly repositorio: Pick<ConversasRepository, 'mensagens' | 'gravarMensagem'>;
   readonly configuracao: Pick<ConfiguracaoRepository, 'ler'>;
@@ -67,7 +82,7 @@ export function createAgenteDaConversa(deps: {
   const avisar = deps.avisar ?? (() => undefined);
   const agora = deps.relogio ?? (() => new Date());
 
-  function ferramentasDoTurno(pedido: PedidoDeTurno, modoAutomatico: boolean, usadas: FerramentaUsada[]): readonly FerramentaDoPedido[] {
+  function ferramentasDoTurno(pedido: PedidoDeTurno, modoAutomatico: boolean, usadas: FerramentaUsada[], emAndamento: Set<Promise<unknown>>): readonly FerramentaDoPedido[] {
     let chamadas = 0;
     let aplicadasSozinhas = 0;
 
@@ -104,13 +119,21 @@ export function createAgenteDaConversa(deps: {
       };
     }
 
-    return deps.registro.todas().map((ferramenta) => ({
+    const lista: readonly FerramentaDoPedido[] = deps.registro.todas().map((ferramenta) => ({
       nome: ferramenta.nome,
       descricao: ferramenta.descricao,
       entrada: ferramenta.entrada as FerramentaDoPedido['entrada'],
-      async executar(entrada) {
+      executar(entrada: unknown) {
         chamadas += 1;
-        if (chamadas > FERRAMENTAS_POR_MENSAGEM) return LIMITE_DE_FERRAMENTAS;
+        if (chamadas > FERRAMENTAS_POR_MENSAGEM) return Promise.resolve(LIMITE_DE_FERRAMENTAS);
+        const execucao = executarUma(ferramenta, entrada);
+        emAndamento.add(execucao);
+        void execucao.finally(() => emAndamento.delete(execucao));
+        return execucao;
+      },
+    }));
+
+    async function executarUma(ferramenta: FerramentaRegistrada, entrada: unknown): Promise<unknown> {
         pedido.emitir({ tipo: 'ferramenta_iniciada', nome: ferramenta.nome, titulo: tituloDe(ferramenta) });
         try {
           const { saida, usada } = await chamar(ferramenta, entrada);
@@ -123,8 +146,8 @@ export function createAgenteDaConversa(deps: {
           pedido.emitir({ tipo: 'ferramenta_concluida', nome: ferramenta.nome, desfecho: 'falhou' });
           return FALHA_GENERICA_DE_FERRAMENTA;
         }
-      },
-    }));
+    }
+    return lista;
   }
 
   return {
@@ -165,14 +188,17 @@ export function createAgenteDaConversa(deps: {
           : [...historico, { papel: 'usuario' as const, texto: comContexto }];
 
       const usadas: FerramentaUsada[] = [];
+      const emAndamento = new Set<Promise<unknown>>();
       const resposta = await deps.executor.conversar({
         organizationId: conversa.organizationId,
         requestId: escopo.requestId,
         instrucao: INSTRUCAO_DO_AGENTE,
         mensagens,
-        ferramentas: ferramentasDoTurno(pedido, configuracao.modoAutomatico, usadas),
+        ferramentas: ferramentasDoTurno(pedido, configuracao.modoAutomatico, usadas, emAndamento),
         ...(pedido.sinal === undefined ? {} : { sinal: pedido.sinal }),
       });
+
+      await aguardarEmAndamento(emAndamento);
 
       if (!resposta.ok) {
         const registro = await deps.repositorio.gravarMensagem({

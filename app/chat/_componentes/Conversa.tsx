@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useReducer, useRef } from 'react';
-import { decidirAcao } from '@/../app/chat/acoes';
+import { consumirPrimeiraMensagem, decidirAcao } from '@/../app/chat/acoes';
 import {
   acaoDoDialogo,
   acoesDaMensagem,
@@ -16,7 +16,6 @@ import {
   type EstadoDaTela,
   type OpcaoDeCliente,
 } from '@/modules/conversas/interface/telaDoChat';
-import { consumirRascunho } from '@/modules/conversas/interface/rascunhoDaPrimeiraMensagem';
 import { CartaoDeAcao } from './CartaoDeAcao';
 import { Compositor } from './Compositor';
 import { DialogoDeAcao } from './DialogoDeAcao';
@@ -28,14 +27,19 @@ type Props = {
   readonly titulo: string;
   readonly opcoes: readonly OpcaoDeCliente[];
   readonly clientesEmFoco: readonly string[];
+  readonly primeiraMensagem: string | null;
 };
 
-export function Conversa({ inicial, titulo, opcoes, clientesEmFoco }: Props) {
+export function Conversa({ inicial, titulo, opcoes, clientesEmFoco, primeiraMensagem }: Props) {
   const [estado, passo] = useReducer(reduzir, inicial);
   const router = useRouter();
   const fim = useRef<HTMLDivElement>(null);
   const jaEnviouAoAbrir = useRef(false);
   const dialogo = acaoDoDialogo(estado);
+
+  useEffect(() => {
+    passo({ tipo: 'sincronizar', servidor: inicial });
+  }, [inicial]);
 
   useEffect(() => {
     fim.current?.scrollIntoView({ block: 'end' });
@@ -79,8 +83,9 @@ export function Conversa({ inicial, titulo, opcoes, clientesEmFoco }: Props) {
   useEffect(() => {
     if (jaEnviouAoAbrir.current) return;
     jaEnviouAoAbrir.current = true;
-    const rascunho = consumirRascunho(window.sessionStorage, Date.now());
-    if (rascunho && inicial.mensagens.length === 0) void enviar(rascunho);
+    if (primeiraMensagem && inicial.mensagens.length === 0) {
+      void consumirPrimeiraMensagem().then(() => enviar(primeiraMensagem));
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

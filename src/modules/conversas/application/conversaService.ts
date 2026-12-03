@@ -143,7 +143,21 @@ export function createConversaService(deps: {
       if (!antes || antes.conversaId !== conversaId) return err(NAO_ENCONTRADA);
 
       const decidida = decisao === 'confirmar' ? await deps.portao.confirmar(acaoId, escopo) : await deps.portao.recusar(acaoId, escopo);
-      if (!decidida.ok && (decidida.error.code === 'not_found' || decidida.error.code === 'conflict')) return decidida;
+      if (!decidida.ok && decidida.error.code === 'conflict') {
+        const atual = await repositorio.acao(escopo.organizationId, acaoId);
+        if (antes.estado === 'pendente' && atual?.estado === 'expirada') {
+          await repositorio.gravarMensagem({
+            organizationId: escopo.organizationId,
+            conversaId,
+            papel: 'registro',
+            texto: `A ação "${atual.previa.titulo}" (ação ${atual.id.slice(0, 8)}) venceu antes da decisão da pessoa e não foi aplicada. Se ainda for desejada, proponha de novo com uma prévia nova.`,
+            ferramentas: [],
+            requestId: escopo.requestId,
+          });
+        }
+        return decidida;
+      }
+      if (!decidida.ok && decidida.error.code === 'not_found') return decidida;
 
       const depois = (await repositorio.acao(escopo.organizationId, acaoId)) ?? antes;
       const registro = await repositorio.gravarMensagem({
