@@ -201,8 +201,23 @@ describe('agente da conversa', () => {
     await responder('E agora?');
     const mensagens = pedidos[0]!.mensagens;
     assert.deepEqual(mensagens.map((mensagem) => mensagem.papel), ['usuario', 'assistente', 'usuario']);
-    assert.match(mensagens[1]!.texto, /ferramentas usadas neste turno: conta_pausar \(aguardando_confirmacao\)/);
+    assert.match(mensagens[1]!.texto, /\[nota do sistema, ferramentas usadas neste turno: conta_pausar \(aguardando_confirmacao\)\]/);
     assert.match(mensagens[2]!.texto, /^\[registro do sistema, não é pedido do usuário\]/);
     assert.match(mensagens[2]!.texto, /E agora\?$/);
+  });
+
+  it('a nota interna de ferramentas copiada pelo modelo não é gravada na resposta', async () => {
+    const { responder, gravadas } = montar(async () => 'São 2 campanhas.\n\n[ferramentas usadas neste turno: conta_ler (ok)]');
+    await responder('Quantas?');
+    assert.equal(gravadas[1]!.texto, 'São 2 campanhas.');
+  });
+
+  it('resultado grande de ferramenta chega ao modelo truncado e avisado', async () => {
+    const { saidaParaOModelo, SAIDA_MAXIMA_DE_FERRAMENTA } = await import('../domain/conversa.ts');
+    const pequeno = { a: 1 };
+    assert.equal(saidaParaOModelo(pequeno), pequeno);
+    const grande = saidaParaOModelo({ itens: 'x'.repeat(SAIDA_MAXIMA_DE_FERRAMENTA + 10) }) as { truncado: boolean; inicioDoResultado: string };
+    assert.equal(grande.truncado, true);
+    assert.equal(grande.inicioDoResultado.length, SAIDA_MAXIMA_DE_FERRAMENTA);
   });
 });

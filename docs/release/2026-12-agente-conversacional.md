@@ -35,7 +35,9 @@ Migração aditiva: a imagem anterior roda no esquema novo. Voltar a imagem devo
 
 ## Não verificado antes deste release
 
-- Nenhuma chamada real a Gemini, Google Ads ou Meta: o laço da conversa foi provado com o modelo de teste, e os clientes das plataformas com respostas simuladas. Os nomes de campo das APIs (Google Ads `v26`, Graph `v27.0`), a estratégia de lance na criação de campanha e `validate_only` da Meta em mudança de status e de orçamento dependem do item 6 acima.
+- Nenhuma chamada real a Google Ads ou Meta: os clientes das plataformas foram provados com respostas simuladas. Os nomes de campo das APIs (Google Ads `v26`, Graph `v27.0`), a estratégia de lance na criação de campanha e `validate_only` da Meta em mudança de status e de orçamento dependem do item 6 acima.
+- O modo conversa foi provado com o Gemini real (`gemini-3.5-flash`): `scripts/ia-conversa-contrato.ts` 4 de 4 e a conversa pelo app com as ferramentas de clientes, Brain, contas e especialistas. Anthropic e OpenAI não foram provados no modo conversa.
+- Consumo: cerca de 20 mil tokens de entrada por turno simples. Com o teto padrão de 2 milhões de tokens por dia, isso dá por volta de 100 turnos por organização; quem responde pela organização ajusta o teto em `/config/ia`.
 - A tabela de moedas sem centavos da Meta. Conta fora de BRL sempre pede confirmação.
 - `npm run build` não rodou no ambiente de desenvolvimento (sem rede para as fontes); a prova do build é o job `qualidade` do CI.
 - Axe nas telas novas e conferência do layout em celular.

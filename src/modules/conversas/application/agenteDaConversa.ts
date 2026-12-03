@@ -8,6 +8,8 @@ import {
   MENSAGENS_NO_HISTORICO,
   RESPOSTA_MAXIMA,
   historicoParaOModelo,
+  saidaParaOModelo,
+  semNotaDeFerramentas,
   type Acao,
   type Conversa,
   type FerramentaUsada,
@@ -103,7 +105,7 @@ export function createAgenteDaConversa(deps: {
           const { saida, usada } = await chamar(ferramenta, entrada);
           usadas.push(usada);
           pedido.emitir({ tipo: 'ferramenta_concluida', nome: ferramenta.nome, desfecho: usada.desfecho });
-          return saida;
+          return saidaParaOModelo(saida);
         } catch (erro) {
           avisar('agente.ferramenta_falhou', { ferramenta: ferramenta.nome, requestId: pedido.escopo.requestId, erro: erro instanceof Error ? erro.name : 'desconhecido' });
           usadas.push({ nome: ferramenta.nome, titulo: tituloDe(ferramenta), desfecho: 'falhou' });
@@ -178,7 +180,7 @@ export function createAgenteDaConversa(deps: {
         organizationId: conversa.organizationId,
         conversaId: conversa.id,
         papel: 'assistente',
-        texto: resposta.value.texto.slice(0, RESPOSTA_MAXIMA),
+        texto: semNotaDeFerramentas(resposta.value.texto).slice(0, RESPOSTA_MAXIMA) || resposta.value.texto.slice(0, RESPOSTA_MAXIMA),
         ferramentas: usadas.slice(0, FERRAMENTAS_POR_MENSAGEM),
         requestId: escopo.requestId,
       });

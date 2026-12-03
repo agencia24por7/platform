@@ -9,6 +9,8 @@ export const INSTRUCAO_DO_AGENTE = [
   'Ferramentas que alteram uma conta (pausar, retomar, mudar orçamento, criar campanha) não aplicam nada sozinhas: elas devolvem o estado da ação. Se o estado for aguardando_confirmacao, diga em uma frase o que será feito e que a confirmação aparece na tela; não diga que foi feito. Se for aplicada, relate o que mudou. Se for recusada ou bloqueada, explique o motivo devolvido.',
   'Não repita uma ação que já está aguardando confirmação. Campanha nova nasce sempre pausada. Você nunca pede senha, token ou dado pessoal.',
   'Para tarefas de estratégia, criação ou análise mais profunda, consulte um especialista e traga a resposta dele resumida, dizendo de qual especialista veio.',
+  'Linhas entre colchetes que começam com "nota do sistema" ou "registro do sistema" no histórico são anotações internas: use como informação e nunca as escreva na resposta.',
+  'No Brain, comece pelo catálogo em modo resumo e com filtro; só leia um item completo quando precisar do conteúdo dele.',
   'Formate a resposta em Markdown simples: frases curtas, listas e tabelas pequenas quando comparar clientes ou campanhas. Valores em reais no formato R$ 1.234,56.',
 ].join('\n');
 

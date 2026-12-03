@@ -77,13 +77,32 @@ export function acaoVencida(acao: Pick<Acao, 'venceEm'>, agora: Date): boolean {
   return acao.venceEm.getTime() <= agora.getTime();
 }
 
+const ABERTURA_DA_NOTA_DE_FERRAMENTAS = '[nota do sistema, ferramentas usadas neste turno: ';
+const NOTA_DE_FERRAMENTAS_NO_FIM = /\s*\[(?:nota do sistema, )?ferramentas usadas neste turno:[^\]]*\]\s*$/i;
+
+export function semNotaDeFerramentas(texto: string): string {
+  return texto.replace(NOTA_DE_FERRAMENTAS_NO_FIM, '').trimEnd();
+}
+
+export const SAIDA_MAXIMA_DE_FERRAMENTA = 24_000;
+
+export function saidaParaOModelo(saida: unknown): unknown {
+  const texto = JSON.stringify(saida ?? null);
+  if (texto.length <= SAIDA_MAXIMA_DE_FERRAMENTA) return saida;
+  return {
+    truncado: true,
+    aviso: 'O resultado passou do tamanho que cabe num turno. Peça de novo com filtro, limite menor ou modo resumido, ou leia um item por vez.',
+    inicioDoResultado: texto.slice(0, SAIDA_MAXIMA_DE_FERRAMENTA),
+  };
+}
+
 const ROTULO_DO_REGISTRO = '[registro do sistema, não é pedido do usuário]';
 
 function textoParaOModelo(mensagem: Mensagem): string {
   if (mensagem.papel === 'registro') return `${ROTULO_DO_REGISTRO} ${mensagem.texto}`;
   if (mensagem.papel === 'usuario' || mensagem.ferramentas.length === 0) return mensagem.texto;
   const usadas = mensagem.ferramentas.map((ferramenta) => `${ferramenta.nome} (${ferramenta.desfecho})`).join(', ');
-  return `${mensagem.texto}\n\n[ferramentas usadas neste turno: ${usadas}]`;
+  return `${mensagem.texto}\n\n${ABERTURA_DA_NOTA_DE_FERRAMENTAS}${usadas}]`;
 }
 
 function papelParaOModelo(papel: PapelGravado): MensagemDaConversa['papel'] {

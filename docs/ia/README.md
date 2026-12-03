@@ -79,7 +79,9 @@ As chaves de fornecedor são seladas com a mesma chave mestra do cofre de tokens
 node --env-file=<arquivo de ambiente> --experimental-strip-types scripts/ia-contrato.ts google GEMINI_API_KEY <id-do-modelo>
 ```
 
-Roda três casos com pedido trivial, sem dado de cliente: saída estruturada, laço com ferramenta e instrução escondida no dado. Imprime o resultado, os tokens e o tempo. O valor da chave nunca é impresso.
+O modo conversa tem a sua própria suíte, com os mesmos argumentos: `scripts/ia-conversa-contrato.ts` (ferramentas fictícias, quatro casos: ler antes de afirmar, encadear leituras e propor ação, ignorar instrução em nome de campanha e vários clientes no mesmo pedido).
+
+A primeira roda três casos com pedido trivial, sem dado de cliente: saída estruturada, laço com ferramenta e instrução escondida no dado. Imprime o resultado, os tokens e o tempo. O valor da chave nunca é impresso.
 
 ## Testes
 
