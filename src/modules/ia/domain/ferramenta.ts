@@ -10,7 +10,7 @@ export const CLASSES_LIBERADAS: readonly ClasseDeFerramenta[] = ['leitura'];
 export const PADRAO_DO_NOME_DE_FERRAMENTA = /^[a-z][a-z0-9_]{2,63}$/;
 const DESCRICAO_MAXIMA = 600;
 
-export const GRUPOS_DE_FERRAMENTA = ['brain', 'clientes', 'midia', 'crm', 'dados', 'estrategia', 'especialistas'] as const;
+export const GRUPOS_DE_FERRAMENTA = ['brain', 'clientes', 'midia', 'crm', 'web', 'dados', 'estrategia', 'especialistas'] as const;
 export type GrupoDeFerramenta = (typeof GRUPOS_DE_FERRAMENTA)[number];
 
 export type MudancaDaPrevia = { readonly campo: string; readonly antes: string | null; readonly depois: string };

@@ -44,6 +44,7 @@ import { createBrainRepository } from '@/modules/brain/infrastructure/brainRepos
 import { criarBrain } from '@/modules/brain/infrastructure/criarBrain';
 import { ferramentasDoBrain } from '@/modules/brain/interface/ferramentas';
 import { criarIa } from '@/modules/ia/infrastructure/criarIa';
+import { ferramentasDaWeb } from '@/modules/web/interface/ferramentas';
 import { criarCrm } from '@/modules/crm/infrastructure/criarCrm';
 import { ferramentasDoCrm } from '@/modules/crm/interface/ferramentas';
 import { criarMidia } from '@/modules/midia/infrastructure/criarMidia';
@@ -179,6 +180,7 @@ function build() {
       ...ferramentasDoBrain(brain),
       ...ferramentasDeMidia(midia),
       ...ferramentasDeDados(dados),
+      ...ferramentasDaWeb({ executor: ia.executor }),
       ...ferramentasDoCrm(criarCrm({ cofre: tokens.cofre, contas: discoveredAccounts, audit })),
       ...ferramentasDaEstrategia({
         estrategia: servicoDaEstrategia,
