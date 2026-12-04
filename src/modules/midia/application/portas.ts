@@ -12,6 +12,7 @@ import type {
   StatusAlteravel,
   StatusDeMidia,
 } from '../domain/midia.ts';
+import type { NivelDeInsights, RecorteDaMeta } from '../domain/relatorios.ts';
 
 export type CredencialDeMidia = {
   readonly token: string;
@@ -34,7 +35,20 @@ export type PedidoDeStatus = { readonly nivel: NivelDoAlvo; readonly id: string;
 export type PedidoDeOrcamento = { readonly campanhaId: string; readonly valor: number };
 export type PedidoDeCampanha = { readonly nome: string; readonly objetivo: ObjetivoDeCriacao; readonly orcamentoDiario: number };
 
+export type PedidoDeRelatorio = {
+  readonly relatorio: string;
+  readonly periodo: PeriodoDeDesempenho | null;
+  readonly campanhaId?: string;
+  readonly nivel?: NivelDeInsights;
+  readonly recorte?: RecorteDaMeta;
+  readonly limite: number;
+};
+
+export type LinhaDeRelatorio = Readonly<Record<string, string | number | null>>;
+export type RelatorioAoVivo = { readonly colunas: readonly string[]; readonly linhas: readonly LinhaDeRelatorio[]; readonly truncado: boolean };
+
 export type ClienteDeMidia = {
+  relatorio(conta: ContaDeMidia, credencial: CredencialDeMidia, pedido: PedidoDeRelatorio): Promise<Result<RelatorioAoVivo, Failure>>;
   listarCampanhas(conta: ContaDeMidia, credencial: CredencialDeMidia, consulta: ConsultaDeCampanhas): Promise<Result<readonly Campanha[], Failure>>;
   listarGrupos(conta: ContaDeMidia, credencial: CredencialDeMidia, consulta: ConsultaDeGrupos): Promise<Result<readonly GrupoDeAnuncios[], Failure>>;
   listarAnuncios(conta: ContaDeMidia, credencial: CredencialDeMidia, consulta: ConsultaDeAnuncios): Promise<Result<readonly Anuncio[], Failure>>;

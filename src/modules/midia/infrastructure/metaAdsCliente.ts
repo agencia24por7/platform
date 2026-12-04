@@ -1,7 +1,9 @@
 import { META_GRAPH_BASE } from '@/modules/connections/domain/metaGraphVersion';
 import { failure, type Failure } from '@/shared/result/failure';
 import { err, ok, type Result } from '@/shared/result/result';
-import type { ClienteDeMidia, CredencialDeMidia, OpcoesDeEscrita } from '../application/portas.ts';
+import type { ClienteDeMidia, CredencialDeMidia, LinhaDeRelatorio, OpcoesDeEscrita } from '../application/portas.ts';
+import { RECORTES_DA_META, type NivelDeInsights } from '../domain/relatorios.ts';
+import { lerUsoDaMeta, type UsoDaMeta } from './usoDaMeta.ts';
 import {
   DIGITOS,
   OBJETIVO_NA_META,
@@ -87,7 +89,7 @@ function falhaDaResposta(status: number, corpo: unknown, credencial: CredencialD
 
 const ITEM_DE_OUTRA_CONTA = failure('not_found', 'Item não encontrado nesta conta de anúncio.');
 
-export function criarMetaAdsCliente(buscar: typeof fetch = globalThis.fetch): ClienteDeMidia {
+export function criarMetaAdsCliente(buscar: typeof fetch = globalThis.fetch, observarUso?: (uso: UsoDaMeta) => void): ClienteDeMidia {
   function conta(contaDeMidia: ContaDeMidia): Result<string, Failure> {
     return CONTA_DA_META.test(contaDeMidia.externalId) ? ok(contaDeMidia.externalId) : err(recusa('Identificador da conta Meta Ads inválido.'));
   }
@@ -100,6 +102,8 @@ export function criarMetaAdsCliente(buscar: typeof fetch = globalThis.fetch): Cl
   async function resolver(credencial: CredencialDeMidia, url: string, metodo: 'GET' | 'POST', corpo?: string): Promise<Result<Record<string, unknown>, Failure>> {
     const resposta = await chamarJson(buscar, url, { method: metodo, headers: cabecalhos(credencial, metodo === 'POST'), body: corpo });
     if (resposta === null) return err(PLATAFORMA_INDISPONIVEL);
+    const uso = observarUso ? lerUsoDaMeta(resposta.cabecalhos) : null;
+    if (uso && observarUso) observarUso(uso);
     if (resposta.status < 200 || resposta.status >= 300) return err(falhaDaResposta(resposta.status, resposta.corpo, credencial));
     return ok(objeto(resposta.corpo));
   }
@@ -150,7 +154,144 @@ export function criarMetaAdsCliente(buscar: typeof fetch = globalThis.fetch): Cl
     return ok(filtros);
   }
 
+  const TEXTO_MAXIMO_DA_CELULA = 120;
+  const NIVEL_DA_META: Readonly<Record<NivelDeInsights, 'campaign' | 'adset' | 'ad'>> = { campanha: 'campaign', conjunto: 'adset', anuncio: 'ad' };
+  const COLUNAS_DE_RECORTE = ['age', 'gender', 'publisher_platform', 'platform_position', 'region', 'device_platform'] as const;
+  const GENEROS: Readonly<Record<string, string>> = { '1': 'homens', '2': 'mulheres' };
+
+  const curto = (valor: unknown): string | null => {
+    const bruto = texto(valor);
+    return bruto === null ? null : bruto.length > TEXTO_MAXIMO_DA_CELULA ? `${bruto.slice(0, TEXTO_MAXIMO_DA_CELULA - 1)}…` : bruto;
+  };
+
+  function resumoDaSegmentacao(segmentacao: unknown): string | null {
+    const alvo = objeto(segmentacao);
+    const partes: string[] = [];
+    const geo = objeto(alvo.geo_locations);
+    const lugares = [
+      ...lista(geo.countries).map(String),
+      ...lista(geo.regions).map((regiao) => texto(objeto(regiao).name) ?? ''),
+      ...lista(geo.cities).map((cidade) => texto(objeto(cidade).name) ?? ''),
+    ].filter((lugar) => lugar.length > 0);
+    if (lugares.length > 0) partes.push(`locais: ${lugares.slice(0, 8).join(', ')}`);
+    if (alvo.age_min !== undefined || alvo.age_max !== undefined) partes.push(`idade: ${String(alvo.age_min ?? '?')}-${String(alvo.age_max ?? '?')}`);
+    const generos = lista(alvo.genders).map((genero) => GENEROS[String(genero)] ?? String(genero));
+    if (generos.length > 0) partes.push(`gênero: ${generos.join('/')}`);
+    const plataformas = lista(alvo.publisher_platforms).map(String);
+    if (plataformas.length > 0) partes.push(`plataformas: ${plataformas.join(', ')}`);
+    const interesses = lista(alvo.flexible_spec).flatMap((grupo) => lista(objeto(grupo).interests).map((interesse) => texto(objeto(interesse).name) ?? ''));
+    if (interesses.filter((nome) => nome.length > 0).length > 0) partes.push(`interesses: ${interesses.filter((nome) => nome.length > 0).slice(0, 6).join(', ')}`);
+    const publicos = lista(alvo.custom_audiences).length;
+    if (publicos > 0) partes.push(`públicos personalizados: ${publicos}`);
+    const resumo = partes.join('; ');
+    return resumo.length === 0 ? null : resumo.length > 240 ? `${resumo.slice(0, 239)}…` : resumo;
+  }
+
+  const dinheiroDaMeta = (valor: unknown, moeda: string): number | null => (valor === undefined || valor === null || valor === '' ? null : valorDeMenorUnidade(String(valor), moeda));
+
   return {
+    async relatorio(contaDeMidia, credencial, pedido) {
+      const act = conta(contaDeMidia);
+      if (!act.ok) return act;
+      const limite = Math.min(Math.max(Math.trunc(pedido.limite), 1), LIMITE_MAXIMO);
+      const filtros = filtrosDeIds([[pedido.campanhaId, 'campaign.id', 'campanha']]);
+      if (!filtros.ok) return filtros;
+
+      if (pedido.relatorio === 'insights_por_recorte') {
+        if (!pedido.periodo || !periodoValido(pedido.periodo.inicio, pedido.periodo.fim)) return err(recusa('Período inválido: use datas AAAA-MM-DD com início antes do fim.'));
+        const nivel = pedido.nivel ?? 'campanha';
+        const campos = ['campaign_id', 'campaign_name', ...(nivel === 'campanha' ? [] : ['adset_id', 'adset_name']), ...(nivel === 'anuncio' ? ['ad_id', 'ad_name'] : []), 'impressions', 'reach', 'frequency', 'clicks', 'spend', 'cpc', 'cpm', 'ctr', 'actions', 'action_values'];
+        const parametros: Record<string, string> = {
+          level: NIVEL_DA_META[nivel],
+          fields: campos.join(','),
+          time_range: JSON.stringify({ since: pedido.periodo.inicio, until: pedido.periodo.fim }),
+          limit: String(limite + 1),
+        };
+        if (pedido.recorte) parametros.breakdowns = RECORTES_DA_META[pedido.recorte];
+        if (filtros.value.length > 0) parametros.filtering = JSON.stringify(filtros.value);
+        const lidas = await ler(credencial, `${act.value}/insights`, parametros);
+        if (!lidas.ok) return lidas;
+        const colunas = [
+          'campanha',
+          ...(nivel === 'campanha' ? [] : ['conjunto']),
+          ...(nivel === 'anuncio' ? ['anuncio'] : []),
+          ...(pedido.recorte ? COLUNAS_DE_RECORTE.filter((coluna) => RECORTES_DA_META[pedido.recorte!].split(',').includes(coluna)) : []),
+          'impressoes', 'alcance', 'frequencia', 'cliques', 'gasto', 'cpc', 'cpm', 'ctr', 'resultados', 'valor_das_conversoes',
+        ];
+        const linhas: LinhaDeRelatorio[] = lidas.value.slice(0, limite).map((linha) => ({
+          campanha: curto(linha.campaign_name),
+          ...(nivel === 'campanha' ? {} : { conjunto: curto(linha.adset_name) }),
+          ...(nivel === 'anuncio' ? { anuncio: curto(linha.ad_name) } : {}),
+          ...Object.fromEntries(COLUNAS_DE_RECORTE.filter((coluna) => colunas.includes(coluna)).map((coluna) => [coluna, curto(linha[coluna])])),
+          impressoes: numero(linha.impressions),
+          alcance: numero(linha.reach),
+          frequencia: numero(linha.frequency),
+          cliques: numero(linha.clicks),
+          gasto: numero(linha.spend),
+          cpc: linha.cpc === undefined ? null : numero(linha.cpc),
+          cpm: linha.cpm === undefined ? null : numero(linha.cpm),
+          ctr: linha.ctr === undefined ? null : numero(linha.ctr),
+          resultados: somarAcoes(linha.actions),
+          valor_das_conversoes: primeiraAcao(linha.action_values, GRUPOS_DE_ACOES_DE_COMPRA),
+        }));
+        return ok({ colunas, linhas, truncado: lidas.value.length > limite });
+      }
+
+      if (pedido.relatorio === 'conjuntos_detalhe') {
+        const lidos = await ler(
+          credencial,
+          `${act.value}/adsets`,
+          parametrosDeLista('id,name,campaign_id,status,effective_status,daily_budget,lifetime_budget,bid_strategy,bid_amount,optimization_goal,billing_event,destination_type,start_time,end_time,targeting', limite + 1, filtros.value),
+        );
+        if (!lidos.ok) return lidos;
+        const linhas: LinhaDeRelatorio[] = lidos.value.slice(0, limite).map((linha) => ({
+          conjunto_id: String(linha.id ?? ''),
+          conjunto: curto(linha.name),
+          campanha_id: String(linha.campaign_id ?? ''),
+          status: curto(linha.effective_status) ?? curto(linha.status),
+          orcamento_diario: dinheiroDaMeta(linha.daily_budget, contaDeMidia.moeda),
+          orcamento_vitalicio: dinheiroDaMeta(linha.lifetime_budget, contaDeMidia.moeda),
+          estrategia_de_lance: curto(linha.bid_strategy),
+          valor_do_lance: dinheiroDaMeta(linha.bid_amount, contaDeMidia.moeda),
+          meta_de_otimizacao: curto(linha.optimization_goal),
+          evento_de_cobranca: curto(linha.billing_event),
+          destino: curto(linha.destination_type),
+          inicio: curto(linha.start_time),
+          fim: curto(linha.end_time),
+          segmentacao: resumoDaSegmentacao(linha.targeting),
+        }));
+        return ok({ colunas: Object.keys(linhas[0] ?? {}), linhas, truncado: lidos.value.length > limite });
+      }
+
+      if (pedido.relatorio === 'criativos_e_reprovacoes') {
+        const lidos = await ler(
+          credencial,
+          `${act.value}/ads`,
+          parametrosDeLista('id,name,campaign_id,adset_id,effective_status,creative{id,title,body,call_to_action_type,object_type},ad_review_feedback', limite + 1, filtros.value),
+        );
+        if (!lidos.ok) return lidos;
+        const linhas: LinhaDeRelatorio[] = lidos.value.slice(0, limite).map((linha) => {
+          const criativo = objeto(linha.creative);
+          const globais = objeto(objeto(linha.ad_review_feedback).global);
+          return {
+            anuncio_id: String(linha.id ?? ''),
+            anuncio: curto(linha.name),
+            campanha_id: String(linha.campaign_id ?? ''),
+            conjunto_id: String(linha.adset_id ?? ''),
+            status: curto(linha.effective_status),
+            titulo: curto(criativo.title),
+            texto: curto(criativo.body),
+            chamada_para_acao: curto(criativo.call_to_action_type),
+            tipo_de_criativo: curto(criativo.object_type),
+            motivos_de_reprovacao: Object.keys(globais).slice(0, 6).join(', ') || null,
+          };
+        });
+        return ok({ colunas: Object.keys(linhas[0] ?? {}), linhas, truncado: lidos.value.length > limite });
+      }
+
+      return err(recusa('Este relatório não existe na Meta.'));
+    },
+
     async listarCampanhas(contaDeMidia, credencial, consulta) {
       const act = conta(contaDeMidia);
       if (!act.ok) return act;

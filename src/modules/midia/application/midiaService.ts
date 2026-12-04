@@ -1,4 +1,6 @@
 import type { AuditRecorder } from '@/modules/audit/application/auditRecorder';
+import type { GuardaDeApi } from './guardaDeApi.ts';
+import { DIAS_MAXIMOS_DO_RELATORIO, DIAS_PADRAO_DO_RELATORIO, LINHAS_MAXIMAS_DO_RELATORIO, LINHAS_PADRAO_DO_RELATORIO, relatoriosDaPlataforma, type NivelDeInsights, type RecorteDaMeta } from '../domain/relatorios.ts';
 import {
   clienteNoEscopo, type EscopoDoAgente, type PreviaDaAcao } from '@/modules/ia/domain/ferramenta';
 import { failure, type Failure } from '@/shared/result/failure';
@@ -23,6 +25,7 @@ import {
 } from '../domain/midia.ts';
 import type {
   AbridorDeCredencial,
+  RelatorioAoVivo,
   AvaliadorDeGasto,
   ClienteDeMidia,
   ClientesDeMidia,
@@ -68,6 +71,8 @@ export type DependenciasDoMidiaService = {
   readonly clientes: ClientesDeMidia;
   readonly audit: Pick<AuditRecorder, 'record'>;
   readonly avaliarGasto: AvaliadorDeGasto;
+  readonly guarda?: GuardaDeApi;
+  readonly relogio?: () => Date;
 };
 
 export type ResumoDeConta = {
@@ -174,13 +179,18 @@ export function createMidiaService(deps: DependenciasDoMidiaService) {
   async function lerComConta<T>(
     escopo: Escopo,
     contaId: string,
+    chaveDoCache: string | null,
     consulta: (preparo: Preparo) => Promise<Result<T, Failure>>,
-  ): Promise<Result<{ readonly contaId: string; readonly moeda: string; readonly dados: T }, Failure>> {
+  ): Promise<Result<{ readonly contaId: string; readonly moeda: string; readonly dados: T; readonly doCache?: boolean }, Failure>> {
     const preparo = await preparar(escopo, contaId);
     if (!preparo.ok) return preparo;
-    const dados = await consulta(preparo.value);
+    const { conta } = preparo.value;
+    const dados = deps.guarda
+      ? await deps.guarda.executar({ plataforma: conta.plataforma, contaExterna: conta.externalId, turno: escopo.requestId }, chaveDoCache, () => consulta(preparo.value))
+      : await consulta(preparo.value);
     if (!dados.ok) return dados;
-    return ok({ contaId: preparo.value.conta.id, moeda: preparo.value.conta.moeda, dados: dados.value });
+    const doCache = (dados as { doCache?: boolean }).doCache === true;
+    return ok({ contaId: conta.id, moeda: conta.moeda, dados: dados.value, ...(doCache ? { doCache: true } : {}) });
   }
 
   function gastoNovoPorStatus(alvo: AlvoLido, status: StatusAlteravel, nivel: NivelDoAlvo): number | null {
@@ -273,29 +283,65 @@ export function createMidiaService(deps: DependenciasDoMidiaService) {
     },
 
     listarCampanhas(escopo: Escopo, entrada: { readonly contaId: string; readonly status?: StatusDeMidia; readonly limite?: number }) {
-      return lerComConta<readonly Campanha[]>(escopo, entrada.contaId, ({ conta, credencial, cliente }) =>
+      return lerComConta<readonly Campanha[]>(escopo, entrada.contaId, `campanhas:${entrada.status ?? ''}:${limiteSeguro(entrada.limite)}`, ({ conta, credencial, cliente }) =>
         cliente.listarCampanhas(conta, credencial, { status: entrada.status, limite: limiteSeguro(entrada.limite) }),
       );
     },
 
     listarGrupos(escopo: Escopo, entrada: { readonly contaId: string; readonly campanhaId?: string; readonly limite?: number }) {
-      return lerComConta<readonly GrupoDeAnuncios[]>(escopo, entrada.contaId, ({ conta, credencial, cliente }) =>
+      return lerComConta<readonly GrupoDeAnuncios[]>(escopo, entrada.contaId, `grupos:${entrada.campanhaId ?? ''}:${limiteSeguro(entrada.limite)}`, ({ conta, credencial, cliente }) =>
         cliente.listarGrupos(conta, credencial, { campanhaId: entrada.campanhaId, limite: limiteSeguro(entrada.limite) }),
       );
     },
 
     listarAnuncios(escopo: Escopo, entrada: { readonly contaId: string; readonly campanhaId?: string; readonly grupoId?: string; readonly limite?: number }) {
-      return lerComConta<readonly Anuncio[]>(escopo, entrada.contaId, ({ conta, credencial, cliente }) =>
+      return lerComConta<readonly Anuncio[]>(escopo, entrada.contaId, `anuncios:${entrada.campanhaId ?? ''}:${entrada.grupoId ?? ''}:${limiteSeguro(entrada.limite)}`, ({ conta, credencial, cliente }) =>
         cliente.listarAnuncios(conta, credencial, { campanhaId: entrada.campanhaId, grupoId: entrada.grupoId, limite: limiteSeguro(entrada.limite) }),
       );
     },
 
     desempenho(escopo: Escopo, entrada: { readonly contaId: string; readonly inicio: string; readonly fim: string }) {
-      return lerComConta<readonly LinhaDeDesempenho[]>(escopo, entrada.contaId, async ({ conta, credencial, cliente }) => {
+      return lerComConta<readonly LinhaDeDesempenho[]>(escopo, entrada.contaId, `desempenho:${entrada.inicio}:${entrada.fim}`, async ({ conta, credencial, cliente }) => {
         if (!periodoValido(entrada.inicio, entrada.fim) || diasEntre(entrada.inicio, entrada.fim) > DIAS_MAXIMOS_DO_PERIODO) {
           return err(failure('validation', `Período inválido: use datas AAAA-MM-DD, início antes do fim e no máximo ${DIAS_MAXIMOS_DO_PERIODO} dias.`));
         }
         return cliente.desempenho(conta, credencial, { inicio: entrada.inicio, fim: entrada.fim });
+      });
+    },
+
+    relatorio(
+      escopo: Escopo,
+      entrada: {
+        readonly contaId: string;
+        readonly relatorio: string;
+        readonly inicio?: string;
+        readonly fim?: string;
+        readonly campanhaId?: string;
+        readonly nivel?: NivelDeInsights;
+        readonly recorte?: RecorteDaMeta;
+        readonly limite?: number;
+      },
+    ) {
+      const ontem = new Date((deps.relogio ?? (() => new Date()))().getTime() - 86_400_000);
+      const fim = entrada.fim ?? ontem.toISOString().slice(0, 10);
+      const inicio = entrada.inicio ?? new Date(Date.parse(`${fim}T00:00:00Z`) - (DIAS_PADRAO_DO_RELATORIO - 1) * 86_400_000).toISOString().slice(0, 10);
+      const limite = Math.min(Math.max(Math.trunc(entrada.limite ?? LINHAS_PADRAO_DO_RELATORIO) || LINHAS_PADRAO_DO_RELATORIO, 1), LINHAS_MAXIMAS_DO_RELATORIO);
+      const chave = `relatorio:${entrada.relatorio}:${inicio}:${fim}:${entrada.campanhaId ?? ''}:${entrada.nivel ?? ''}:${entrada.recorte ?? ''}:${limite}`;
+      return lerComConta<RelatorioAoVivo & { readonly relatorio: string; readonly periodo: { readonly inicio: string; readonly fim: string } | null }>(escopo, entrada.contaId, chave, async ({ conta, credencial, cliente }) => {
+        const disponiveis = relatoriosDaPlataforma(conta.plataforma);
+        const definicao = disponiveis.find((candidato) => candidato.nome === entrada.relatorio);
+        if (!definicao) return err(failure('validation', `O relatório "${entrada.relatorio}" não existe para ${conta.plataforma === 'google' ? 'Google Ads' : 'Meta Ads'}. Disponíveis: ${disponiveis.map((item) => item.nome).join(', ')}.`));
+        if (entrada.recorte !== undefined && entrada.relatorio !== 'insights_por_recorte') return err(failure('validation', 'recorte só vale para insights_por_recorte.'));
+        if (entrada.nivel !== undefined && entrada.relatorio !== 'insights_por_recorte') return err(failure('validation', 'nivel só vale para insights_por_recorte.'));
+        let periodo: { readonly inicio: string; readonly fim: string } | null = null;
+        if (definicao.usaPeriodo) {
+          if (!periodoValido(inicio, fim) || diasEntre(inicio, fim) + 1 > DIAS_MAXIMOS_DO_RELATORIO) {
+            return err(failure('validation', `Período inválido: use datas AAAA-MM-DD, início antes do fim e no máximo ${DIAS_MAXIMOS_DO_RELATORIO} dias nas leituras ao vivo; para períodos longos use dados_consultar.`));
+          }
+          periodo = { inicio, fim };
+        }
+        const lido = await cliente.relatorio(conta, credencial, { relatorio: entrada.relatorio, periodo, campanhaId: entrada.campanhaId, nivel: entrada.nivel, recorte: entrada.recorte, limite });
+        return lido.ok ? ok({ ...lido.value, relatorio: entrada.relatorio, periodo }) : lido;
       });
     },
 

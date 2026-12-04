@@ -13,6 +13,7 @@ Acompanha o merge `dev` → `main` que carregar o agente da conversa. Segue o AD
 - A aba Estratégia e as telas de plano saem; `/clientes/[id]/estrategia/**` redireciona para `/chat`. Os planos existentes continuam no banco e são lidos pelas ferramentas `estrategia_*`. O pipeline do worker e a configuração de comitês em `/config` não mudam.
 
 - **Modo automático com aumento dentro do teto (ADR 0085)**: aumento de orçamento de até 30% é aplicado sem perguntar quando gasto real recente + aumentos automáticos de 24 h + o aumento cabem no teto do cliente; o aviso de escrita sobe para a versão 2 e todo operador aceita de novo.
+- **Leitura ao vivo das plataformas (ADR 0086)**: `midia_relatorio_ao_vivo` lê relatórios de catálogo direto do Google Ads (GAQL fixo) e da Meta (insights com recorte, conjuntos com segmentação, criativos), com guarda de cota por conta, minuto, pergunta e dia, cache de dois minutos e pausa quando a plataforma pede (inclui os cabeçalhos de uso da Meta). Primeira consulta real de cada relatório deve ser acompanhada.
 - **Dados do warehouse (ADR 0084)**: ferramentas `dados_catalogo` e `dados_consultar` leem 51 views do `tria_dw`, só nos clientes que a pessoa alcança, só visão da equipe. A conta da VM precisa de `bigquery.jobs.create` e leitura em `tria_dw` (conferir no primeiro uso).
 
 ## Migrações (aditivas, nenhuma entra em `db/corte-gate.txt`)
