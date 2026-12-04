@@ -20,7 +20,9 @@ Acompanha o merge `dev` → `main` que carregar o agente da conversa. Segue o AD
 - `0160_agente_conversas`: cria `core.agent_conversations`, `core.agent_conversation_clients`, `core.agent_messages`, `core.agent_actions` e `core.agent_settings`, com RLS forçada, grants por coluna e o gatilho de transição da ação.
 - `0161_agente_aviso_de_escrita`: cria `core.agent_write_consents` (aceite por pessoa e versão do aviso; a pessoa só lê e grava o próprio; o app não atualiza nem apaga).
 
-Nenhuma tabela existente muda.
+- `0162_agente_aumentos_automaticos_da_organizacao`: uma política de leitura em `core.agent_actions` (ações automáticas em curso ou aplicadas, no recorte de clientes de quem lê), usada para somar aumentos de gasto entre autores (ADR 0085).
+
+Nenhuma tabela existente muda; a 0162 só acrescenta uma política.
 
 ## Infra (Terraform, `infra.yml` no merge em `main`)
 

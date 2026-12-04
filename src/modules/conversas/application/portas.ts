@@ -23,7 +23,9 @@ export type NovaAcao = {
   readonly requestId: string;
 };
 
-export type VerificacaoDeAumento = (aumentosAutomaticosRecentes: number) => Promise<boolean>;
+export type AumentosRecentes = { readonly cliente: number; readonly campanha: number };
+
+export type VerificacaoDeAumento = (recentes: AumentosRecentes) => Promise<boolean>;
 
 export type ConversasRepository = {
   criar(input: { readonly organizationId: string; readonly donoId: string; readonly titulo: string; readonly clienteIds: readonly string[] }): Promise<Conversa | null>;

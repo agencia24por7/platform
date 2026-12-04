@@ -152,35 +152,39 @@ describe('Conversas do agente no banco (0160)', { concurrency: false, skip: disp
     assert.match(recusa(() => comoApp(ids.orgA, ids.ana, `DELETE FROM core.agent_actions WHERE id = '${id}' RETURNING id;`)) ?? '', /permission denied/);
   });
 
-  it('soma dos aumentos automáticos do cliente: só os automáticos em curso ou aplicados, na janela, de qualquer autor com acesso ao cliente', () => {
+  it('soma dos aumentos recentes do cliente: automáticas em curso ou aplicadas e confirmadas aplicadas, na janela de 72 h, de qualquer autor com acesso ao cliente', () => {
     const previa = (antes, depois) => JSON.stringify({ clienteId: ids.cliA1, titulo: 'Mudar orçamento', alvo: 'campanha', mudancas: [], impactoFinanceiro: { moeda: 'BRL', antesPorDia: antes, depoisPorDia: depois }, avisos: [], validadaNaPlataforma: true, podeAumentarGasto: true });
-    const inserir = (quem, estado, automatica, impacto, criadaEm = 'now()') =>
+    const inserir = (quem, estado, automatica, impacto, criadaEm = 'now()', entrada = '{}') =>
       dono(`INSERT INTO core.agent_actions (conversation_id, organization_id, client_id, tool, tool_class, input, preview, status, automatic, requested_by, request_id, created_at)
-            VALUES ('${ids.conversaDaAna}', '${ids.orgA}', '${ids.cliA1}', 'midia_mudar_orcamento_diario', 'irreversivel_ou_gasto_novo', '{}'::jsonb, ${aspas(impacto)}::jsonb, '${estado}', ${automatica}, '${quem}', 'req', ${criadaEm}) RETURNING id`);
+            VALUES ('${ids.conversaDaAna}', '${ids.orgA}', '${ids.cliA1}', 'midia_mudar_orcamento_diario', 'irreversivel_ou_gasto_novo', ${aspas(entrada)}::jsonb, ${aspas(impacto)}::jsonb, '${estado}', ${automatica}, '${quem}', 'req', ${criadaEm}) RETURNING id`);
     inserir(ids.ana, 'executada', true, previa(100, 130));
     inserir(ids.ana, 'executando', true, previa(200, 220));
     inserir(ids.ana, 'executada', true, previa(100, 90));
     inserir(ids.ana, 'executada', true, previa(null, 50));
     inserir(ids.ana, 'executada', false, previa(100, 400));
     inserir(ids.ana, 'pendente', true, previa(100, 500));
-    inserir(ids.ana, 'executada', true, previa(100, 600), "now() - interval '2 days'");
+    inserir(ids.ana, 'pendente', false, previa(100, 900));
+    inserir(ids.ana, 'recusada', false, previa(100, 950));
+    inserir(ids.ana, 'executada', true, previa(100, 600), "now() - interval '4 days'");
     inserir(ids.ana, 'executada', true, PREVIA);
-    const soma = (organizacao, quem, clientes = '*') =>
+    inserir(ids.ana, 'executada', true, previa(100, 120), 'now()', '{"campanhaId": "c1"}');
+    const somas = (organizacao, quem, clientes = '*') =>
       comoApp(
         organizacao,
         quem,
-        `SELECT COALESCE(SUM(GREATEST((preview #>> '{impactoFinanceiro,depoisPorDia}')::numeric - COALESCE((preview #>> '{impactoFinanceiro,antesPorDia}')::numeric, 0), 0)), 0)::float8
-           FROM core.agent_actions
-          WHERE client_id = '${ids.cliA1}' AND automatic AND status IN ('pendente', 'executando', 'executada') AND created_at >= now() - interval '24 hours'
-            AND jsonb_typeof(preview #> '{impactoFinanceiro}') = 'object';`,
+        `SELECT COALESCE(SUM(aumento), 0)::float8 || '|' || COALESCE(SUM(aumento) FILTER (WHERE campanha = 'c1'), 0)::float8
+           FROM (SELECT GREATEST((preview #>> '{impactoFinanceiro,depoisPorDia}')::numeric - COALESCE((preview #>> '{impactoFinanceiro,antesPorDia}')::numeric, 0), 0) AS aumento, input ->> 'campanhaId' AS campanha
+                   FROM core.agent_actions
+                  WHERE client_id = '${ids.cliA1}' AND created_at >= now() - interval '72 hours'
+                    AND ((automatic AND status IN ('pendente', 'executando', 'executada')) OR status IN ('executando', 'executada'))
+                    AND jsonb_typeof(preview #> '{impactoFinanceiro}') = 'object') recentes;`,
         clientes,
       );
-    assert.equal(Number(soma(ids.orgA, ids.ana)), 30 + 20 + 50 + 400);
-    assert.equal(Number(soma(ids.orgA, ids.bia)), 30 + 20 + 50 + 400);
-    assert.equal(Number(soma(ids.orgB, ids.caio)), 0);
-    assert.equal(Number(soma(ids.orgA, ids.ana, ids.cliA2)), 0);
-    assert.equal(comoApp(ids.orgA, ids.bia, `SELECT count(*) FROM core.agent_actions WHERE client_id = '${ids.cliA1}' AND NOT automatic;`), '0');
-    assert.equal(comoApp(ids.orgA, ids.bia, `SELECT count(*) FROM core.agent_actions WHERE client_id = '${ids.cliA1}' AND status = 'falhou';`), '0');
+    assert.equal(somas(ids.orgA, ids.ana), '820|20');
+    assert.equal(somas(ids.orgA, ids.bia), '820|20');
+    assert.equal(somas(ids.orgB, ids.caio), '0|0');
+    assert.equal(somas(ids.orgA, ids.ana, ids.cliA2), '0|0');
+    assert.equal(comoApp(ids.orgA, ids.bia, `SELECT count(*) FROM core.agent_actions WHERE client_id = '${ids.cliA1}' AND status IN ('pendente', 'recusada') AND NOT automatic;`), '0');
   });
 
   it('ação vencida não entra em execução', () => {

@@ -47,6 +47,7 @@ import { criarIa } from '@/modules/ia/infrastructure/criarIa';
 import { criarMidia } from '@/modules/midia/infrastructure/criarMidia';
 import { ferramentasDeMidia } from '@/modules/midia/interface/ferramentas';
 import type { BaseDeGasto } from '@/modules/conversas/application/portas';
+import { criarBaseDeGastoDoWarehouse } from '@/modules/conversas/infrastructure/baseDeGastoDoWarehouse';
 import { criarDadosService } from '@/modules/dados/application/dadosService';
 import { criarBigQueryDeLeitura } from '@/modules/dados/infrastructure/bigQueryDeLeitura';
 import { ferramentasDeDados } from '@/modules/dados/interface/ferramentas';
@@ -86,8 +87,6 @@ import {
   createPedidosDeExclusaoRepository,
 } from '@/modules/privacidade/infrastructure/privacidadeRepository';
 import { createExpurgoNoBigQuery } from '@/modules/privacidade/infrastructure/expurgoNoBigQuery';
-
-const DIAS_MINIMOS_DA_BASE_DE_GASTO = 3;
 
 function build() {
   const audit = createAuditRepository();
@@ -155,18 +154,16 @@ function build() {
   });
   const servicoDaEstrategia = createEstrategiaService({ repositorio: estrategiaRepository, audit, leitorDoBrain: leitorDoBrainDaEstrategia, destino, regras });
   const servicoDeProducao = createPlanoDeProducaoService({ repositorio: producaoRepository, estrategia: estrategiaRepository, audit });
-  const baseDeGasto: BaseDeGasto = async ({ organizationId, clienteId, moeda }) => {
-    const ate = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
-    const de = new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10);
-    const resposta = await dados.consultar(
-      { organizationId, clienteIds: null },
-      { conjunto: 'ads_diario', clienteId, de, ate, agrupar: ['dia', 'moeda'], metricas: ['investimento'], limite: 50 },
-    );
-    if (!resposta.ok) return null;
-    const dias = resposta.value.linhas.filter((linha) => linha.moeda === moeda).map((linha) => Number(linha.investimento));
-    if (dias.length < DIAS_MINIMOS_DA_BASE_DE_GASTO || dias.some((valor) => !Number.isFinite(valor))) return null;
-    return Math.max(...dias);
-  };
+  const baseDeGasto: BaseDeGasto = criarBaseDeGastoDoWarehouse({
+    contasDoCliente: async (organizationId, clienteId) => (await adAccounts.listByOrganization(organizationId)).filter((conta) => conta.clientId === clienteId && conta.status !== 'unlinked'),
+    consultar: async ({ organizationId, clienteId, de, ate }) => {
+      const resposta = await dados.consultar(
+        { organizationId, clienteIds: null },
+        { conjunto: 'ads_diario', clienteId, de, ate, agrupar: ['ad_account_id', 'dia'], metricas: ['investimento'], limite: 200 },
+      );
+      return resposta.ok ? { linhas: resposta.value.linhas, truncado: resposta.value.truncado } : null;
+    },
+  });
   const conversas = criarConversas({
     audit,
     baseDeGasto,

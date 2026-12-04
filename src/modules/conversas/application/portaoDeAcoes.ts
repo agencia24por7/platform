@@ -37,7 +37,7 @@ const MOTIVO_DO_AUMENTO_COM_TERCEIROS = 'Neste turno o agente leu dados de terce
 const MOTIVO_DO_AUMENTO_SEM_BASE = 'Aumento de gasto precisa de confirmação: não foi possível somar o gasto real recente do cliente ao aumento.';
 const MOTIVO_DO_AUMENTO_GRANDE = 'Aumento de gasto acima de 30% do valor atual sempre pede confirmação.';
 const MOTIVO_DO_AUMENTO_SEM_REFERENCIA = 'Aumento de gasto sem valor anterior conhecido, retomada e campanha nova sempre pedem confirmação.';
-const MOTIVO_DO_AUMENTO_ACIMA_DO_TETO = 'Somado ao gasto real recente e aos aumentos automáticos das últimas 24 horas, este aumento passaria do teto do cliente.';
+const MOTIVO_DO_AUMENTO_ACIMA_DO_TETO = 'Somado ao gasto real recente e aos aumentos das últimas 72 horas (da campanha e do cliente), este aumento passaria do teto do cliente ou de 30% sobre o valor de partida da campanha.';
 const AUMENTO_AUTOMATICO_MAXIMO = 0.3;
 const MOTIVO_SEM_VALIDACAO = 'A plataforma não validou a mudança antes; confirme olhando a prévia.';
 
@@ -89,12 +89,14 @@ export function createPortaoDeAcoes(deps: {
     if (base === null || !Number.isFinite(base)) return ok({ motivo: MOTIVO_DO_AUMENTO_SEM_BASE });
     return ok({
       motivo: null,
-      verificarAumento: async (acumulado) => {
+      verificarAumento: async (recentes) => {
+        const original = impacto.antesPorDia! - recentes.campanha;
+        if (original <= 0 || (recentes.campanha + incremento) / original > AUMENTO_AUTOMATICO_MAXIMO) return false;
         const projetado = await deps.avaliarAutonomia({
           organizationId: escopo.organizationId,
           clienteId: previa.clienteId,
           moeda: impacto.moeda,
-          gastoPorDia: base + acumulado + incremento,
+          gastoPorDia: base + recentes.cliente + incremento,
         });
         return projetado.veredito === 'dentro_do_limite';
       },

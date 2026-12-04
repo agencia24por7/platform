@@ -29,7 +29,7 @@ const escopo = (extra: Partial<EscopoDoAgente> = {}): EscopoDoAgente => ({
   ...extra,
 });
 
-function montar(opcoes: { avaliacao?: AvaliacaoDeGasto; avaliar?: (gastoPorDia: number) => AvaliacaoDeGasto; base?: number | null; acumulado?: number; previa?: Partial<PreviaDaAcao>; agora?: Date; quebraAoAplicar?: boolean } = {}) {
+function montar(opcoes: { avaliacao?: AvaliacaoDeGasto; avaliar?: (gastoPorDia: number) => AvaliacaoDeGasto; base?: number | null; acumulado?: number; acumuladoDaCampanha?: number; previa?: Partial<PreviaDaAcao>; agora?: Date; quebraAoAplicar?: boolean } = {}) {
   const acoes = new Map<string, Acao>();
   const aplicadas: unknown[] = [];
   const eventos: AuditEvent[] = [];
@@ -66,9 +66,9 @@ function montar(opcoes: { avaliacao?: AvaliacaoDeGasto; avaliar?: (gastoPorDia: 
   });
 
   const repositorio = {
-    async proporAcao(nova: NovaAcao, verificar?: (acumulado: number) => Promise<boolean>): Promise<Acao> {
+    async proporAcao(nova: NovaAcao, verificar?: (recentes: { cliente: number; campanha: number }) => Promise<boolean>): Promise<Acao> {
       sequencia += 1;
-      const automatica = nova.automatica && verificar ? await verificar(opcoes.acumulado ?? 0) : nova.automatica;
+      const automatica = nova.automatica && verificar ? await verificar({ cliente: opcoes.acumulado ?? 0, campanha: opcoes.acumuladoDaCampanha ?? 0 }) : nova.automatica;
       const acao: Acao = {
         id: `66666666-6666-4666-8666-66666666666${sequencia}`,
         conversaId: nova.conversaId,
@@ -181,6 +181,16 @@ describe('portão de ações', () => {
     assert.ok(submetida.ok && submetida.value.estado === 'aguardando_confirmacao');
     assert.equal([...acoes.values()][0]!.automatica, false);
     assert.deepEqual(aplicadas, []);
+  });
+
+  it('aumentos seguidos na mesma campanha não passam de 30% sobre o valor de partida, mesmo com teto de sobra', async () => {
+    const dentro = montar({ base: 500, acumuladoDaCampanha: 20, previa: { impactoFinanceiro: { moeda: 'BRL', antesPorDia: 120, depoisPorDia: 130 } } });
+    const a = await dentro.portao.submeter(dentro.ferramenta, { valor: 130 }, escopo(), true, true);
+    assert.ok(a.ok && a.value.estado === 'aplicada');
+    const estoura = montar({ base: 500, acumuladoDaCampanha: 30, previa: { impactoFinanceiro: { moeda: 'BRL', antesPorDia: 130, depoisPorDia: 140 } } });
+    const b = await estoura.portao.submeter(estoura.ferramenta, { valor: 140 }, escopo(), true, true);
+    assert.ok(b.ok && b.value.estado === 'aguardando_confirmacao');
+    assert.deepEqual(estoura.aplicadas, []);
   });
 
   it('aumento sem validação da plataforma nunca é aplicado sozinho, mesmo com base e teto', async () => {
