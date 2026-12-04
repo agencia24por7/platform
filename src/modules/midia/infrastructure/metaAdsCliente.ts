@@ -49,7 +49,7 @@ const GRUPOS_DE_ACOES_DE_LEAD = ['lead', 'offsite_conversion.fb_pixel_lead', 'on
 const DIAS_MAXIMOS_DE_EVENTOS_DO_DATASET = 28;
 const DATASETS_POR_RELATORIO = 3;
 const PAGINAS_DE_ESTATISTICAS = 8;
-const NOME_DE_EVENTO_SEGURO = /^[A-Za-z0-9_.: -]{1,60}$/;
+const NOME_DE_EVENTO_SEGURO = /^[\p{L}\p{N}_.: -]{1,60}$/u;
 const nomeSeguro = (valor: string): string => (NOME_DE_EVENTO_SEGURO.test(valor) ? valor : '(nome fora do padrão)');
 const GRUPOS_DE_ACOES_DE_CONVERSA = ['onsite_conversion.messaging_conversation_started_7d', 'onsite_conversion.total_messaging_connection'] as const;
 

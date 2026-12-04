@@ -46,7 +46,7 @@ const NAO_ENCONTRADA = failure('not_found', 'Conversa não encontrada.');
 const TITULO_INVALIDO = failure('validation', 'O título precisa ter entre 1 e 120 caracteres.');
 const CLIENTES_INVALIDOS = failure('validation', `Escolha até ${CLIENTES_POR_CONVERSA} clientes que você alcança nesta organização.`);
 const SO_OPERADOR_ACEITA = failure('forbidden', 'Só quem opera contas de anúncio (operador, administrador ou dono) aceita o aviso de escrita.');
-const AVISO_PENDENTE = failure('forbidden', 'Aceite o aviso de escrita na tela do agente antes de confirmar alterações em contas de anúncio.');
+const AVISO_PENDENTE = failure('forbidden', 'Aceite o aviso de escrita na tela do agente antes de confirmar alterações em contas de anúncio ou no RD Station.');
 const SO_ADMIN = failure('forbidden', 'Só administrador ou dono da organização liga ou desliga o modo automático.');
 
 function idsValidos(ids: readonly string[]): readonly string[] | null {
