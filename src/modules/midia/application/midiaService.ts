@@ -31,6 +31,7 @@ import type {
   ClientesDeMidia,
   CredencialDeMidia,
   LeitorDeContas,
+  LeitorDeDatasets,
   PedidoDeAvaliacaoDeGasto,
 } from './portas.ts';
 
@@ -72,6 +73,7 @@ export type DependenciasDoMidiaService = {
   readonly audit: Pick<AuditRecorder, 'record'>;
   readonly avaliarGasto: AvaliadorDeGasto;
   readonly guarda?: GuardaDeApi;
+  readonly datasetsDoCliente?: LeitorDeDatasets;
   readonly relogio?: () => Date;
 };
 
@@ -354,6 +356,7 @@ export function createMidiaService(deps: DependenciasDoMidiaService) {
         if (entrada.recorte !== undefined && entrada.relatorio !== 'insights_por_recorte') return failure('validation', 'recorte só vale para insights_por_recorte.');
         if (entrada.nivel !== undefined && entrada.relatorio !== 'insights_por_recorte' && entrada.relatorio !== 'acoes_por_tipo') return failure('validation', 'nivel só vale para insights_por_recorte e acoes_por_tipo.');
         if (entrada.agregacao !== undefined && entrada.relatorio !== 'eventos_do_dataset') return failure('validation', 'agregacao só vale para eventos_do_dataset.');
+        if (entrada.campanhaId !== undefined && entrada.relatorio === 'eventos_do_dataset') return failure('validation', 'eventos_do_dataset não filtra por campanha.');
         if (definicao.usaPeriodo && (!periodoValido(inicio, fim) || diasEntre(inicio, fim) + 1 > DIAS_MAXIMOS_DO_RELATORIO)) {
           return failure('validation', `Período inválido: use datas AAAA-MM-DD, início antes do fim e no máximo ${DIAS_MAXIMOS_DO_RELATORIO} dias nas leituras ao vivo; para períodos longos use dados_consultar.`);
         }
@@ -366,7 +369,8 @@ export function createMidiaService(deps: DependenciasDoMidiaService) {
         async ({ conta, credencial, cliente }) => {
           const usaPeriodo = relatoriosDaPlataforma(conta.plataforma).find((candidato) => candidato.nome === entrada.relatorio)?.usaPeriodo ?? false;
           const periodo = usaPeriodo ? periodoDoPedido : null;
-          const lido = await cliente.relatorio(conta, credencial, { relatorio: entrada.relatorio, periodo, campanhaId: entrada.campanhaId, nivel: entrada.nivel, recorte: entrada.recorte, agregacao: entrada.agregacao, limite });
+          const datasetsPermitidos = entrada.relatorio === 'eventos_do_dataset' && deps.datasetsDoCliente ? await deps.datasetsDoCliente(conta.organizationId, conta.clienteId) : [];
+          const lido = await cliente.relatorio(conta, credencial, { relatorio: entrada.relatorio, periodo, campanhaId: entrada.campanhaId, nivel: entrada.nivel, recorte: entrada.recorte, agregacao: entrada.agregacao, datasetsPermitidos, limite });
           return lido.ok ? ok({ ...lido.value, relatorio: entrada.relatorio, periodo }) : lido;
         },
         validar,
