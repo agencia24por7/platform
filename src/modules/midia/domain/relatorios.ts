@@ -152,11 +152,23 @@ export const RECORTES_DA_META = {
 export type RecorteDaMeta = keyof typeof RECORTES_DA_META;
 export const NOMES_DE_RECORTE = Object.keys(RECORTES_DA_META) as [RecorteDaMeta, ...RecorteDaMeta[]];
 
+export const AGREGACOES_DE_EVENTOS_DA_META = {
+  evento: 'event',
+  metodo_de_deteccao: 'event_detection_method',
+  origem: 'event_source',
+  resultado_do_processamento: 'event_processing_results',
+} as const;
+
+export type AgregacaoDeEventos = keyof typeof AGREGACOES_DE_EVENTOS_DA_META;
+export const NOMES_DE_AGREGACAO_DE_EVENTOS = Object.keys(AGREGACOES_DE_EVENTOS_DA_META) as [AgregacaoDeEventos, ...AgregacaoDeEventos[]];
+
 export const NIVEIS_DE_INSIGHTS = ['campanha', 'conjunto', 'anuncio'] as const;
 export type NivelDeInsights = (typeof NIVEIS_DE_INSIGHTS)[number];
 
 export const RELATORIOS_DA_META: readonly { readonly nome: string; readonly titulo: string; readonly usaPeriodo: boolean }[] = [
   { nome: 'insights_por_recorte', titulo: 'Desempenho com recorte (idade, gênero, plataforma, posicionamento, região, dispositivo) por campanha, conjunto ou anúncio', usaPeriodo: true },
+  { nome: 'acoes_por_tipo', titulo: 'Todas as ações e conversões por tipo (lead, conversa de WhatsApp, compra, clique, engajamento) com custo e valor, por campanha, conjunto ou anúncio', usaPeriodo: true },
+  { nome: 'eventos_do_dataset', titulo: 'Eventos recebidos pelo pixel ou dataset da conta (API de Conversões incluída), por evento, método de detecção navegador ou servidor, origem ou resultado do processamento', usaPeriodo: true },
   { nome: 'conjuntos_detalhe', titulo: 'Conjuntos de anúncios com orçamento, lance, otimização e resumo da segmentação', usaPeriodo: false },
   { nome: 'criativos_e_reprovacoes', titulo: 'Anúncios com criativo (título, texto, chamada) e motivo de reprovação', usaPeriodo: false },
 ];

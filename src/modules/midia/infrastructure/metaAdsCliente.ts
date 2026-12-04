@@ -2,7 +2,7 @@ import { META_GRAPH_BASE } from '@/modules/connections/domain/metaGraphVersion';
 import { failure, type Failure } from '@/shared/result/failure';
 import { err, ok, type Result } from '@/shared/result/result';
 import type { ClienteDeMidia, CredencialDeMidia, LinhaDeRelatorio, OpcoesDeEscrita } from '../application/portas.ts';
-import { RECORTES_DA_META, type NivelDeInsights } from '../domain/relatorios.ts';
+import { AGREGACOES_DE_EVENTOS_DA_META, RECORTES_DA_META, type NivelDeInsights } from '../domain/relatorios.ts';
 import { lerUsoDaMeta, type UsoDaMeta } from './usoDaMeta.ts';
 import {
   DIGITOS,
@@ -46,6 +46,12 @@ const STATUS_FILTRAVEL: Readonly<Record<'ativa' | 'pausada' | 'removida', readon
 
 const GRUPOS_DE_ACOES_DE_COMPRA = ['omni_purchase', 'purchase', 'offsite_conversion.fb_pixel_purchase'] as const;
 const GRUPOS_DE_ACOES_DE_LEAD = ['lead', 'offsite_conversion.fb_pixel_lead', 'onsite_conversion.lead_grouped'] as const;
+const DIAS_MAXIMOS_DE_EVENTOS_DO_DATASET = 28;
+const DATASETS_POR_RELATORIO = 3;
+const PAGINAS_DE_ESTATISTICAS = 8;
+const NOME_DE_EVENTO_SEGURO = /^[A-Za-z0-9_.: -]{1,60}$/;
+const nomeSeguro = (valor: string): string => (NOME_DE_EVENTO_SEGURO.test(valor) ? valor : '(nome fora do padrão)');
+const GRUPOS_DE_ACOES_DE_CONVERSA = ['onsite_conversion.messaging_conversation_started_7d', 'onsite_conversion.total_messaging_connection'] as const;
 
 const recusa = (mensagem: string): Failure => failure('validation', mensagem);
 
@@ -72,7 +78,7 @@ function primeiraAcao(itens: unknown, tipos: readonly string[]): number | null {
 }
 
 function somarAcoes(itens: unknown): number | null {
-  const partes = [primeiraAcao(itens, GRUPOS_DE_ACOES_DE_COMPRA), primeiraAcao(itens, GRUPOS_DE_ACOES_DE_LEAD)].filter((valor): valor is number => valor !== null);
+  const partes = [primeiraAcao(itens, GRUPOS_DE_ACOES_DE_COMPRA), primeiraAcao(itens, GRUPOS_DE_ACOES_DE_LEAD), primeiraAcao(itens, GRUPOS_DE_ACOES_DE_CONVERSA)].filter((valor): valor is number => valor !== null);
   return partes.length === 0 ? null : partes.reduce((total, valor) => total + valor, 0);
 }
 
@@ -117,6 +123,21 @@ export function criarMetaAdsCliente(buscar: typeof fetch = globalThis.fetch, obs
   async function ler(credencial: CredencialDeMidia, caminho: string, parametros: Record<string, string>) {
     const resposta = await consulta(credencial, caminho, parametros);
     return resposta.ok ? ok(lista(resposta.value.data).map(objeto)) : resposta;
+  }
+
+  async function lerPaginas(credencial: CredencialDeMidia, caminho: string, parametros: Record<string, string>, maximoDePaginas: number) {
+    const itens: Record<string, unknown>[] = [];
+    let cursor: string | null = null;
+    for (let pagina = 0; pagina < maximoDePaginas; pagina += 1) {
+      const resposta = await consulta(credencial, caminho, cursor ? { ...parametros, after: cursor } : parametros);
+      if (!resposta.ok) return resposta;
+      itens.push(...lista(resposta.value.data).map(objeto));
+      const paginacao = objeto(resposta.value.paging);
+      const proximo = typeof objeto(paginacao.cursors).after === 'string' && paginacao.next ? String(objeto(paginacao.cursors).after) : null;
+      if (!proximo) return ok({ itens, truncado: false });
+      cursor = proximo;
+    }
+    return ok({ itens, truncado: true });
   }
 
   async function escrever(credencial: CredencialDeMidia, caminho: string, campos: Record<string, string>, opcoes: OpcoesDeEscrita) {
@@ -235,6 +256,79 @@ export function criarMetaAdsCliente(buscar: typeof fetch = globalThis.fetch, obs
           valor_das_conversoes: primeiraAcao(linha.action_values, GRUPOS_DE_ACOES_DE_COMPRA),
         }));
         return ok({ colunas, linhas, truncado: lidas.value.length > limite });
+      }
+
+      if (pedido.relatorio === 'acoes_por_tipo') {
+        if (!pedido.periodo || !periodoValido(pedido.periodo.inicio, pedido.periodo.fim)) return err(recusa('Período inválido: use datas AAAA-MM-DD com início antes do fim.'));
+        const nivel = pedido.nivel ?? 'campanha';
+        const campos = ['campaign_id', 'campaign_name', ...(nivel === 'campanha' ? [] : ['adset_id', 'adset_name']), ...(nivel === 'anuncio' ? ['ad_id', 'ad_name'] : []), 'spend', 'actions', 'action_values', 'cost_per_action_type'];
+        const parametros: Record<string, string> = {
+          level: NIVEL_DA_META[nivel],
+          fields: campos.join(','),
+          time_range: JSON.stringify({ since: pedido.periodo.inicio, until: pedido.periodo.fim }),
+          limit: String(Math.min(limite, 50)),
+        };
+        if (filtros.value.length > 0) parametros.filtering = JSON.stringify(filtros.value);
+        const lidas = await lerPaginas(credencial, `${act.value}/insights`, parametros, 1);
+        if (!lidas.ok) return lidas;
+        const porTipo = (itens: unknown): Map<string, number> => new Map(lista(itens).map(objeto).map((item) => [String(item.action_type ?? ''), numero(item.value)]));
+        const linhas: LinhaDeRelatorio[] = [];
+        for (const linha of lidas.value.itens) {
+          const custos = porTipo(linha.cost_per_action_type);
+          const valores = porTipo(linha.action_values);
+          const acoes = lista(linha.actions).map(objeto).sort((a, b) => numero(b.value) - numero(a.value));
+          const base = {
+            campanha: curto(linha.campaign_name),
+            ...(nivel === 'campanha' ? {} : { conjunto: curto(linha.adset_name) }),
+            ...(nivel === 'anuncio' ? { anuncio: curto(linha.ad_name) } : {}),
+            gasto: numero(linha.spend),
+          };
+          if (acoes.length === 0) linhas.push({ ...base, tipo_de_acao: null, quantidade: 0, custo_por_acao: null, valor: null });
+          for (const acao of acoes) {
+            const tipo = String(acao.action_type ?? '');
+            linhas.push({ ...base, tipo_de_acao: tipo, quantidade: numero(acao.value), custo_por_acao: custos.get(tipo) ?? null, valor: valores.get(tipo) ?? null });
+          }
+        }
+        const colunas = ['campanha', ...(nivel === 'campanha' ? [] : ['conjunto']), ...(nivel === 'anuncio' ? ['anuncio'] : []), 'gasto', 'tipo_de_acao', 'quantidade', 'custo_por_acao', 'valor'];
+        return ok({ colunas, linhas: linhas.slice(0, limite), truncado: lidas.value.truncado || linhas.length > limite });
+      }
+
+      if (pedido.relatorio === 'eventos_do_dataset') {
+        if (!pedido.periodo || !periodoValido(pedido.periodo.inicio, pedido.periodo.fim)) return err(recusa('Período inválido: use datas AAAA-MM-DD com início antes do fim.'));
+        if (pedido.campanhaId !== undefined) return err(recusa('eventos_do_dataset não filtra por campanha: o dataset pertence à conta.'));
+        const dias = (Date.parse(`${pedido.periodo.fim}T00:00:00Z`) - Date.parse(`${pedido.periodo.inicio}T00:00:00Z`)) / 86_400_000 + 1;
+        if (dias > DIAS_MAXIMOS_DE_EVENTOS_DO_DATASET) return err(recusa(`eventos_do_dataset guarda cerca de ${DIAS_MAXIMOS_DE_EVENTOS_DO_DATASET} dias: use um período menor ou dados_consultar.`));
+        const permitidos = new Set(pedido.datasetsPermitidos ?? []);
+        const agregacao = AGREGACOES_DE_EVENTOS_DA_META[pedido.agregacao ?? 'evento'];
+        const nomeDaColuna = pedido.agregacao ?? 'evento';
+        const datasets = await ler(credencial, `${act.value}/adspixels`, { fields: 'id,name,last_fired_time,is_unavailable', limit: '25' });
+        if (!datasets.ok) return datasets;
+        const doCliente = datasets.value.filter((dataset) => permitidos.has(String(dataset.id ?? '')) && DIGITOS.test(String(dataset.id ?? '')));
+        if (doCliente.length === 0) return ok({ colunas: ['aviso'], linhas: [{ aviso: 'Nenhum dataset deste cliente está ligado à conta. Confira em conexões.' }], truncado: false });
+        const inicioUnix = Math.floor(Date.parse(`${pedido.periodo.inicio}T00:00:00-03:00`) / 1000);
+        const fimUnix = Math.floor(Date.parse(`${pedido.periodo.fim}T00:00:00-03:00`) / 1000) + 86_400;
+        const linhas: LinhaDeRelatorio[] = [];
+        let truncado = doCliente.length > DATASETS_POR_RELATORIO;
+        for (const dataset of doCliente.slice(0, DATASETS_POR_RELATORIO)) {
+          const idDoDataset = String(dataset.id);
+          const estatisticas = await lerPaginas(credencial, `${idDoDataset}/stats`, { aggregation: agregacao, start_time: String(inicioUnix), end_time: String(fimUnix) }, PAGINAS_DE_ESTATISTICAS);
+          if (!estatisticas.ok) {
+            linhas.push({ dataset_id: idDoDataset, dataset: curto(dataset.name), [nomeDaColuna]: '(indisponível: a plataforma recusou a leitura deste dataset)', quantidade: null });
+            continue;
+          }
+          truncado = truncado || estatisticas.value.truncado;
+          const totais = new Map<string, number>();
+          for (const bloco of estatisticas.value.itens) {
+            for (const item of lista(bloco.data).map(objeto)) {
+              const valor = String(item.value ?? '');
+              totais.set(valor, (totais.get(valor) ?? 0) + numero(item.count));
+            }
+          }
+          for (const [valor, quantidade] of [...totais.entries()].sort((a, b) => b[1] - a[1])) {
+            linhas.push({ dataset_id: idDoDataset, dataset: curto(dataset.name), ultimo_disparo: curto(dataset.last_fired_time), indisponivel: dataset.is_unavailable === true ? 'sim' : 'nao', [nomeDaColuna]: nomeSeguro(valor), quantidade });
+          }
+        }
+        return ok({ colunas: ['dataset_id', 'dataset', 'ultimo_disparo', 'indisponivel', nomeDaColuna, 'quantidade'], linhas: linhas.slice(0, limite), truncado: truncado || linhas.length > limite });
       }
 
       if (pedido.relatorio === 'conjuntos_detalhe') {

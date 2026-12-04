@@ -20,7 +20,7 @@ export type DependenciasDaMidia = {
   readonly cofre: Pick<CofreDeTokens, 'obterAcesso'>;
   readonly adAccounts: Pick<AdAccountRepository, 'findById' | 'listByOrganization'>;
   readonly avaliarGasto: AvaliadorDeGasto;
-  readonly contasDescobertas?: Pick<DiscoveredAccountRepository, 'listByConnection'>;
+  readonly contasDescobertas?: Pick<DiscoveredAccountRepository, 'listByConnection' | 'listByClient'>;
 };
 
 function paraContaDeMidia(conta: AdAccount): ContaDeMidia | null {
@@ -77,6 +77,7 @@ export function criarMidia(dependencias: DependenciasDaMidia): MidiaService {
     abrirCredencial,
     clientes: { google: criarGoogleAdsCliente(), meta: criarMetaAdsCliente(globalThis.fetch, (uso) => guarda.registrarUso('meta', uso)) },
     guarda,
+    datasetsDoCliente: async (organizationId, clienteId) => (await descobertas.listByClient(organizationId, clienteId)).filter((conta) => conta.platform === 'pixel').map((conta) => conta.externalId),
     audit: dependencias.audit,
     avaliarGasto: dependencias.avaliarGasto,
   });
