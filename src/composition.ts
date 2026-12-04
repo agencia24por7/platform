@@ -57,6 +57,8 @@ import { criarBrainDasFerramentas } from '@/modules/strategy/infrastructure/brai
 import { criarConversas } from '@/modules/conversas/infrastructure/criarConversas';
 import { ferramentasDeEspecialistas } from '@/modules/conversas/interface/especialistas';
 import { ferramentasDeClientes } from '@/modules/clients/interface/ferramentas';
+import { createCapacidadesService } from '@/modules/connections/application/capacidadesService';
+import { ferramentasDeCapacidades } from '@/modules/connections/interface/ferramentas';
 import { criarMercado } from '@/modules/market/infrastructure/criarMercado';
 import { createDestinoService } from '@/modules/clients/application/destinoService';
 import { createCulturaService } from '@/modules/brain/application/culturaService';
@@ -171,6 +173,7 @@ function build() {
     regras,
     ferramentas: [
       ...ferramentasDeClientes(clients),
+      ...ferramentasDeCapacidades(createCapacidadesService({ conexoes: connectionRepository, contas: discoveredAccounts })),
       ...ferramentasDoBrain(brain),
       ...ferramentasDeMidia(midia),
       ...ferramentasDeDados(dados),
