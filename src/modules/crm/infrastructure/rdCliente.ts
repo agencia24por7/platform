@@ -76,13 +76,13 @@ export function criarRdCliente(buscar: typeof fetch = globalThis.fetch): Cliente
       return ok(etapas);
     },
     async negociacoes(credencial, filtro) {
-      const consulta: Record<string, string> = { limit: String(filtro.limite), page: '1' };
+      const consulta: Record<string, string> = { limit: filtro.situacao === 'aberta' ? '200' : String(filtro.limite), page: '1' };
       if (filtro.situacao === 'ganha') consulta.win = 'true';
       if (filtro.situacao === 'perdida') consulta.win = 'false';
       if (filtro.etapaId) consulta.deal_stage_id = filtro.etapaId;
       const lido = await chamar(credencial, 'GET', 'deals', consulta);
       if (!lido.ok) return lido;
-      return ok(lista(objeto(lido.value).deals).map(resumir).filter((deal) => filtro.situacao !== 'aberta' || deal.situacao === 'aberta'));
+      return ok(lista(objeto(lido.value).deals).map(resumir).filter((deal) => filtro.situacao !== 'aberta' || deal.situacao === 'aberta').slice(0, filtro.limite));
     },
     async negociacao(credencial, id) {
       const lido = await chamar(credencial, 'GET', `deals/${id}`);

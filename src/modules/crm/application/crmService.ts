@@ -91,7 +91,8 @@ export function createCrmService(deps: CrmServiceDeps) {
     if (!funis.ok) return funis;
     const etapa = funis.value.find((candidata) => candidata.id === etapaId);
     if (!etapa) return err(failure('validation', 'Etapa não encontrada no RD Station. Use crm_listar_etapas.'));
-    if (negociacao.funilId && etapa.funilId !== negociacao.funilId) return err(failure('validation', 'A etapa é de outro funil que a da negociação.'));
+    if (!negociacao.funilId) return err(failure('validation', 'Não foi possível confirmar o funil da negociação; nada foi aplicado.'));
+    if (etapa.funilId !== negociacao.funilId) return err(failure('validation', 'A etapa é de outro funil que a da negociação.'));
     return ok(etapa);
   }
 
@@ -118,6 +119,7 @@ export function createCrmService(deps: CrmServiceDeps) {
       if (!negociacao.ok) return negociacao;
       return ok(previaBase(entrada.clienteId, negociacao.value, 'Criar tarefa no RD Station', [
         { campo: 'tarefa', antes: null, depois: `${entrada.tipo}: ${entrada.assunto.trim()} em ${entrada.data} ${entrada.hora}` },
+        ...(entrada.notas ? [{ campo: 'notas', antes: null, depois: entrada.notas.trim() }] : []),
       ]));
     },
 
@@ -187,7 +189,10 @@ export function createCrmService(deps: CrmServiceDeps) {
       const feita = concluida(await deps.cliente.mudarEtapa(contexto.value.credencial, entrada.negociacaoId, etapa.value.id));
       if (!feita.ok) return feita;
       const depois = await deps.cliente.negociacao(contexto.value.credencial, entrada.negociacaoId);
-      if (!depois.ok || depois.value.etapaId !== etapa.value.id) return err(NAO_CONFIRMADO);
+      if (!depois.ok || depois.value.etapaId !== etapa.value.id) {
+        await registrar(escopo, contexto.value, 'crm.negociacao.etapa_nao_confirmada', { negociacaoId: entrada.negociacaoId });
+        throw new DesfechoDesconhecidoNoCrm(NAO_CONFIRMADO.message);
+      }
       const auditoriaRegistrada = await registrar(escopo, contexto.value, 'crm.negociacao.etapa_alterada', { negociacaoId: entrada.negociacaoId, etapaAntes: negociacao.value.etapa, etapaDepois: etapa.value.nome });
       return ok({ aplicado: true, auditoriaRegistrada, etapa: etapa.value.nome });
     },
@@ -214,7 +219,10 @@ export function createCrmService(deps: CrmServiceDeps) {
       const feita = concluida(await deps.cliente.marcarResultado(contexto.value.credencial, entrada.negociacaoId, { ganha: entrada.resultado === 'ganha', motivoDaPerdaId: entrada.motivoDaPerdaId }));
       if (!feita.ok) return feita;
       const depois = await deps.cliente.negociacao(contexto.value.credencial, entrada.negociacaoId);
-      if (!depois.ok || depois.value.situacao !== entrada.resultado) return err(NAO_CONFIRMADO);
+      if (!depois.ok || depois.value.situacao !== entrada.resultado) {
+        await registrar(escopo, contexto.value, 'crm.negociacao.resultado_nao_confirmado', { negociacaoId: entrada.negociacaoId, resultado: entrada.resultado });
+        throw new DesfechoDesconhecidoNoCrm(NAO_CONFIRMADO.message);
+      }
       const auditoriaRegistrada = await registrar(escopo, contexto.value, 'crm.negociacao.resultado_marcado', { negociacaoId: entrada.negociacaoId, resultado: entrada.resultado });
       return ok({ aplicado: true, auditoriaRegistrada, situacao: depois.value.situacao });
     },

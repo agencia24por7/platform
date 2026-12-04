@@ -26,9 +26,10 @@ export function criarCrm(dependencias: {
     },
     async abrirCredencial(conta) {
       const acesso = await dependencias.cofre.obterAcesso({ organizationId: conta.organizationId, connectionId: conta.connectionId });
+      if (acesso.ok && acesso.value.tipo !== 'query') return err(failure('forbidden', 'A conexão do RD Station por OAuth não serve ao CRM: ligue pela chave de API.'));
       if (acesso.ok) return ok({ token: acesso.value.token });
       return err(
-        A_REAUTORIZAR.includes(acesso.error)
+        A_REAUTORIZAR.includes((acesso as { error: FalhaDoCofre }).error)
           ? failure('forbidden', 'A conexão do RD Station precisa ser reconectada.')
           : failure('unavailable', 'Não foi possível abrir a credencial do RD Station agora.'),
       );

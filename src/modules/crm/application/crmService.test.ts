@@ -86,9 +86,8 @@ describe('crm: escrita', () => {
     const aplicada = await ok1.servico.aplicarMudarEtapa(escopo(), { clienteId: CLIENTE, negociacaoId: ID, etapaId: ETAPA_B }, previa.value);
     assert.ok(aplicada.ok);
     const naoMudou = montar();
-    const r = await naoMudou.servico.aplicarMudarEtapa(escopo(), { clienteId: CLIENTE, negociacaoId: ID, etapaId: ETAPA_B });
-    assert.equal(r.ok, false);
-    assert.deepEqual(naoMudou.auditoria, []);
+    await assert.rejects(naoMudou.servico.aplicarMudarEtapa(escopo(), { clienteId: CLIENTE, negociacaoId: ID, etapaId: ETAPA_B }), DesfechoDesconhecidoNoCrm);
+    assert.deepEqual(naoMudou.auditoria, ['crm.negociacao.etapa_nao_confirmada']);
   });
 
   it('etapa: estado diferente do da prévia aprovada não aplica', async () => {
@@ -103,12 +102,17 @@ describe('crm: escrita', () => {
     const certo = montar({ depois: { situacao: 'ganha' } });
     assert.ok((await certo.servico.aplicarResultado(escopo(), { clienteId: CLIENTE, negociacaoId: ID, resultado: 'ganha' })).ok);
     const errado = montar();
-    assert.equal((await errado.servico.aplicarResultado(escopo(), { clienteId: CLIENTE, negociacaoId: ID, resultado: 'ganha' })).ok, false);
+    await assert.rejects(errado.servico.aplicarResultado(escopo(), { clienteId: CLIENTE, negociacaoId: ID, resultado: 'ganha' }), DesfechoDesconhecidoNoCrm);
+    assert.deepEqual(errado.auditoria, ['crm.negociacao.resultado_nao_confirmado']);
     assert.equal((await montar().servico.preverResultado(escopo(), { clienteId: CLIENTE, negociacaoId: ID, resultado: 'ganha', motivoDaPerdaId: ETAPA_A })).ok, false);
   });
 
-  it('plataforma que não confirma a escrita vira desfecho desconhecido', () => {
-    assert.ok(new DesfechoDesconhecidoNoCrm('x') instanceof Error);
+  it('etapa em negociação sem funil conhecido é recusada, e a prévia da tarefa mostra as notas', async () => {
+    const semFunil = montar({ negociacao: { funilId: null } });
+    assert.equal((await semFunil.servico.preverMudarEtapa(escopo(), { clienteId: CLIENTE, negociacaoId: ID, etapaId: ETAPA_B })).ok, false);
+    const t = await montar().servico.preverTarefa(escopo(), { clienteId: CLIENTE, negociacaoId: ID, assunto: 'Ligar', tipo: 'call', data: new Date(Date.now() + 86_400_000).toISOString().slice(0, 10), hora: '09:30', notas: 'texto das notas' });
+    assert.ok(t.ok);
+    assert.ok(t.value.mudancas.some((m) => m.campo === 'notas' && m.depois === 'texto das notas'));
   });
 });
 

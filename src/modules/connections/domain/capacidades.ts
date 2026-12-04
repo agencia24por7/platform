@@ -16,7 +16,7 @@ const LEITURA_DO_WAREHOUSE = ['dados_catalogo', 'dados_consultar'] as const;
 const LEITURA_DE_MIDIA = ['midia_listar_contas', 'midia_listar_campanhas', 'midia_relatorio_ao_vivo'] as const;
 const ESCRITA_DE_MIDIA = ['midia_pausar_ou_retomar', 'midia_mudar_orcamento_diario', 'midia_criar_campanha_pausada'] as const;
 
-type Conexao = Pick<Connection, 'platform' | 'label' | 'scopes' | 'status' | 'versaoDoToken'>;
+type Conexao = Pick<Connection, 'platform' | 'grantType' | 'scopes' | 'status' | 'versaoDoToken'>;
 
 function situacaoDe(conexao: Conexao): CapacidadeDaConexao['situacao'] {
   if (conexao.status === 'revoked') return 'revogada';
@@ -29,7 +29,7 @@ function semFerramentaAoVivo(plataforma: string): readonly string[] {
 
 export function capacidadesDaConexao(conexao: Conexao): CapacidadeDaConexao {
   const situacao = situacaoDe(conexao);
-  const base = { plataforma: conexao.platform, conexao: conexao.label, situacao };
+  const base = { plataforma: conexao.platform, conexao: conexao.platform, situacao };
   if (situacao !== 'ok') {
     return { ...base, le: false, escreve: false, ferramentas: [], falta: [situacao === 'revogada' ? 'A autorização foi revogada: conectar de novo.' : 'Reautorizar a conexão.'] };
   }
@@ -58,6 +58,9 @@ export function capacidadesDaConexao(conexao: Conexao): CapacidadeDaConexao {
     case 'pixel':
       return { ...base, le: true, escreve: false, ferramentas: [...LEITURA_DO_WAREHOUSE, 'midia_relatorio_ao_vivo (eventos_do_dataset, na Meta)'], falta: ['Envio de eventos (API de Conversões) ainda não tem ferramenta.'] };
     case 'rdstation':
+      if (conexao.grantType !== 'api_key') {
+        return { ...base, le: false, escreve: false, ferramentas: [], falta: ['A conexão do RD Station por OAuth não serve ao CRM: ligar pela chave de API.'] };
+      }
       return {
         ...base,
         le: true,

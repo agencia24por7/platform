@@ -6,7 +6,7 @@ const { capacidadesDaConexao } = await import('./capacidades.ts');
 const { createCapacidadesService } = await import('../application/capacidadesService.ts');
 const { ferramentasDeCapacidades } = await import('../interface/ferramentas.ts');
 
-const base = { label: 'Conta', status: 'active', versaoDoToken: 1 } as const;
+const base = { grantType: 'oauth_user', status: 'active', versaoDoToken: 1 } as const;
 
 describe('capacidades da conexão', () => {
   it('Meta só com ads_read lê e diz o que falta para escrever', () => {
@@ -38,14 +38,15 @@ describe('capacidades da conexão', () => {
   });
 
   it('RD Station lê e escreve pelas ferramentas crm_', () => {
-    const c = capacidadesDaConexao({ ...base, platform: 'rdstation', scopes: [] });
+    const c = capacidadesDaConexao({ ...base, grantType: 'api_key', platform: 'rdstation', scopes: [] });
     assert.equal(c.escreve, true);
     assert.ok(c.ferramentas.includes('crm_marcar_resultado'));
+    assert.equal(capacidadesDaConexao({ ...base, platform: 'rdstation', scopes: [] }).escreve, false);
   });
 });
 
 describe('plataformas_capacidades', () => {
-  const conexao = { ...base, id: 'n1', platform: 'meta', scopes: ['ads_read'] };
+  const conexao = { ...base, id: 'n1', platform: 'meta', scopes: ['ads_read'], label: 'Conta · abcd…wxyz' };
   const servico = createCapacidadesService({
     conexoes: { list: async () => [conexao as never] },
     contas: { listByClient: async (_org: string, clienteId: string) => (clienteId === 'k1' ? [{ connectionId: 'n1' }, { connectionId: 'n1' }, { connectionId: 'outra' }] : []) as never },
@@ -57,6 +58,7 @@ describe('plataformas_capacidades', () => {
     const r = await servico.doCliente('o1', 'k1');
     assert.equal(r.plataformas.length, 1);
     assert.equal(r.plataformas[0]!.contas, 2);
+    assert.ok(!JSON.stringify(r).includes('abcd'));
   });
 
   it('cliente fora do recorte da pessoa é recusado', async () => {
