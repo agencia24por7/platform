@@ -28,7 +28,9 @@ export function falhaDeValidacao(mensagem: string | null, credencial: Credencial
   return failure('validation', resumo ? `A plataforma recusou a mudança: ${resumo}` : 'A plataforma recusou a mudança.');
 }
 
-export type ResultadoHttp = { readonly status: number; readonly corpo: unknown };
+export type ResultadoHttp = { readonly status: number; readonly corpo: unknown; readonly cabecalhos: Readonly<Record<string, string>> };
+
+const CABECALHOS_DE_USO = ['x-app-usage', 'x-business-use-case-usage', 'x-ad-account-usage', 'retry-after'];
 
 export async function chamarJson(
   buscar: typeof fetch,
@@ -44,7 +46,12 @@ export async function chamarJson(
       signal: AbortSignal.timeout(PRAZO_DA_CHAMADA_MS),
     });
     const texto = await resposta.text();
-    return { status: resposta.status, corpo: texto ? JSON.parse(texto) : null };
+    const cabecalhos: Record<string, string> = {};
+    for (const nome of CABECALHOS_DE_USO) {
+      const valor = resposta.headers?.get?.(nome);
+      if (typeof valor === 'string') cabecalhos[nome] = valor;
+    }
+    return { status: resposta.status, corpo: texto ? JSON.parse(texto) : null, cabecalhos };
   } catch {
     return null;
   }

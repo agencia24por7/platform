@@ -92,6 +92,8 @@ async function vincular(tx: TenantSession, organizationId: string, conversaId: s
 
 class VinculoRecusado extends Error {}
 
+const JANELA_DOS_AUMENTOS_MS = 72 * 3_600_000;
+
 export function createConversasRepository(): ConversasRepository {
   return {
     async criar(input) {
@@ -192,13 +194,32 @@ export function createConversasRepository(): ConversasRepository {
       });
     },
 
-    async proporAcao(nova) {
+    async proporAcao(nova, verificarAumentoAutomatico) {
       return withTenant(nova.organizationId, async (tx) => {
+        let automatica = nova.automatica;
+        if (automatica && verificarAumentoAutomatico) {
+          await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`agente-aumento:${nova.clienteId}`}, 0))`;
+          const desde = new Date(Date.now() - JANELA_DOS_AUMENTOS_MS);
+          const campanhaId = typeof nova.entrada.campanhaId === 'string' ? nova.entrada.campanhaId : null;
+          const somas = (await tx`
+            SELECT
+              COALESCE(SUM(aumento), 0)::float8 AS cliente,
+              COALESCE(SUM(aumento) FILTER (WHERE campanha = ${campanhaId}), 0)::float8 AS campanha
+            FROM (
+              SELECT GREATEST((preview #>> '{impactoFinanceiro,depoisPorDia}')::numeric - COALESCE((preview #>> '{impactoFinanceiro,antesPorDia}')::numeric, 0), 0) AS aumento,
+                     input ->> 'campanhaId' AS campanha
+                FROM core.agent_actions
+               WHERE client_id = ${nova.clienteId} AND created_at >= ${desde}
+                 AND ((automatic AND status IN ('pendente', 'executando', 'executada')) OR status IN ('executando', 'executada'))
+                 AND jsonb_typeof(preview #> '{impactoFinanceiro}') = 'object'
+            ) recentes`) as unknown as { cliente: number; campanha: number }[];
+          automatica = await verificarAumentoAutomatico({ cliente: Number(somas[0]?.cliente ?? 0), campanha: Number(somas[0]?.campanha ?? 0) });
+        }
         const linhas = (await tx`
           INSERT INTO core.agent_actions
             (conversation_id, organization_id, client_id, tool, tool_class, input, preview, automatic, requested_by, request_id)
           VALUES (${nova.conversaId}, ${nova.organizationId}, ${nova.clienteId}, ${nova.ferramenta}, ${nova.classe},
-                  ${tx.json(nova.entrada as never)}, ${tx.json(nova.previa as never)}, ${nova.automatica}, ${nova.solicitadaPor}, ${nova.requestId})
+                  ${tx.json(nova.entrada as never)}, ${tx.json(nova.previa as never)}, ${automatica}, ${nova.solicitadaPor}, ${nova.requestId})
           RETURNING *`) as unknown as AcaoRow[];
         return acao(linhas[0]!);
       });

@@ -5,6 +5,7 @@ import type { AdAccountRepository } from '@/modules/connections/infrastructure/a
 import type { CofreDeTokens } from '@/modules/tokens/application/cofreDeTokens';
 import { provaDoSegredoDaMeta } from '@/modules/tokens/infrastructure/criarModuloDeTokens';
 import { env } from '@/shared/config/env';
+import { criarGuardaDeApi } from '../application/guardaDeApi.ts';
 import { createMidiaService, type MidiaService } from '../application/midiaService.ts';
 import type { AvaliadorDeGasto, LeitorDeContas } from '../application/portas.ts';
 import type { ContaDeMidia } from '../domain/midia.ts';
@@ -69,10 +70,13 @@ export function criarMidia(dependencias: DependenciasDaMidia): MidiaService {
     },
   });
 
+  const guarda = criarGuardaDeApi();
+
   return createMidiaService({
     contas: criarLeitorDeContas(dependencias.adAccounts),
     abrirCredencial,
-    clientes: { google: criarGoogleAdsCliente(), meta: criarMetaAdsCliente() },
+    clientes: { google: criarGoogleAdsCliente(), meta: criarMetaAdsCliente(globalThis.fetch, (uso) => guarda.registrarUso('meta', uso)) },
+    guarda,
     audit: dependencias.audit,
     avaliarGasto: dependencias.avaliarGasto,
   });

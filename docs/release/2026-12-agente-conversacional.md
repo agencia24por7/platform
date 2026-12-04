@@ -12,12 +12,18 @@ Acompanha o merge `dev` → `main` que carregar o agente da conversa. Segue o AD
 - Segredo `google-ads-developer-token` no Secret Manager (Terraform), lido pelo startup da VM e por `completar-env.sh` a cada deploy, sem reiniciar a VM.
 - A aba Estratégia e as telas de plano saem; `/clientes/[id]/estrategia/**` redireciona para `/chat`. Os planos existentes continuam no banco e são lidos pelas ferramentas `estrategia_*`. O pipeline do worker e a configuração de comitês em `/config` não mudam.
 
+- **Modo automático com aumento dentro do teto (ADR 0085)**: aumento de orçamento de até 30% é aplicado sem perguntar quando gasto real recente + aumentos automáticos de 24 h + o aumento cabem no teto do cliente; o aviso de escrita sobe para a versão 2 e todo operador aceita de novo.
+- **Leitura ao vivo das plataformas (ADR 0086)**: `midia_relatorio_ao_vivo` lê relatórios de catálogo direto do Google Ads (GAQL fixo) e da Meta (insights com recorte, conjuntos com segmentação, criativos), com guarda de cota por conta, minuto, pergunta e dia, cache de dois minutos e pausa quando a plataforma pede (inclui os cabeçalhos de uso da Meta). Primeira consulta real de cada relatório deve ser acompanhada.
+- **Dados do warehouse (ADR 0084)**: ferramentas `dados_catalogo` e `dados_consultar` leem 51 views do `tria_dw`, só nos clientes que a pessoa alcança, só visão da equipe. A conta da VM precisa de `bigquery.jobs.create` e leitura em `tria_dw` (conferir no primeiro uso).
+
 ## Migrações (aditivas, nenhuma entra em `db/corte-gate.txt`)
 
 - `0160_agente_conversas`: cria `core.agent_conversations`, `core.agent_conversation_clients`, `core.agent_messages`, `core.agent_actions` e `core.agent_settings`, com RLS forçada, grants por coluna e o gatilho de transição da ação.
 - `0161_agente_aviso_de_escrita`: cria `core.agent_write_consents` (aceite por pessoa e versão do aviso; a pessoa só lê e grava o próprio; o app não atualiza nem apaga).
 
-Nenhuma tabela existente muda.
+- `0162_agente_aumentos_automaticos_da_organizacao`: uma política de leitura em `core.agent_actions` (ações automáticas em curso ou aplicadas, no recorte de clientes de quem lê), usada para somar aumentos de gasto entre autores (ADR 0085).
+
+Nenhuma tabela existente muda; a 0162 só acrescenta uma política.
 
 ## Infra (Terraform, `infra.yml` no merge em `main`)
 

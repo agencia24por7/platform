@@ -12,14 +12,14 @@ import {
 import { failure, type Failure } from '@/shared/result/failure';
 import { err, ok, type Result } from '@/shared/result/result';
 import { acaoVencida, type Acao } from '../domain/conversa.ts';
-import type { AvaliadorDeAutonomia, ConversasRepository, Relogio } from './portas.ts';
+import type { AvaliadorDeAutonomia, BaseDeGasto, ConversasRepository, Relogio, VerificacaoDeAumento } from './portas.ts';
 
 export type ResultadoDaSubmissao =
   | { readonly estado: 'aguardando_confirmacao'; readonly acao: Acao; readonly motivoDaConfirmacao: string }
   | { readonly estado: 'aplicada'; readonly acao: Acao; readonly resultado: unknown };
 
 export type PortaoDeAcoes = {
-  submeter(ferramenta: FerramentaRegistrada, entrada: unknown, escopo: EscopoDoAgente, modoAutomatico: boolean): Promise<Result<ResultadoDaSubmissao, Failure>>;
+  submeter(ferramenta: FerramentaRegistrada, entrada: unknown, escopo: EscopoDoAgente, modoAutomatico: boolean, permiteAumentoAutomatico?: boolean): Promise<Result<ResultadoDaSubmissao, Failure>>;
   confirmar(acaoId: string, escopo: EscopoDoAgente): Promise<Result<Acao, Failure>>;
   recusar(acaoId: string, escopo: EscopoDoAgente): Promise<Result<Acao, Failure>>;
 };
@@ -33,7 +33,12 @@ const DESFECHO_DESCONHECIDO = 'A plataforma não confirmou o resultado. Confira 
 const DESFECHO_MAXIMO = 2_000;
 
 const MOTIVO_SEM_MODO_AUTOMATICO = 'A organização pede confirmação para toda ação que altera conta.';
-const MOTIVO_DE_GASTO = 'Ação que aumenta ou pode aumentar o gasto sempre pede confirmação, mesmo no modo automático.';
+const MOTIVO_DO_AUMENTO_COM_TERCEIROS = 'Neste turno o agente leu dados de terceiros (Brain, dados das plataformas ou especialista); aumento de gasto precisa da sua confirmação.';
+const MOTIVO_DO_AUMENTO_SEM_BASE = 'Aumento de gasto precisa de confirmação: não foi possível somar o gasto real recente do cliente ao aumento.';
+const MOTIVO_DO_AUMENTO_GRANDE = 'Aumento de gasto acima de 30% do valor atual sempre pede confirmação.';
+const MOTIVO_DO_AUMENTO_SEM_REFERENCIA = 'Aumento de gasto sem valor anterior conhecido, retomada e campanha nova sempre pedem confirmação.';
+const MOTIVO_DO_AUMENTO_ACIMA_DO_TETO = 'Somado ao gasto real recente e aos aumentos das últimas 72 horas (da campanha e do cliente), este aumento passaria do teto do cliente ou de 30% sobre o valor de partida da campanha.';
+const AUMENTO_AUTOMATICO_MAXIMO = 0.3;
 const MOTIVO_SEM_VALIDACAO = 'A plataforma não validou a mudança antes; confirme olhando a prévia.';
 
 function sobeOGasto(previa: PreviaDaAcao): number | null {
@@ -51,6 +56,7 @@ export function createPortaoDeAcoes(deps: {
   readonly repositorio: Pick<ConversasRepository, 'proporAcao' | 'acao' | 'mudarEstadoDaAcao'>;
   readonly registro: Pick<RegistroDeFerramentas, 'porNome'>;
   readonly avaliarAutonomia: AvaliadorDeAutonomia;
+  readonly baseDeGasto?: BaseDeGasto;
   readonly audit: AuditRecorder;
   readonly relogio?: Relogio;
 }): PortaoDeAcoes {
@@ -70,7 +76,34 @@ export function createPortaoDeAcoes(deps: {
     });
   }
 
-  async function motivoParaConfirmar(previa: PreviaDaAcao, escopo: EscopoDoAgente, modoAutomatico: boolean): Promise<Result<string | null, Failure>> {
+  type DecisaoDeConfirmacao = { readonly motivo: string | null; readonly verificarAumento?: VerificacaoDeAumento };
+
+  async function aumentoDentroDoTeto(previa: PreviaDaAcao, escopo: EscopoDoAgente, gasto: number | null, permiteAumentoAutomatico: boolean): Promise<Result<DecisaoDeConfirmacao, Failure>> {
+    const impacto = previa.impactoFinanceiro;
+    if (!deps.baseDeGasto || gasto === null || !impacto || impacto.antesPorDia === null || impacto.antesPorDia <= 0) return ok({ motivo: MOTIVO_DO_AUMENTO_SEM_REFERENCIA });
+    if (!previa.validadaNaPlataforma) return ok({ motivo: MOTIVO_SEM_VALIDACAO });
+    if (!permiteAumentoAutomatico) return ok({ motivo: MOTIVO_DO_AUMENTO_COM_TERCEIROS });
+    const incremento = gasto - impacto.antesPorDia;
+    if (incremento <= 0 || incremento / impacto.antesPorDia > AUMENTO_AUTOMATICO_MAXIMO) return ok({ motivo: MOTIVO_DO_AUMENTO_GRANDE });
+    const base = await deps.baseDeGasto({ organizationId: escopo.organizationId, clienteId: previa.clienteId, moeda: impacto.moeda });
+    if (base === null || !Number.isFinite(base)) return ok({ motivo: MOTIVO_DO_AUMENTO_SEM_BASE });
+    return ok({
+      motivo: null,
+      verificarAumento: async (recentes) => {
+        const original = impacto.antesPorDia! - recentes.campanha;
+        if (original <= 0 || (recentes.campanha + incremento) / original > AUMENTO_AUTOMATICO_MAXIMO) return false;
+        const projetado = await deps.avaliarAutonomia({
+          organizationId: escopo.organizationId,
+          clienteId: previa.clienteId,
+          moeda: impacto.moeda,
+          gastoPorDia: base + recentes.cliente + incremento,
+        });
+        return projetado.veredito === 'dentro_do_limite';
+      },
+    });
+  }
+
+  async function motivoParaConfirmar(previa: PreviaDaAcao, escopo: EscopoDoAgente, modoAutomatico: boolean, permiteAumentoAutomatico: boolean): Promise<Result<DecisaoDeConfirmacao, Failure>> {
     const gasto = sobeOGasto(previa);
     if (gasto !== null) {
       const avaliacao = await deps.avaliarAutonomia({
@@ -80,12 +113,12 @@ export function createPortaoDeAcoes(deps: {
         gastoPorDia: gasto,
       });
       if (avaliacao.veredito === 'bloqueada') return err(failure('forbidden', `Ação bloqueada pelos limites do cliente: ${avaliacao.motivo}.`));
-      if (avaliacao.veredito === 'sem_limite') return ok(`O cliente não tem limite de gasto vigente para comparar (${avaliacao.motivo}).`);
+      if (avaliacao.veredito === 'sem_limite') return ok({ motivo: `O cliente não tem limite de gasto vigente para comparar (${avaliacao.motivo}).` });
     }
-    if (!modoAutomatico) return ok(MOTIVO_SEM_MODO_AUTOMATICO);
-    if (previa.podeAumentarGasto || gasto !== null) return ok(MOTIVO_DE_GASTO);
-    if (!previa.validadaNaPlataforma) return ok(MOTIVO_SEM_VALIDACAO);
-    return ok(null);
+    if (!modoAutomatico) return ok({ motivo: MOTIVO_SEM_MODO_AUTOMATICO });
+    if (previa.podeAumentarGasto || gasto !== null) return aumentoDentroDoTeto(previa, escopo, gasto, permiteAumentoAutomatico);
+    if (!previa.validadaNaPlataforma) return ok({ motivo: MOTIVO_SEM_VALIDACAO });
+    return ok({ motivo: null });
   }
 
   async function aplicar(acao: Acao, ferramenta: FerramentaRegistrada, escopo: EscopoDoAgente): Promise<Result<{ acao: Acao; resultado: unknown }, Failure>> {
@@ -111,7 +144,7 @@ export function createPortaoDeAcoes(deps: {
   }
 
   return {
-    async submeter(ferramenta, entrada, escopo, modoAutomatico) {
+    async submeter(ferramenta, entrada, escopo, modoAutomatico, permiteAumentoAutomatico = false) {
       if (!escopo.ator) return err(SEM_ATOR);
       if (!alteraConta(ferramenta)) return err(failure('validation', 'Ferramenta de leitura não passa pelo portão.'));
 
@@ -119,8 +152,8 @@ export function createPortaoDeAcoes(deps: {
       if (!previa.ok) return previa;
       if (!clienteNoEscopo(escopo, previa.value.clienteId)) return err(ACAO_NAO_ENCONTRADA);
 
-      const motivo = await motivoParaConfirmar(previa.value, escopo, modoAutomatico);
-      if (!motivo.ok) return motivo;
+      const decisao = await motivoParaConfirmar(previa.value, escopo, modoAutomatico, permiteAumentoAutomatico);
+      if (!decisao.ok) return decisao;
 
       const acao = await deps.repositorio.proporAcao({
         organizationId: escopo.organizationId,
@@ -130,13 +163,13 @@ export function createPortaoDeAcoes(deps: {
         classe: ferramenta.classe as Acao['classe'],
         entrada: { ...(previa.value.entradaParaAplicar ?? (entrada as Record<string, unknown>)) },
         previa: previa.value,
-        automatica: motivo.value === null,
+        automatica: decisao.value.motivo === null,
         solicitadaPor: escopo.ator.userId,
         requestId: escopo.requestId,
-      });
+      }, decisao.value.verificarAumento);
       await auditar(acao, escopo, 'agente.acao.proposta');
 
-      if (motivo.value !== null) return ok({ estado: 'aguardando_confirmacao', acao, motivoDaConfirmacao: motivo.value });
+      if (!acao.automatica) return ok({ estado: 'aguardando_confirmacao', acao, motivoDaConfirmacao: decisao.value.motivo ?? MOTIVO_DO_AUMENTO_ACIMA_DO_TETO });
 
       const aplicada = await aplicar(acao, ferramenta, escopo);
       if (!aplicada.ok) return aplicada;
