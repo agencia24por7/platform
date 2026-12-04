@@ -45,6 +45,7 @@ const MENSAGEM_INVALIDA = failure('validation', `A mensagem precisa ter entre 1 
 const FALHA_GENERICA_DE_FERRAMENTA = { erro: 'A ferramenta não pôde ser executada agora.' } as const;
 const LIMITE_DE_FERRAMENTAS = { erro: 'Limite de chamadas de ferramenta deste turno atingido: responda com o que já foi lido.' } as const;
 export const ACOES_AUTOMATICAS_POR_TURNO = 5;
+const GRUPOS_COM_DADOS_DE_TERCEIROS: readonly string[] = ['dados', 'brain', 'especialistas'];
 const SEM_PERMISSAO_DE_ESCRITA = {
   erro: 'Esta pessoa ainda não pode alterar contas de anúncio: falta o papel de operador ou o aceite do aviso de escrita na tela do agente. Diga isso a ela.',
 } as const;
@@ -85,6 +86,7 @@ export function createAgenteDaConversa(deps: {
   function ferramentasDoTurno(pedido: PedidoDeTurno, modoAutomatico: boolean, usadas: FerramentaUsada[], emAndamento: Set<Promise<unknown>>): readonly FerramentaDoPedido[] {
     let chamadas = 0;
     let aplicadasSozinhas = 0;
+    let leuDadosDeTerceiros = false;
 
     async function chamar(ferramenta: FerramentaRegistrada, entrada: unknown): Promise<{ readonly saida: unknown; readonly usada: FerramentaUsada }> {
       const base = { nome: ferramenta.nome, titulo: tituloDe(ferramenta) };
@@ -96,7 +98,7 @@ export function createAgenteDaConversa(deps: {
 
       const reservouVaga = modoAutomatico && aplicadasSozinhas < ACOES_AUTOMATICAS_POR_TURNO;
       if (reservouVaga) aplicadasSozinhas += 1;
-      const submetida = await deps.portao.submeter(ferramenta, entrada, pedido.escopo, reservouVaga);
+      const submetida = await deps.portao.submeter(ferramenta, entrada, pedido.escopo, reservouVaga, !leuDadosDeTerceiros);
       if (!submetida.ok) {
         const desconhecido = submetida.error.details?.desfecho === 'desconhecido';
         if (reservouVaga && !desconhecido) aplicadasSozinhas -= 1;
@@ -134,6 +136,7 @@ export function createAgenteDaConversa(deps: {
     }));
 
     async function executarUma(ferramenta: FerramentaRegistrada, entrada: unknown): Promise<unknown> {
+        if (GRUPOS_COM_DADOS_DE_TERCEIROS.includes(ferramenta.grupo as string)) leuDadosDeTerceiros = true;
         pedido.emitir({ tipo: 'ferramenta_iniciada', nome: ferramenta.nome, titulo: tituloDe(ferramenta) });
         try {
           const { saida, usada } = await chamar(ferramenta, entrada);

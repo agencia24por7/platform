@@ -152,7 +152,7 @@ describe('Conversas do agente no banco (0160)', { concurrency: false, skip: disp
     assert.match(recusa(() => comoApp(ids.orgA, ids.ana, `DELETE FROM core.agent_actions WHERE id = '${id}' RETURNING id;`)) ?? '', /permission denied/);
   });
 
-  it('soma dos aumentos automáticos do cliente: só os automáticos aplicados, na janela e do próprio autor', () => {
+  it('soma dos aumentos automáticos do cliente: só os automáticos em curso ou aplicados, na janela, de qualquer autor com acesso ao cliente', () => {
     const previa = (antes, depois) => JSON.stringify({ clienteId: ids.cliA1, titulo: 'Mudar orçamento', alvo: 'campanha', mudancas: [], impactoFinanceiro: { moeda: 'BRL', antesPorDia: antes, depoisPorDia: depois }, avisos: [], validadaNaPlataforma: true, podeAumentarGasto: true });
     const inserir = (quem, estado, automatica, impacto, criadaEm = 'now()') =>
       dono(`INSERT INTO core.agent_actions (conversation_id, organization_id, client_id, tool, tool_class, input, preview, status, automatic, requested_by, request_id, created_at)
@@ -171,14 +171,16 @@ describe('Conversas do agente no banco (0160)', { concurrency: false, skip: disp
         quem,
         `SELECT COALESCE(SUM(GREATEST((preview #>> '{impactoFinanceiro,depoisPorDia}')::numeric - COALESCE((preview #>> '{impactoFinanceiro,antesPorDia}')::numeric, 0), 0)), 0)::float8
            FROM core.agent_actions
-          WHERE client_id = '${ids.cliA1}' AND automatic AND status IN ('executando', 'executada') AND created_at >= now() - interval '24 hours'
+          WHERE client_id = '${ids.cliA1}' AND automatic AND status IN ('pendente', 'executando', 'executada') AND created_at >= now() - interval '24 hours'
             AND jsonb_typeof(preview #> '{impactoFinanceiro}') = 'object';`,
         clientes,
       );
-    assert.equal(Number(soma(ids.orgA, ids.ana)), 30 + 20 + 50);
-    assert.equal(Number(soma(ids.orgA, ids.bia)), 0);
+    assert.equal(Number(soma(ids.orgA, ids.ana)), 30 + 20 + 50 + 400);
+    assert.equal(Number(soma(ids.orgA, ids.bia)), 30 + 20 + 50 + 400);
     assert.equal(Number(soma(ids.orgB, ids.caio)), 0);
     assert.equal(Number(soma(ids.orgA, ids.ana, ids.cliA2)), 0);
+    assert.equal(comoApp(ids.orgA, ids.bia, `SELECT count(*) FROM core.agent_actions WHERE client_id = '${ids.cliA1}' AND NOT automatic;`), '0');
+    assert.equal(comoApp(ids.orgA, ids.bia, `SELECT count(*) FROM core.agent_actions WHERE client_id = '${ids.cliA1}' AND status = 'falhou';`), '0');
   });
 
   it('ação vencida não entra em execução', () => {

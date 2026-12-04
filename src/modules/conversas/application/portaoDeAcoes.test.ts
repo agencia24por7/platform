@@ -66,8 +66,9 @@ function montar(opcoes: { avaliacao?: AvaliacaoDeGasto; avaliar?: (gastoPorDia: 
   });
 
   const repositorio = {
-    async proporAcao(nova: NovaAcao): Promise<Acao> {
+    async proporAcao(nova: NovaAcao, verificar?: (acumulado: number) => Promise<boolean>): Promise<Acao> {
       sequencia += 1;
+      const automatica = nova.automatica && verificar ? await verificar(opcoes.acumulado ?? 0) : nova.automatica;
       const acao: Acao = {
         id: `66666666-6666-4666-8666-66666666666${sequencia}`,
         conversaId: nova.conversaId,
@@ -78,16 +79,13 @@ function montar(opcoes: { avaliacao?: AvaliacaoDeGasto; avaliar?: (gastoPorDia: 
         entrada: nova.entrada,
         previa: nova.previa,
         estado: 'pendente',
-        automatica: nova.automatica,
+        automatica,
         desfecho: null,
         criadaEm: new Date('2026-12-03T12:00:00Z'),
         venceEm: new Date('2026-12-03T12:30:00Z'),
       };
       acoes.set(acao.id, acao);
       return acao;
-    },
-    async aumentosAutomaticosDoCliente() {
-      return opcoes.acumulado ?? 0;
     },
     async acao(_organizationId: string, id: string) {
       return acoes.get(id) ?? null;
@@ -137,7 +135,7 @@ describe('portão de ações', () => {
 
   it('modo automático aplica aumento de até 30% quando gasto real, aumentos recentes e o aumento cabem no teto', async () => {
     const { portao, ferramenta, aplicadas, avaliadas, eventos } = montar({ base: 500, acumulado: 50 });
-    const submetida = await portao.submeter(ferramenta, { valor: 110 }, escopo(), true);
+    const submetida = await portao.submeter(ferramenta, { valor: 110 }, escopo(), true, true);
     assert.ok(submetida.ok);
     assert.equal(submetida.value.estado, 'aplicada');
     assert.equal(submetida.value.acao.automatica, true);
@@ -148,27 +146,46 @@ describe('portão de ações', () => {
 
   it('o aumento automático que somado passa do teto, ou acima de 30%, ou de valor desconhecido, pede confirmação', async () => {
     const acima = montar({ base: 500, acumulado: 400, avaliar: (gasto) => (gasto > 800 ? { veredito: 'bloqueada', motivo: 'passa do teto' } : { veredito: 'dentro_do_limite', motivo: 'ok' }) });
-    const a = await acima.portao.submeter(acima.ferramenta, { valor: 110 }, escopo(), true);
+    const a = await acima.portao.submeter(acima.ferramenta, { valor: 110 }, escopo(), true, true);
     assert.ok(a.ok && a.value.estado === 'aguardando_confirmacao');
     assert.match(a.value.estado === 'aguardando_confirmacao' ? a.value.motivoDaConfirmacao : '', /passaria do teto/);
 
     const grande = montar({ base: 500, previa: { impactoFinanceiro: { moeda: 'BRL', antesPorDia: 100, depoisPorDia: 140 } } });
-    const b = await grande.portao.submeter(grande.ferramenta, { valor: 140 }, escopo(), true);
+    const b = await grande.portao.submeter(grande.ferramenta, { valor: 140 }, escopo(), true, true);
     assert.ok(b.ok && b.value.estado === 'aguardando_confirmacao');
     assert.deepEqual(grande.aplicadas, []);
 
     const semAntes = montar({ base: 500, previa: { impactoFinanceiro: { moeda: 'BRL', antesPorDia: null, depoisPorDia: 110 } } });
-    const c = await semAntes.portao.submeter(semAntes.ferramenta, { valor: 110 }, escopo(), true);
+    const c = await semAntes.portao.submeter(semAntes.ferramenta, { valor: 110 }, escopo(), true, true);
     assert.ok(c.ok && c.value.estado === 'aguardando_confirmacao');
 
     const retomada = montar({ base: 500, previa: { impactoFinanceiro: { moeda: 'BRL', antesPorDia: 0, depoisPorDia: 100 } } });
-    const d = await retomada.portao.submeter(retomada.ferramenta, { valor: 100 }, escopo(), true);
+    const d = await retomada.portao.submeter(retomada.ferramenta, { valor: 100 }, escopo(), true, true);
     assert.ok(d.ok && d.value.estado === 'aguardando_confirmacao');
+  });
+
+  it('turno que leu dados de terceiros nunca aplica aumento sozinho, mas ainda aplica pausa e redução', async () => {
+    const { portao, ferramenta, aplicadas } = montar({ base: 500 });
+    const submetida = await portao.submeter(ferramenta, { valor: 110 }, escopo(), true, false);
+    assert.ok(submetida.ok && submetida.value.estado === 'aguardando_confirmacao');
+    assert.match(submetida.value.estado === 'aguardando_confirmacao' ? submetida.value.motivoDaConfirmacao : '', /dados de terceiros/);
+    assert.deepEqual(aplicadas, []);
+    const reducao = montar({ base: 500, previa: { impactoFinanceiro: { moeda: 'BRL', antesPorDia: 100, depoisPorDia: 80 }, podeAumentarGasto: false } });
+    const r = await reducao.portao.submeter(reducao.ferramenta, { valor: 80 }, escopo(), true, false);
+    assert.ok(r.ok && r.value.estado === 'aplicada');
+  });
+
+  it('o teto é conferido na mesma operação que grava a ação: se a soma estourar, a ação nasce pedindo confirmação', async () => {
+    const { portao, ferramenta, aplicadas, acoes } = montar({ base: 500, acumulado: 400, avaliar: (gasto) => (gasto > 800 ? { veredito: 'bloqueada', motivo: 'passa do teto' } : { veredito: 'dentro_do_limite', motivo: 'ok' }) });
+    const submetida = await portao.submeter(ferramenta, { valor: 110 }, escopo(), true, true);
+    assert.ok(submetida.ok && submetida.value.estado === 'aguardando_confirmacao');
+    assert.equal([...acoes.values()][0]!.automatica, false);
+    assert.deepEqual(aplicadas, []);
   });
 
   it('aumento sem validação da plataforma nunca é aplicado sozinho, mesmo com base e teto', async () => {
     const { portao, ferramenta, aplicadas } = montar({ base: 500, previa: { validadaNaPlataforma: false } });
-    const submetida = await portao.submeter(ferramenta, { valor: 110 }, escopo(), true);
+    const submetida = await portao.submeter(ferramenta, { valor: 110 }, escopo(), true, true);
     assert.ok(submetida.ok && submetida.value.estado === 'aguardando_confirmacao');
     assert.deepEqual(aplicadas, []);
   });

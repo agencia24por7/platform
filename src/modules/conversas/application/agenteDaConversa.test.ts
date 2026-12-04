@@ -55,7 +55,7 @@ type Roteiro = (ferramentas: readonly FerramentaDoPedido[], pedido: PedidoDeConv
 function montar(roteiro: Roteiro, opcoes: { anteriores?: readonly Mensagem[]; modoAutomatico?: boolean } = {}) {
   const gravadas: NovaMensagem[] = [];
   const eventos: EventoDoTurno[] = [];
-  const submetidas: { ferramenta: string; modoAutomatico: boolean }[] = [];
+  const submetidas: { ferramenta: string; modoAutomatico: boolean; permiteAumento?: boolean }[] = [];
   const pedidos: PedidoDeConversa[] = [];
 
   const registro = criarRegistroInterno([
@@ -68,6 +68,17 @@ function montar(roteiro: Roteiro, opcoes: { anteriores?: readonly Mensagem[]; mo
       entrada: z.object({ contaId: z.string() }).strict(),
       async executar(entrada) {
         return entrada.contaId === 'quebra' ? err(failure('not_found', 'Conta de anúncio não encontrada.')) : ok({ campanhas: 2 });
+      },
+    }),
+    definirFerramenta({
+      nome: 'dados_ler',
+      titulo: 'Ler dados',
+      grupo: 'dados',
+      descricao: 'Lê dados.',
+      classe: 'leitura',
+      entrada: z.object({}).strict(),
+      async executar() {
+        return ok({ linhas: [] });
       },
     }),
     definirFerramenta({
@@ -101,8 +112,8 @@ function montar(roteiro: Roteiro, opcoes: { anteriores?: readonly Mensagem[]; mo
     configuracao: { ler: async () => ({ modoAutomatico: opcoes.modoAutomatico === true }) },
     registro,
     portao: {
-      async submeter(ferramenta, _entrada, _escopo, modoAutomatico) {
-        submetidas.push({ ferramenta: ferramenta.nome, modoAutomatico });
+      async submeter(ferramenta, _entrada, _escopo, modoAutomatico, permiteAumento) {
+        submetidas.push({ ferramenta: ferramenta.nome, modoAutomatico, permiteAumento });
         return ok({ estado: 'aguardando_confirmacao' as const, acao, motivoDaConfirmacao: 'A organização pede confirmação.' });
       },
     },
@@ -151,7 +162,7 @@ describe('agente da conversa', () => {
       return 'A pausa aguarda a sua confirmação.';
     }, { modoAutomatico: true });
     await responder('Pause a campanha 1');
-    assert.deepEqual(submetidas, [{ ferramenta: 'conta_pausar', modoAutomatico: true }]);
+    assert.deepEqual(submetidas, [{ ferramenta: 'conta_pausar', modoAutomatico: true, permiteAumento: true }]);
     assert.ok(eventos.some((evento) => evento.tipo === 'acao'));
     assert.equal(gravadas[1]!.ferramentas[0]!.desfecho, 'aguardando_confirmacao');
   });
@@ -175,6 +186,17 @@ describe('agente da conversa', () => {
     assert.equal(resposta.ok, false);
     assert.equal(gravadas[1]!.papel, 'registro');
     assert.equal(gravadas[1]!.ferramentas[0]?.desfecho, 'aguardando_confirmacao');
+  });
+
+  it('depois de ler dado de terceiros no turno, o aumento automático deixa de ser permitido', async () => {
+    const { responder, submetidas } = montar(async (ferramentas) => {
+      await chamar(ferramentas, 'conta_pausar', { id: '1' });
+      await chamar(ferramentas, 'dados_ler', {});
+      await chamar(ferramentas, 'conta_pausar', { id: '2' });
+      return 'Feito.';
+    }, { modoAutomatico: true });
+    await responder('Pause e leia');
+    assert.deepEqual(submetidas.map((submissao) => submissao.permiteAumento), [true, false]);
   });
 
   it('quem não pode alterar contas não chega ao portão', async () => {

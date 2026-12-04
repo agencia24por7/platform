@@ -20,17 +20,19 @@ Um aumento de orçamento é aplicado sem perguntar **somente se todas** as condi
 4. **Teto somado, não isolado.** O gasto projetado do cliente em reais é `maior gasto diário real dos últimos 7 dias (warehouse, consolidado das plataformas)` + `aumentos automáticos executados para o cliente nas últimas 24 horas` + `este aumento`, e esse total, avaliado como o avaliador já faz (× 30 dias contra a regra de gasto vigente), precisa dar `dentro_do_limite`. A base exige pelo menos 3 dias de dados no warehouse na moeda da ação; sem base, sem regra de gasto vigente, moeda diferente de BRL ou erro ao ler qualquer parte, o resultado é confirmação.
 5. A verificação individual do ADR 0082 continua antes: ação que sozinha passa do teto é bloqueada, não só enviada a confirmação.
 
-Os aumentos automáticos acumulados vêm de `core.agent_actions` (ações `automatic`, em `executando` ou `executada`, nas últimas 24 horas, somando `depoisPorDia − antesPorDia` da prévia).
+6. **Turno com dado de terceiros não aumenta sozinho.** Se no turno o agente chamou qualquer ferramenta dos grupos `dados`, `brain` ou `especialistas` (texto que pessoas de fora podem ter escrito: UTM, termo de busca, conteúdo do Brain), o aumento de gasto daquele turno sempre pede confirmação. Pausa e redução continuam automáticas. Fecha o caminho "texto plantado induz aumento" para o fluxo que lê esses dados; nomes de campanha lidos da plataforma não entram nessa trava, porque toda ação sobre campanha precisa deles.
+7. **Soma serializada e de todos os autores.** A soma dos aumentos automáticos (ações `automatic` em `pendente`, `executando` ou `executada` nas últimas 24 horas, `depoisPorDia − antesPorDia` da prévia) e a gravação da ação acontecem na mesma transação, sob `pg_advisory_xact_lock` por cliente; se o total não couber no teto, a ação nasce `automatic = false` e pede confirmação. A migração 0162 acrescenta uma política de leitura que deixa quem alcança o cliente enxergar as ações automáticas em curso ou aplicadas dele, de qualquer autor, só para somar; as demais ações continuam visíveis só ao autor.
 
 ## Risco residual aceito
 
-- A soma das últimas 24 horas enxerga só as ações da própria pessoa (a RLS de `agent_actions` limita ao autor). Duas pessoas com modo automático no mesmo cliente podem somar aumentos que a outra não enxerga; a base de gasto real do warehouse cobre isso com atraso de até um dia. Quem liga o modo automático aceita isso.
+- A base de gasto vem do consolidado `vw_ads_diario`: plataforma sem dado coletado (por exemplo o cliente gasta no Google mas só a Meta tem coleta) subestima a base. Mitigação: base exige 3 dias de dados e usa o maior dia; limite de 30% por ação e cinco por turno. Fica como risco aceito até todas as plataformas de cada cliente estarem no warehouse.
+- Colegas com acesso ao cliente passam a ver, só para a soma, ações automáticas de outras pessoas (migração 0162).
 - Texto plantado em Brain, nome de campanha ou UTM pode induzir aumentos de até 30%, cinco por turno, até o teto do cliente, sem pergunta. Mitigações: limite de 30%, teto somado, base real, auditoria de cada ação como automática, aviso ao operador (versão 2 do aviso), e o modo continuar desligado por padrão.
 - A base de gasto vem do warehouse e depende da coleta; coleta atrasada derruba a base e o resultado é confirmação, não aplicação.
 
 ## Consequências
 
-- O aviso de escrita sobe para a versão 2 (ADR 0083 §2): todo operador aceita de novo antes de o agente escrever.
+- Migração 0162 (política de leitura aditiva). O aviso de escrita sobe para a versão 2 (ADR 0083 §2): todo operador aceita de novo antes de o agente escrever.
 - A explicação do botão do modo automático e a instrução do agente passam a dizer que aumento de até 30% dentro do teto é aplicado na hora.
 - Desligar o modo automático (`core.agent_settings`) devolve todos os aumentos à confirmação, sem deploy.
 
