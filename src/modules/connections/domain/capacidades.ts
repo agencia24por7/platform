@@ -58,7 +58,13 @@ export function capacidadesDaConexao(conexao: Conexao): CapacidadeDaConexao {
     case 'pixel':
       return { ...base, le: true, escreve: false, ferramentas: [...LEITURA_DO_WAREHOUSE, 'midia_relatorio_ao_vivo (eventos_do_dataset, na Meta)'], falta: ['Envio de eventos (API de Conversões) ainda não tem ferramenta.'] };
     case 'rdstation':
-      return { ...base, le: true, escreve: false, ferramentas: [...LEITURA_DO_WAREHOUSE], falta: semFerramentaAoVivo('RD Station') };
+      return {
+        ...base,
+        le: true,
+        escreve: true,
+        ferramentas: [...LEITURA_DO_WAREHOUSE, 'crm_listar_etapas', 'crm_listar_negociacoes', 'crm_criar_tarefa', 'crm_anotar', 'crm_mudar_etapa', 'crm_marcar_resultado'],
+        falta: ['A escrita depende de a chave de API do RD Station ter permissão; se o RD recusar, o agente avisa. Criar negociação não há: exigiria dado de contato.'],
+      };
     case 'ga4':
     case 'searchconsole':
     case 'youtube':

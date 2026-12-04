@@ -31,12 +31,16 @@ describe('capacidades da conexão', () => {
     assert.equal(revogada.le || revogada.escreve, false);
   });
 
-  it('RD e GA4 leem só pelo warehouse e dizem que falta ferramenta ao vivo', () => {
-    for (const platform of ['rdstation', 'ga4'] as const) {
-      const c = capacidadesDaConexao({ ...base, platform, scopes: [] });
-      assert.deepEqual(c.ferramentas, ['dados_catalogo', 'dados_consultar']);
-      assert.equal(c.escreve, false);
-    }
+  it('GA4 lê só pelo warehouse e diz que falta ferramenta ao vivo', () => {
+    const c = capacidadesDaConexao({ ...base, platform: 'ga4', scopes: [] });
+    assert.deepEqual(c.ferramentas, ['dados_catalogo', 'dados_consultar']);
+    assert.equal(c.escreve, false);
+  });
+
+  it('RD Station lê e escreve pelas ferramentas crm_', () => {
+    const c = capacidadesDaConexao({ ...base, platform: 'rdstation', scopes: [] });
+    assert.equal(c.escreve, true);
+    assert.ok(c.ferramentas.includes('crm_marcar_resultado'));
   });
 });
 

@@ -29,6 +29,7 @@ const GRUPOS: Readonly<Record<GrupoDeFerramenta, { readonly titulo: string; read
   clientes: { titulo: 'Clientes', resumo: 'Acha o cliente certo pelo nome e mostra quem você alcança.' },
   brain: { titulo: 'Brain', resumo: 'Contexto da empresa: negócio, público, tom de voz, regras, limites e decisões.' },
   midia: { titulo: 'Contas de anúncio', resumo: 'Lê e gerencia campanhas, grupos, anúncios e orçamento no Google Ads e na Meta.' },
+  crm: { titulo: 'RD Station', resumo: 'Lê funis e negociações e, com confirmação, cria tarefa e anotação, muda etapa e marca venda ganha ou perdida.' },
   dados: { titulo: 'Dados das plataformas', resumo: 'Consulta o que já foi coletado de Meta, Google, RD Station, GA4, Search Console e YouTube, só dos clientes que você alcança.' },
   estrategia: { titulo: 'Estratégia', resumo: 'Planos de marketing, memória das decisões e plano de produção.' },
   especialistas: { titulo: 'Especialistas', resumo: 'Subagentes que recebem uma tarefa e devolvem o trabalho pronto.' },
