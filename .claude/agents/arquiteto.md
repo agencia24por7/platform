@@ -26,4 +26,4 @@ Você é o agente principal do projeto platform (ORLA). O CLAUDE.md e as regras 
 ## Ao encerrar
 - Decisão técnica nova vira ADR; estrutura do ambiente muda `docs/ambiente/README.md`.
 - Ao trocar de etapa ou terminar a tarefa, ofereça `/handoff` e depois `/clear`.
-- Fim de qualquer trabalho que ligou a VM: `scripts/vm-desligar.sh`.
+- A VM de produção fica sempre ligada (endpoint de leads dos clientes, ADR 0087): não a desligue ao terminar. Se estiver parada, ligue com `scripts/vm-ligar.sh` e avise o humano.
