@@ -1,0 +1,36 @@
+{
+	email {$ACME_EMAIL}
+	admin off
+	servers {
+		trusted_proxies static private_ranges
+	}
+}
+
+(seguranca) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "same-origin"
+		-Server
+	}
+}
+
+{$N8N_HOST}, {$PLATFORM_HOST} {
+	import seguranca
+	encode zstd gzip
+
+	@webhooks path /webhook/*
+	@editor not path /webhook/*
+
+	request_body @webhooks {
+		max_size 1MB
+	}
+
+	request_body @editor {
+		max_size 16MB
+	}
+
+	reverse_proxy n8n:5678 {
+		header_up X-Forwarded-Proto https
+	}
+}

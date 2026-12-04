@@ -32,7 +32,14 @@ locals {
     "proxy-secret",
   ]
 
-  all_secret_names = concat(local.app_secret_names, local.oauth_secret_names)
+  n8n_novo_secret_names = [
+    "n8n-novo-db-password",
+    "n8n-novo-encryption-key",
+    "n8n-novo-admin-senha",
+    "n8n-novo-api-key",
+  ]
+
+  all_secret_names = concat(local.app_secret_names, local.oauth_secret_names, local.n8n_novo_secret_names)
 }
 
 resource "google_service_account" "vm" {
