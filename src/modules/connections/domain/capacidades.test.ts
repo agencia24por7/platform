@@ -49,7 +49,8 @@ describe('plataformas_capacidades', () => {
   const conexao = { ...base, id: 'n1', platform: 'meta', scopes: ['ads_read'], label: 'Conta · abcd…wxyz' };
   const servico = createCapacidadesService({
     conexoes: { list: async () => [conexao as never] },
-    contas: { listByClient: async (_org: string, clienteId: string) => (clienteId === 'k1' ? [{ connectionId: 'n1' }, { connectionId: 'n1' }, { connectionId: 'outra' }] : []) as never },
+    contas: { listByClient: async (_org: string, clienteId: string) => (clienteId === 'k1' ? [{ connectionId: 'n1' }, { connectionId: 'outra' }] : []) as never },
+    contasDeAnuncio: { listByOrganization: async () => [{ clientId: 'k1', connectionId: 'n1', status: 'linked' }, { clientId: 'k2', connectionId: 'n1', status: 'linked' }, { clientId: 'k1', connectionId: 'n1', status: 'unlinked' }] as never },
   });
   const [ferramenta] = ferramentasDeCapacidades(servico);
   const escopo = (clienteIds: string[] | null) => ({ credencialId: 'c', organizationId: 'o1', clienteIds, ferramentas: [], requestId: 'r', sourceIp: null });

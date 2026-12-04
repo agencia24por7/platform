@@ -1,4 +1,5 @@
 import { capacidadesDaConexao, type CapacidadeDaConexao } from '../domain/capacidades.ts';
+import type { AdAccountRepository } from '../infrastructure/adAccountRepository.ts';
 import type { ConnectionRepository } from '../infrastructure/connectionRepository.ts';
 import type { DiscoveredAccountRepository } from '../infrastructure/discoveredAccountRepository.ts';
 
@@ -14,10 +15,15 @@ export type CapacidadesService = {
 export function createCapacidadesService(deps: {
   readonly conexoes: Pick<ConnectionRepository, 'list'>;
   readonly contas: Pick<DiscoveredAccountRepository, 'listByClient'>;
+  readonly contasDeAnuncio: Pick<AdAccountRepository, 'listByOrganization'>;
 }): CapacidadesService {
   return {
     async doCliente(organizationId, clienteId) {
-      const [contas, conexoes] = await Promise.all([deps.contas.listByClient(organizationId, clienteId), deps.conexoes.list(organizationId)]);
+      const [descobertas, anuncios, conexoes] = await Promise.all([deps.contas.listByClient(organizationId, clienteId), deps.contasDeAnuncio.listByOrganization(organizationId), deps.conexoes.list(organizationId)]);
+      const contas = [
+        ...descobertas,
+        ...anuncios.filter((conta) => conta.clientId === clienteId && conta.status !== 'unlinked'),
+      ];
       const porId = new Map(conexoes.map((conexao) => [conexao.id, conexao]));
       const agrupadas = new Map<string, { conexao: (typeof conexoes)[number]; contas: number }>();
       for (const conta of contas) {

@@ -176,7 +176,7 @@ function build() {
     regras,
     ferramentas: [
       ...ferramentasDeClientes(clients),
-      ...ferramentasDeCapacidades(createCapacidadesService({ conexoes: connectionRepository, contas: discoveredAccounts })),
+      ...ferramentasDeCapacidades(createCapacidadesService({ conexoes: connectionRepository, contas: discoveredAccounts, contasDeAnuncio: adAccounts })),
       ...ferramentasDoBrain(brain),
       ...ferramentasDeMidia(midia),
       ...ferramentasDeDados(dados),
