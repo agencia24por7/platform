@@ -42,6 +42,11 @@ const CLASSES: Readonly<Record<ClasseDeFerramenta, { readonly tom: TomDaFerramen
   irreversivel_ou_gasto_novo: { tom: 'gasto', rotulo: 'Mexe em verba' },
 };
 
+const ROTULO_DO_RD_POR_CLASSE: Readonly<Partial<Record<ClasseDeFerramenta, string>>> = {
+  reversivel_dentro_do_teto: 'Altera o RD Station',
+  irreversivel_ou_gasto_novo: 'Altera o RD Station (irreversível)',
+};
+
 const PRIMEIRA_FRASE = /^[^.!?]+[.!?]/;
 
 function descricaoCurta(descricao: string): string {
@@ -59,7 +64,7 @@ export function catalogoNaTela(ferramentas: readonly FerramentaRegistrada[]): Ca
         titulo: ferramenta.titulo ?? ferramenta.nome,
         descricao: descricaoCurta(ferramenta.descricao),
         tom: CLASSES[ferramenta.classe].tom,
-        rotuloDaClasse: CLASSES[ferramenta.classe].rotulo,
+        rotuloDaClasse: (ferramenta.grupo === 'crm' ? ROTULO_DO_RD_POR_CLASSE[ferramenta.classe] : undefined) ?? CLASSES[ferramenta.classe].rotulo,
       })),
   })).filter((grupo) => grupo.ferramentas.length > 0);
 

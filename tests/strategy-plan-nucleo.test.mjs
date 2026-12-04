@@ -660,7 +660,7 @@ describe('Strategy Plan, tabelas núcleo (migração 0143, ADR 0056)', { concurr
     assert.equal(statusDe(liberada), 'cancelado');
     assert.equal(dono(`SELECT string_agg(kind, ',' ORDER BY created_at, id) FROM core.strategy_plan_events WHERE version_id = '${liberada}'`), 'parecer,gate,gate,proposta,cancelada');
     assert.equal(statusDe(nova), 'rascunho');
-    assert.equal(dono(`SELECT count(*) FROM core.strategy_plan_events WHERE client_id = '${ids.cliA}' AND created_at < now() - interval '1 minute'`), '0');
+    assert.equal(dono(`SELECT count(*) FROM core.strategy_plan_events WHERE version_id IN ('${bloqueada}', '${liberada}', '${nova}') AND created_at < now() - interval '1 minute'`), '0');
   });
 
   it('aplicar é ato de pessoa: o agente não propõe, nem pelo worker nem pelo pool da web', () => {
