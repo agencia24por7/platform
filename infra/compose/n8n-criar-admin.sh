@@ -17,7 +17,7 @@ AJUDA
 }
 
 EMAIL=""
-SECRET="n8n-admin-senha"
+SECRET="tria-producao-n8n-novo-admin-senha"
 PROJETO="tria-platform"
 APLICAR=0
 
