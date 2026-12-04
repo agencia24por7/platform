@@ -57,6 +57,7 @@ export function criarGuardaDeApi(opcoes: { readonly limites?: Readonly<Record<Pl
   const cache = new Map<string, { valor: unknown; expira: number }>();
 
   const chaveDaConta = (plataforma: PlataformaDeMidia, contaExterna: string) => `${plataforma}:${soDigitos(contaExterna)}`;
+  const chaveDaContaNaOrganizacao = (origem: OrigemDaChamada) => `${origem.organizacao}|${chaveDaConta(origem.plataforma, origem.contaExterna)}`;
   const chaveDoTurno = (origem: OrigemDaChamada) => `${origem.organizacao}|${origem.turno}`;
   const chaveDaOrganizacao = (origem: OrigemDaChamada) => `${origem.organizacao}|${origem.plataforma}`;
 
@@ -84,6 +85,7 @@ export function criarGuardaDeApi(opcoes: { readonly limites?: Readonly<Record<Pl
     const instante = agora();
     const limite = limites[origem.plataforma];
     const chave = chaveDaConta(origem.plataforma, origem.contaExterna);
+    const chaveNaOrganizacao = chaveDaContaNaOrganizacao(origem);
 
     const pausas = [pausaDaPlataforma.get(origem.plataforma) ?? 0, pausaDaConta.get(chave) ?? 0];
     const ate = Math.max(...pausas);
@@ -109,13 +111,13 @@ export function criarGuardaDeApi(opcoes: { readonly limites?: Readonly<Record<Pl
       return failure('rate_limited', 'A cota diária de leituras ao vivo desta plataforma foi usada. Use dados_consultar (warehouse) até amanhã.');
     }
 
-    const recentes = (chamadasPorMinuto.get(chave) ?? []).filter((momento) => instante - momento < JANELA_DO_MINUTO_MS);
-    chamadasPorMinuto.set(chave, recentes);
+    const recentes = (chamadasPorMinuto.get(chaveNaOrganizacao) ?? []).filter((momento) => instante - momento < JANELA_DO_MINUTO_MS);
+    chamadasPorMinuto.set(chaveNaOrganizacao, recentes);
     if (recentes.length >= limite.porMinutoPorConta) {
       const maisAntiga = recentes[0] ?? instante;
       return espera((JANELA_DO_MINUTO_MS - (instante - maisAntiga)) / 1000, 'Muitas leituras recentes nesta conta.');
     }
-    if ((simultaneas.get(chave) ?? 0) >= limite.simultaneasPorConta) {
+    if ((simultaneas.get(chaveNaOrganizacao) ?? 0) >= limite.simultaneasPorConta) {
       return failure('rate_limited', 'Já há leituras em andamento nesta conta. Espere elas terminarem antes de pedir outra.');
     }
     return null;
@@ -123,7 +125,7 @@ export function criarGuardaDeApi(opcoes: { readonly limites?: Readonly<Record<Pl
 
   function contar(origem: OrigemDaChamada): void {
     const instante = agora();
-    const chave = chaveDaConta(origem.plataforma, origem.contaExterna);
+    const chave = chaveDaContaNaOrganizacao(origem);
     chamadasPorMinuto.set(chave, [...(chamadasPorMinuto.get(chave) ?? []), instante]);
     const contador = porTurno.get(chaveDoTurno(origem));
     porTurno.set(chaveDoTurno(origem), { n: (contador?.n ?? 0) + 1, expira: instante + VALIDADE_DO_CONTADOR_DE_TURNO_MS });
@@ -146,7 +148,7 @@ export function criarGuardaDeApi(opcoes: { readonly limites?: Readonly<Record<Pl
       const recusada = verificar(origem);
       if (recusada) return err(recusada);
 
-      const chave = chaveDaConta(origem.plataforma, origem.contaExterna);
+      const chave = chaveDaContaNaOrganizacao(origem);
       contar(origem);
       simultaneas.set(chave, (simultaneas.get(chave) ?? 0) + 1);
       try {

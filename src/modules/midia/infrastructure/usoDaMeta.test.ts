@@ -19,6 +19,13 @@ describe('uso da API da Meta nos cabeçalhos', () => {
     assert.deepEqual(uso.porConta['123456'], { percentual: 20, aguardarSegundos: 120 });
   });
 
+  it('Retry-After vale para a conta da chamada e nunca eleva o uso do app', () => {
+    const uso = lerUsoDaMeta({ 'retry-after': '45' });
+    assert.ok(uso);
+    assert.equal(uso.percentualDoApp, 0);
+    assert.equal(uso.porConta['*']?.aguardarSegundos, 45);
+  });
+
   it('cabeçalho quebrado é ignorado', () => {
     const uso = lerUsoDaMeta({ 'x-app-usage': '{ruim' });
     assert.ok(uso);

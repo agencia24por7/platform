@@ -113,14 +113,20 @@ function diasEntre(inicio: string, fim: string): number {
 }
 
 export function createMidiaService(deps: DependenciasDoMidiaService) {
-  async function preparar(escopo: Escopo, contaId: string): Promise<Result<Preparo, Failure>> {
+  async function escopoDaConta(escopo: Escopo, contaId: string): Promise<Result<{ readonly conta: ContaDeMidia; readonly cliente: ClienteDeMidia }, Failure>> {
     const conta = await deps.contas.porId(escopo.organizationId, contaId);
     if (conta === null || conta.organizationId !== escopo.organizationId || !clienteNoEscopo(escopo, conta.clienteId)) return err(CONTA_NAO_ENCONTRADA);
     const cliente = deps.clientes[conta.plataforma];
     if (!cliente) return err(CONTA_NAO_ENCONTRADA);
-    const credencial = await deps.abrirCredencial(conta);
+    return ok({ conta, cliente });
+  }
+
+  async function preparar(escopo: Escopo, contaId: string): Promise<Result<Preparo, Failure>> {
+    const daConta = await escopoDaConta(escopo, contaId);
+    if (!daConta.ok) return daConta;
+    const credencial = await deps.abrirCredencial(daConta.value.conta);
     if (!credencial.ok) return credencial;
-    return ok({ conta, credencial: credencial.value, cliente });
+    return ok({ ...daConta.value, credencial: credencial.value });
   }
 
   async function lerAlvo(preparo: Preparo, nivel: NivelDoAlvo, id: string): Promise<Result<AlvoLido, Failure>> {
@@ -181,13 +187,21 @@ export function createMidiaService(deps: DependenciasDoMidiaService) {
     contaId: string,
     chaveDoCache: string | null,
     consulta: (preparo: Preparo) => Promise<Result<T, Failure>>,
+    validar?: (conta: ContaDeMidia) => Failure | null,
   ): Promise<Result<{ readonly contaId: string; readonly moeda: string; readonly dados: T; readonly doCache?: boolean }, Failure>> {
-    const preparo = await preparar(escopo, contaId);
-    if (!preparo.ok) return preparo;
-    const { conta } = preparo.value;
+    const daConta = await escopoDaConta(escopo, contaId);
+    if (!daConta.ok) return daConta;
+    const { conta, cliente } = daConta.value;
+    const invalida = validar?.(conta);
+    if (invalida) return err(invalida);
+    const executar = async (): Promise<Result<T, Failure>> => {
+      const credencial = await deps.abrirCredencial(conta);
+      if (!credencial.ok) return credencial;
+      return consulta({ conta, credencial: credencial.value, cliente });
+    };
     const dados = deps.guarda
-      ? await deps.guarda.executar({ organizacao: escopo.organizationId, plataforma: conta.plataforma, contaExterna: conta.externalId, turno: escopo.requestId }, chaveDoCache, () => consulta(preparo.value))
-      : await consulta(preparo.value);
+      ? await deps.guarda.executar({ organizacao: escopo.organizationId, plataforma: conta.plataforma, contaExterna: conta.externalId, turno: escopo.requestId }, chaveDoCache, executar)
+      : await executar();
     if (!dados.ok) return dados;
     const doCache = (dados as { doCache?: boolean }).doCache === true;
     return ok({ contaId: conta.id, moeda: conta.moeda, dados: dados.value, ...(doCache ? { doCache: true } : {}) });
@@ -301,12 +315,16 @@ export function createMidiaService(deps: DependenciasDoMidiaService) {
     },
 
     desempenho(escopo: Escopo, entrada: { readonly contaId: string; readonly inicio: string; readonly fim: string }) {
-      return lerComConta<readonly LinhaDeDesempenho[]>(escopo, entrada.contaId, `desempenho:${entrada.inicio}:${entrada.fim}`, async ({ conta, credencial, cliente }) => {
-        if (!periodoValido(entrada.inicio, entrada.fim) || diasEntre(entrada.inicio, entrada.fim) > DIAS_MAXIMOS_DO_PERIODO) {
-          return err(failure('validation', `Período inválido: use datas AAAA-MM-DD, início antes do fim e no máximo ${DIAS_MAXIMOS_DO_PERIODO} dias.`));
-        }
-        return cliente.desempenho(conta, credencial, { inicio: entrada.inicio, fim: entrada.fim });
-      });
+      return lerComConta<readonly LinhaDeDesempenho[]>(
+        escopo,
+        entrada.contaId,
+        `desempenho:${entrada.inicio}:${entrada.fim}`,
+        ({ conta, credencial, cliente }) => cliente.desempenho(conta, credencial, { inicio: entrada.inicio, fim: entrada.fim }),
+        () =>
+          !periodoValido(entrada.inicio, entrada.fim) || diasEntre(entrada.inicio, entrada.fim) > DIAS_MAXIMOS_DO_PERIODO
+            ? failure('validation', `Período inválido: use datas AAAA-MM-DD, início antes do fim e no máximo ${DIAS_MAXIMOS_DO_PERIODO} dias.`)
+            : null,
+      );
     },
 
     relatorio(
@@ -327,22 +345,30 @@ export function createMidiaService(deps: DependenciasDoMidiaService) {
       const inicio = entrada.inicio ?? new Date(Date.parse(`${fim}T00:00:00Z`) - (DIAS_PADRAO_DO_RELATORIO - 1) * 86_400_000).toISOString().slice(0, 10);
       const limite = Math.min(Math.max(Math.trunc(entrada.limite ?? LINHAS_PADRAO_DO_RELATORIO) || LINHAS_PADRAO_DO_RELATORIO, 1), LINHAS_MAXIMAS_DO_RELATORIO);
       const chave = `relatorio:${entrada.relatorio}:${inicio}:${fim}:${entrada.campanhaId ?? ''}:${entrada.nivel ?? ''}:${entrada.recorte ?? ''}:${limite}`;
-      return lerComConta<RelatorioAoVivo & { readonly relatorio: string; readonly periodo: { readonly inicio: string; readonly fim: string } | null }>(escopo, entrada.contaId, chave, async ({ conta, credencial, cliente }) => {
+      const periodoDoPedido = { inicio, fim };
+      const validar = (conta: ContaDeMidia): Failure | null => {
         const disponiveis = relatoriosDaPlataforma(conta.plataforma);
         const definicao = disponiveis.find((candidato) => candidato.nome === entrada.relatorio);
-        if (!definicao) return err(failure('validation', `O relatório "${entrada.relatorio}" não existe para ${conta.plataforma === 'google' ? 'Google Ads' : 'Meta Ads'}. Disponíveis: ${disponiveis.map((item) => item.nome).join(', ')}.`));
-        if (entrada.recorte !== undefined && entrada.relatorio !== 'insights_por_recorte') return err(failure('validation', 'recorte só vale para insights_por_recorte.'));
-        if (entrada.nivel !== undefined && entrada.relatorio !== 'insights_por_recorte') return err(failure('validation', 'nivel só vale para insights_por_recorte.'));
-        let periodo: { readonly inicio: string; readonly fim: string } | null = null;
-        if (definicao.usaPeriodo) {
-          if (!periodoValido(inicio, fim) || diasEntre(inicio, fim) + 1 > DIAS_MAXIMOS_DO_RELATORIO) {
-            return err(failure('validation', `Período inválido: use datas AAAA-MM-DD, início antes do fim e no máximo ${DIAS_MAXIMOS_DO_RELATORIO} dias nas leituras ao vivo; para períodos longos use dados_consultar.`));
-          }
-          periodo = { inicio, fim };
+        if (!definicao) return failure('validation', `O relatório "${entrada.relatorio}" não existe para ${conta.plataforma === 'google' ? 'Google Ads' : 'Meta Ads'}. Disponíveis: ${disponiveis.map((item) => item.nome).join(', ')}.`);
+        if (entrada.recorte !== undefined && entrada.relatorio !== 'insights_por_recorte') return failure('validation', 'recorte só vale para insights_por_recorte.');
+        if (entrada.nivel !== undefined && entrada.relatorio !== 'insights_por_recorte') return failure('validation', 'nivel só vale para insights_por_recorte.');
+        if (definicao.usaPeriodo && (!periodoValido(inicio, fim) || diasEntre(inicio, fim) + 1 > DIAS_MAXIMOS_DO_RELATORIO)) {
+          return failure('validation', `Período inválido: use datas AAAA-MM-DD, início antes do fim e no máximo ${DIAS_MAXIMOS_DO_RELATORIO} dias nas leituras ao vivo; para períodos longos use dados_consultar.`);
         }
-        const lido = await cliente.relatorio(conta, credencial, { relatorio: entrada.relatorio, periodo, campanhaId: entrada.campanhaId, nivel: entrada.nivel, recorte: entrada.recorte, limite });
-        return lido.ok ? ok({ ...lido.value, relatorio: entrada.relatorio, periodo }) : lido;
-      });
+        return null;
+      };
+      return lerComConta<RelatorioAoVivo & { readonly relatorio: string; readonly periodo: { readonly inicio: string; readonly fim: string } | null }>(
+        escopo,
+        entrada.contaId,
+        chave,
+        async ({ conta, credencial, cliente }) => {
+          const usaPeriodo = relatoriosDaPlataforma(conta.plataforma).find((candidato) => candidato.nome === entrada.relatorio)?.usaPeriodo ?? false;
+          const periodo = usaPeriodo ? periodoDoPedido : null;
+          const lido = await cliente.relatorio(conta, credencial, { relatorio: entrada.relatorio, periodo, campanhaId: entrada.campanhaId, nivel: entrada.nivel, recorte: entrada.recorte, limite });
+          return lido.ok ? ok({ ...lido.value, relatorio: entrada.relatorio, periodo }) : lido;
+        },
+        validar,
+      );
     },
 
     async preverMudarStatus(escopo: Escopo, entrada: EntradaDeStatus): Promise<Result<PreviaDaAcao, Failure>> {

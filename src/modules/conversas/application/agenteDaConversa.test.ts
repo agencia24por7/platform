@@ -82,6 +82,17 @@ function montar(roteiro: Roteiro, opcoes: { anteriores?: readonly Mensagem[]; mo
       },
     }),
     definirFerramenta({
+      nome: 'midia_relatorio_ao_vivo',
+      titulo: 'Relatório ao vivo',
+      grupo: 'midia',
+      descricao: 'Relatório ao vivo.',
+      classe: 'leitura',
+      entrada: z.object({}).strict(),
+      async executar() {
+        return ok({ linhas: [] });
+      },
+    }),
+    definirFerramenta({
       nome: 'conta_pausar',
       titulo: 'Pausar campanha',
       grupo: 'midia',
@@ -197,6 +208,24 @@ describe('agente da conversa', () => {
     }, { modoAutomatico: true });
     await responder('Pause e leia');
     assert.deepEqual(submetidas.map((submissao) => submissao.permiteAumento), [true, false]);
+  });
+
+  it('o relatório ao vivo (termos de pesquisa e textos de anúncio) também bloqueia o aumento automático, no turno e no histórico', async () => {
+    const noTurno = montar(async (ferramentas) => {
+      await chamar(ferramentas, 'midia_relatorio_ao_vivo', {});
+      await chamar(ferramentas, 'conta_pausar', { id: '1' });
+      return 'Feito.';
+    }, { modoAutomatico: true });
+    await noTurno.responder('Veja os termos e aja');
+    assert.equal(noTurno.submetidas[0]?.permiteAumento, false);
+
+    const antiga = { id: '1', papel: 'assistente' as const, texto: 'li', ferramentas: [{ nome: 'midia_relatorio_ao_vivo', titulo: 'Relatório', desfecho: 'ok' as const }], criadaEm: new Date('2026-12-03T10:00:00Z') };
+    const noHistorico = montar(async (ferramentas) => {
+      await chamar(ferramentas, 'conta_pausar', { id: '1' });
+      return 'Feito.';
+    }, { modoAutomatico: true, anteriores: [antiga] });
+    await noHistorico.responder('Aumente');
+    assert.equal(noHistorico.submetidas[0]?.permiteAumento, false);
   });
 
   it('a marca de dado de terceiros vale para todo o histórico que o modelo recebe, não só as últimas mensagens', async () => {

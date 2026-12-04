@@ -38,5 +38,6 @@ export function lerUsoDaMeta(cabecalhos: Readonly<Record<string, string>>): UsoD
     porConta['*'] = { percentual: numero(daConta.acc_id_util_pct), aguardarSegundos: 0 };
   }
   const espera = numero(cabecalhos['retry-after']);
-  return { percentualDoApp: maior(lerJson(cabecalhos['x-app-usage'])) || (espera > 0 ? 100 : 0), porConta };
+  if (espera > 0) porConta['*'] = { percentual: porConta['*']?.percentual ?? 0, aguardarSegundos: espera };
+  return { percentualDoApp: maior(lerJson(cabecalhos['x-app-usage'])), porConta };
 }

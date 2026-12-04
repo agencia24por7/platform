@@ -83,6 +83,7 @@ function montar(opcoes: { campanhas?: Campanha[]; avaliar?: AvaliadorDeGasto; fa
     },
   } as unknown as ClienteDeMidia;
   const avaliacoes: unknown[] = [];
+  let credenciais = 0;
   const servico = createMidiaService({
     contas: {
       async porId(organizationId, contaId) {
@@ -92,7 +93,7 @@ function montar(opcoes: { campanhas?: Campanha[]; avaliar?: AvaliadorDeGasto; fa
         return contas;
       },
     },
-    abrirCredencial: async () => ok(credencial),
+    abrirCredencial: async () => (credenciais += 1, ok(credencial)),
     clientes: { google: cliente, meta: cliente },
     ...(opcoes.guarda ? { guarda: opcoes.guarda } : {}),
     relogio: () => new Date('2026-12-10T12:00:00Z'),
@@ -104,7 +105,7 @@ function montar(opcoes: { campanhas?: Campanha[]; avaliar?: AvaliadorDeGasto; fa
         return { bloqueada: false, motivo: null, avisos: [] };
       }),
   });
-  return { servico, chamadas, eventos, avaliacoes };
+  return { servico, chamadas, eventos, avaliacoes, credenciaisAbertas: () => credenciais };
 }
 
 describe('relatório ao vivo', () => {
@@ -126,6 +127,17 @@ describe('relatório ao vivo', () => {
     const recorte = await servico.relatorio(escopo(), { contaId: 'conta-g', relatorio: 'palavras_chave', recorte: 'idade' });
     assert.ok(!recorte.ok);
     assert.ok(!chamadas.some((chamada) => chamada.metodo === 'relatorio'));
+  });
+
+  it('entrada inválida não gasta cota nem abre credencial, e acerto de cache também não abre credencial', async () => {
+    const guarda = criarGuardaDeApi({ limites: { google: LIMITE_DE_TESTE, meta: { ...LIMITE_DE_TESTE, porTurno: 1 } } });
+    const { servico, credenciaisAbertas } = montar({ guarda });
+    for (let n = 0; n < 3; n += 1) assert.ok(!(await servico.relatorio(escopo(), { contaId: 'conta-a', relatorio: 'palavras_chave' })).ok);
+    assert.equal(credenciaisAbertas(), 0);
+    const primeira = await servico.relatorio(escopo(), { contaId: 'conta-a', relatorio: 'insights_por_recorte' });
+    const repetida = await servico.relatorio(escopo(), { contaId: 'conta-a', relatorio: 'insights_por_recorte' });
+    assert.ok(primeira.ok && repetida.ok && repetida.value.doCache === true);
+    assert.equal(credenciaisAbertas(), 1);
   });
 
   it('conta de outro cliente continua not_found', async () => {

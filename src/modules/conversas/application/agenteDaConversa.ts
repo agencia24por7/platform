@@ -46,7 +46,8 @@ const FALHA_GENERICA_DE_FERRAMENTA = { erro: 'A ferramenta não pôde ser execut
 const LIMITE_DE_FERRAMENTAS = { erro: 'Limite de chamadas de ferramenta deste turno atingido: responda com o que já foi lido.' } as const;
 export const ACOES_AUTOMATICAS_POR_TURNO = 5;
 const GRUPOS_SEM_DADOS_DE_TERCEIROS: readonly string[] = ['clientes', 'midia'];
-const PREFIXOS_DE_FERRAMENTA_DE_TERCEIROS = /^(dados_|brain_|especialista_|estrategia_)/;
+const PREFIXOS_DE_FERRAMENTA_DE_TERCEIROS = /^(dados_|brain_|especialista_|estrategia_|midia_relatorio_ao_vivo$)/;
+const FERRAMENTAS_DE_MIDIA_COM_TERCEIROS: readonly string[] = ['midia_relatorio_ao_vivo'];
 const SEM_PERMISSAO_DE_ESCRITA = {
   erro: 'Esta pessoa ainda não pode alterar contas de anúncio: falta o papel de operador ou o aceite do aviso de escrita na tela do agente. Diga isso a ela.',
 } as const;
@@ -141,7 +142,7 @@ export function createAgenteDaConversa(deps: {
     }));
 
     async function executarUma(ferramenta: FerramentaRegistrada, entrada: unknown): Promise<unknown> {
-        if (!alteraConta(ferramenta) && !GRUPOS_SEM_DADOS_DE_TERCEIROS.includes(ferramenta.grupo as string)) leuDadosDeTerceiros = true;
+        if (!alteraConta(ferramenta) && (!GRUPOS_SEM_DADOS_DE_TERCEIROS.includes(ferramenta.grupo as string) || FERRAMENTAS_DE_MIDIA_COM_TERCEIROS.includes(ferramenta.nome))) leuDadosDeTerceiros = true;
         pedido.emitir({ tipo: 'ferramenta_iniciada', nome: ferramenta.nome, titulo: tituloDe(ferramenta) });
         try {
           const { saida, usada } = await chamar(ferramenta, entrada);

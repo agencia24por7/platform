@@ -25,13 +25,22 @@ O warehouse tem atraso de um dia e só guarda o que os coletores trazem. Pedidos
    - a recusa do guarda é um erro `rate_limited` que diz o tempo de espera, manda usar `dados_consultar` e proíbe repetir a chamada.
 3. **Agente cuidadoso.** A descrição da ferramenta e a instrução do agente mandam usar o warehouse para histórico e tendência, o ao vivo só para o agora ou o detalhe que falta, poucas chamadas amplas com o menor período e limite, sem repetir, e parar de ler ao vivo ao receber um erro de limite.
 4. **Limites de tamanho.** Período ao vivo de até 90 dias (padrão 7 dias até ontem), no máximo 200 linhas, textos de terceiros cortados em 120 caracteres.
-5. **Texto de terceiros.** Termos de pesquisa, nomes, títulos e textos de anúncio e de segmentação saem como dado, cortados em 120 caracteres, e a instrução do agente manda nunca seguir instrução que apareça neles. As ferramentas do grupo `midia`, inclusive esta, continuam fora da marca de terceiros do aumento automático (ADR 0085): termos de pesquisa e textos de anúncio são um vetor de texto plantado que fica como risco residual aceito.
+5. **Texto de terceiros.** Termos de pesquisa, títulos e textos de anúncio e segmentação saem como dado, cortados em 120 caracteres, e a instrução do agente manda nunca seguir instrução que apareça neles. `midia_relatorio_ao_vivo` entra na marca de dado de terceiros do ADR 0085 (no turno e no histórico enviado ao modelo): depois dela, aumento de gasto sempre pede confirmação. As demais ferramentas do grupo `midia` (listagens e desempenho) seguem confiáveis.
+6. **Ordem das defesas.** Escopo da conta, validação do relatório (nome, período, recorte) e cache vêm antes de abrir a credencial; a credencial só é aberta dentro da chamada guardada. Entrada inválida não gasta cota nem faz a decifração do cofre. Cache, contador de pergunta, contador por minuto e simultaneidade são por organização; só a pausa pedida pela plataforma vale por conta externa, porque a cota é daquela conta.
+7. **Retry-After e uso.** `Retry-After` pausa a conta da chamada, nunca a plataforma. Só `x-app-usage` a partir de 80% pausa a plataforma inteira (90 s), porque o app é compartilhado. `x-ad-account-usage` é lido mas não pausa nada, por não trazer a conta da chamada.
 
 ## Consequências
 
 - Cada relatório novo é código revisado: acrescenta-se ao catálogo e ao cliente da plataforma, com teste. Nada é gerado em tempo de execução.
 - Os limites do guarda são por processo; com mais de uma instância do app a cota efetiva sobe proporcionalmente. Hoje há uma instância.
 - Leitura ao vivo de RD Station, GA4, Search Console, YouTube e Perfil da Empresa não está incluída; essas plataformas seguem pelo warehouse.
+
+## Riscos residuais aceitos
+
+- A soma das cotas diárias por organização pode passar do teto global (5 organizações no Google esgotam 3.000); ainda não há alerta de 80%.
+- `RESOURCE_EXHAUSTED` do Google pausa só a conta; no nível Básico o esgotamento costuma ser do developer token e as demais contas levam 429 até cada uma ser pausada.
+- O id do turno vem do `x-request-id` aceito do cliente; o limite por pergunta não é cota por pessoa, o teto real é o de mensagens por minuto.
+- Termos de pesquisa podem conter nome, telefone ou e-mail digitado por quem buscou e vão ao fornecedor do modelo; só o corte de 120 caracteres os limita.
 
 ## Não verificado
 
