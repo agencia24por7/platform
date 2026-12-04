@@ -98,3 +98,7 @@ A primeira roda três casos com pedido trivial, sem dado de cliente: saída estr
 | `IA_FORNECEDORES_HABILITADOS` | `anthropic,google,openai` | Fornecedores aceitos. `xai` e `moonshot` só entram se listados; o `moonshot`, depois do aceite legal. |
 | `GOOGLE_ADS_DEVELOPER_TOKEN` | vazio | Developer token usado pelas ferramentas de Google Ads da conversa. Sem ele elas respondem "não configurado". |
 | `META_ESCOPO_DE_GESTAO` | `true` | Desligador de emergência: com `false`, a autorização da Meta deixa de pedir `ads_management`. |
+
+## Dados do warehouse no agente (ADR 0084)
+
+O agente consulta os dados coletados (Meta, Google, RD Station, GA4, Search Console, YouTube, Perfil da Empresa) com `dados_catalogo` e `dados_consultar`: catálogo fixo, SQL montado no servidor com parâmetros, escopo de organização e clientes vindo do servidor, só visão da equipe, até 200 linhas e 1 GB por consulta. Ver `src/modules/dados`.

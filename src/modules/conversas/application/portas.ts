@@ -36,6 +36,7 @@ export type ConversasRepository = {
   acao(organizationId: string, acaoId: string): Promise<Acao | null>;
   proporAcao(acao: NovaAcao): Promise<Acao>;
   mudarEstadoDaAcao(organizationId: string, acaoId: string, de: EstadoDaAcao, para: EstadoDaAcao, desfecho: string | null): Promise<Acao | null>;
+  aumentosAutomaticosDoCliente(organizationId: string, clienteId: string, desde: Date): Promise<number>;
 };
 
 export type ConfiguracaoDoAgente = { readonly modoAutomatico: boolean };
@@ -57,5 +58,7 @@ export type AvaliadorDeAutonomia = (pedido: {
   readonly moeda: string;
   readonly gastoPorDia: number;
 }) => Promise<AvaliacaoDeGasto>;
+
+export type BaseDeGasto = (pedido: { readonly organizationId: string; readonly clienteId: string; readonly moeda: string }) => Promise<number | null>;
 
 export type Relogio = () => Date;

@@ -12,7 +12,7 @@ import {
 import { failure, type Failure } from '@/shared/result/failure';
 import { err, ok, type Result } from '@/shared/result/result';
 import { acaoVencida, type Acao } from '../domain/conversa.ts';
-import type { AvaliadorDeAutonomia, ConversasRepository, Relogio } from './portas.ts';
+import type { AvaliadorDeAutonomia, BaseDeGasto, ConversasRepository, Relogio } from './portas.ts';
 
 export type ResultadoDaSubmissao =
   | { readonly estado: 'aguardando_confirmacao'; readonly acao: Acao; readonly motivoDaConfirmacao: string }
@@ -33,7 +33,12 @@ const DESFECHO_DESCONHECIDO = 'A plataforma não confirmou o resultado. Confira 
 const DESFECHO_MAXIMO = 2_000;
 
 const MOTIVO_SEM_MODO_AUTOMATICO = 'A organização pede confirmação para toda ação que altera conta.';
-const MOTIVO_DE_GASTO = 'Ação que aumenta ou pode aumentar o gasto sempre pede confirmação, mesmo no modo automático.';
+const MOTIVO_DO_AUMENTO_SEM_BASE = 'Aumento de gasto precisa de confirmação: não foi possível somar o gasto real recente do cliente ao aumento.';
+const MOTIVO_DO_AUMENTO_GRANDE = 'Aumento de gasto acima de 30% do valor atual sempre pede confirmação.';
+const MOTIVO_DO_AUMENTO_SEM_REFERENCIA = 'Aumento de gasto sem valor anterior conhecido, retomada e campanha nova sempre pedem confirmação.';
+const MOTIVO_DO_AUMENTO_ACIMA_DO_TETO = 'Somado ao gasto real recente e aos aumentos automáticos das últimas 24 horas, este aumento passaria do teto do cliente.';
+const AUMENTO_AUTOMATICO_MAXIMO = 0.3;
+const JANELA_DOS_AUMENTOS_MS = 24 * 3_600_000;
 const MOTIVO_SEM_VALIDACAO = 'A plataforma não validou a mudança antes; confirme olhando a prévia.';
 
 function sobeOGasto(previa: PreviaDaAcao): number | null {
@@ -48,9 +53,10 @@ function resumo(valor: unknown): string {
 }
 
 export function createPortaoDeAcoes(deps: {
-  readonly repositorio: Pick<ConversasRepository, 'proporAcao' | 'acao' | 'mudarEstadoDaAcao'>;
+  readonly repositorio: Pick<ConversasRepository, 'proporAcao' | 'acao' | 'mudarEstadoDaAcao' | 'aumentosAutomaticosDoCliente'>;
   readonly registro: Pick<RegistroDeFerramentas, 'porNome'>;
   readonly avaliarAutonomia: AvaliadorDeAutonomia;
+  readonly baseDeGasto?: BaseDeGasto;
   readonly audit: AuditRecorder;
   readonly relogio?: Relogio;
 }): PortaoDeAcoes {
@@ -70,6 +76,29 @@ export function createPortaoDeAcoes(deps: {
     });
   }
 
+  async function aumentoDentroDoTeto(previa: PreviaDaAcao, escopo: EscopoDoAgente, gasto: number | null): Promise<Result<string | null, Failure>> {
+    const impacto = previa.impactoFinanceiro;
+    if (!deps.baseDeGasto || gasto === null || !impacto || impacto.antesPorDia === null || impacto.antesPorDia <= 0) return ok(MOTIVO_DO_AUMENTO_SEM_REFERENCIA);
+    if (!previa.validadaNaPlataforma) return ok(MOTIVO_SEM_VALIDACAO);
+    const incremento = gasto - impacto.antesPorDia;
+    if (incremento <= 0 || incremento / impacto.antesPorDia > AUMENTO_AUTOMATICO_MAXIMO) return ok(MOTIVO_DO_AUMENTO_GRANDE);
+    const base = await deps.baseDeGasto({ organizationId: escopo.organizationId, clienteId: previa.clienteId, moeda: impacto.moeda });
+    if (base === null || !Number.isFinite(base)) return ok(MOTIVO_DO_AUMENTO_SEM_BASE);
+    let acumulado: number;
+    try {
+      acumulado = await deps.repositorio.aumentosAutomaticosDoCliente(escopo.organizationId, previa.clienteId, new Date(agora().getTime() - JANELA_DOS_AUMENTOS_MS));
+    } catch {
+      return ok(MOTIVO_DO_AUMENTO_SEM_BASE);
+    }
+    const projetado = await deps.avaliarAutonomia({
+      organizationId: escopo.organizationId,
+      clienteId: previa.clienteId,
+      moeda: impacto.moeda,
+      gastoPorDia: base + acumulado + incremento,
+    });
+    return ok(projetado.veredito === 'dentro_do_limite' ? null : MOTIVO_DO_AUMENTO_ACIMA_DO_TETO);
+  }
+
   async function motivoParaConfirmar(previa: PreviaDaAcao, escopo: EscopoDoAgente, modoAutomatico: boolean): Promise<Result<string | null, Failure>> {
     const gasto = sobeOGasto(previa);
     if (gasto !== null) {
@@ -83,7 +112,7 @@ export function createPortaoDeAcoes(deps: {
       if (avaliacao.veredito === 'sem_limite') return ok(`O cliente não tem limite de gasto vigente para comparar (${avaliacao.motivo}).`);
     }
     if (!modoAutomatico) return ok(MOTIVO_SEM_MODO_AUTOMATICO);
-    if (previa.podeAumentarGasto || gasto !== null) return ok(MOTIVO_DE_GASTO);
+    if (previa.podeAumentarGasto || gasto !== null) return aumentoDentroDoTeto(previa, escopo, gasto);
     if (!previa.validadaNaPlataforma) return ok(MOTIVO_SEM_VALIDACAO);
     return ok(null);
   }

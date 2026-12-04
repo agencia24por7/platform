@@ -12,6 +12,9 @@ Acompanha o merge `dev` → `main` que carregar o agente da conversa. Segue o AD
 - Segredo `google-ads-developer-token` no Secret Manager (Terraform), lido pelo startup da VM e por `completar-env.sh` a cada deploy, sem reiniciar a VM.
 - A aba Estratégia e as telas de plano saem; `/clientes/[id]/estrategia/**` redireciona para `/chat`. Os planos existentes continuam no banco e são lidos pelas ferramentas `estrategia_*`. O pipeline do worker e a configuração de comitês em `/config` não mudam.
 
+- **Modo automático com aumento dentro do teto (ADR 0085)**: aumento de orçamento de até 30% é aplicado sem perguntar quando gasto real recente + aumentos automáticos de 24 h + o aumento cabem no teto do cliente; o aviso de escrita sobe para a versão 2 e todo operador aceita de novo.
+- **Dados do warehouse (ADR 0084)**: ferramentas `dados_catalogo` e `dados_consultar` leem 51 views do `tria_dw`, só nos clientes que a pessoa alcança, só visão da equipe. A conta da VM precisa de `bigquery.jobs.create` e leitura em `tria_dw` (conferir no primeiro uso).
+
 ## Migrações (aditivas, nenhuma entra em `db/corte-gate.txt`)
 
 - `0160_agente_conversas`: cria `core.agent_conversations`, `core.agent_conversation_clients`, `core.agent_messages`, `core.agent_actions` e `core.agent_settings`, com RLS forçada, grants por coluna e o gatilho de transição da ação.

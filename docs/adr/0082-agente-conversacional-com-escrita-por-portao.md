@@ -4,6 +4,8 @@ date: 2026-12-03
 ---
 # ADR-0082: Agente conversacional de mídia, escrita em conta por portão de confirmação e Estratégia como ferramenta
 
+> Nota (2026-12-03): o §3 foi superado em parte pelo ADR 0085: o modo automático passa a aplicar aumento de orçamento de até 30% quando o gasto somado cabe no teto do cliente. Retomar e criar campanha continuam sempre pedindo confirmação.
+
 Supera o ADR 0063 no §4 (só ferramentas de leitura) e no §8 (agente sem ferramenta de escrita), **somente para o agente interno da conversa**; o servidor MCP e a credencial de agente continuam como o ADR 0063 descreve. Supera o ADR 0071 na lista de abas da página do cliente (a aba Estratégia sai) e o ADR 0056 §6 no caminho da escrita em conta (deixa de passar por `automation.account_tasks` e pelo executor do n8n). Parcialmente superado pelo ADR 0083 no que manda a escrita nascer desligada (§4). Complementa os ADRs 0005, 0032, 0044, 0049, 0051, 0056, 0062, 0064 e 0069. Decidido em 2026-12-03 pelo dono do produto, na sessão.
 
 ## Contexto

@@ -204,6 +204,18 @@ export function createConversasRepository(): ConversasRepository {
       });
     },
 
+    async aumentosAutomaticosDoCliente(organizationId, clienteId, desde) {
+      return withTenant(organizationId, async (tx) => {
+        const linhas = (await tx`
+          SELECT COALESCE(SUM(GREATEST(
+            (preview #>> '{impactoFinanceiro,depoisPorDia}')::numeric - COALESCE((preview #>> '{impactoFinanceiro,antesPorDia}')::numeric, 0), 0)), 0)::float8 AS total
+          FROM core.agent_actions
+          WHERE client_id = ${clienteId} AND automatic AND status IN ('executando', 'executada') AND created_at >= ${desde}
+            AND jsonb_typeof(preview #> '{impactoFinanceiro}') = 'object'`) as unknown as { total: number }[];
+        return Number(linhas[0]?.total ?? 0);
+      });
+    },
+
     async mudarEstadoDaAcao(organizationId, acaoId, de, para, desfecho) {
       return withTenant(organizationId, async (tx) => {
         const linhas = (await tx`

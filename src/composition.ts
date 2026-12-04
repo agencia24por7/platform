@@ -46,6 +46,10 @@ import { ferramentasDoBrain } from '@/modules/brain/interface/ferramentas';
 import { criarIa } from '@/modules/ia/infrastructure/criarIa';
 import { criarMidia } from '@/modules/midia/infrastructure/criarMidia';
 import { ferramentasDeMidia } from '@/modules/midia/interface/ferramentas';
+import type { BaseDeGasto } from '@/modules/conversas/application/portas';
+import { criarDadosService } from '@/modules/dados/application/dadosService';
+import { criarBigQueryDeLeitura } from '@/modules/dados/infrastructure/bigQueryDeLeitura';
+import { ferramentasDeDados } from '@/modules/dados/interface/ferramentas';
 import { criarAvaliadorDeAutonomia } from '@/modules/conversas/infrastructure/avaliadorDeAutonomia';
 import { ferramentasDaEstrategia } from '@/modules/strategy/interface/ferramentas';
 import { criarBrainDasFerramentas } from '@/modules/strategy/infrastructure/brainDasFerramentas';
@@ -82,6 +86,8 @@ import {
   createPedidosDeExclusaoRepository,
 } from '@/modules/privacidade/infrastructure/privacidadeRepository';
 import { createExpurgoNoBigQuery } from '@/modules/privacidade/infrastructure/expurgoNoBigQuery';
+
+const DIAS_MINIMOS_DA_BASE_DE_GASTO = 3;
 
 function build() {
   const audit = createAuditRepository();
@@ -142,16 +148,35 @@ function build() {
         : { bloqueada: false, motivo: null, avisos: avaliacao.veredito === 'sem_limite' ? [`Cliente sem limite de gasto vigente: ${avaliacao.motivo}.`] : [] };
     },
   });
+  const configuracaoDoWarehouse = env();
+  const dados = criarDadosService({
+    porta: configuracaoDoWarehouse.BQ_PROJECT_ID ? criarBigQueryDeLeitura({ projectId: configuracaoDoWarehouse.BQ_PROJECT_ID, maximoDeBytes: configuracaoDoWarehouse.BQ_MAXIMO_BYTES_FATURADOS }) : null,
+    destino: configuracaoDoWarehouse.BQ_PROJECT_ID ? { projeto: configuracaoDoWarehouse.BQ_PROJECT_ID, dataset: configuracaoDoWarehouse.BQ_DATASET } : null,
+  });
   const servicoDaEstrategia = createEstrategiaService({ repositorio: estrategiaRepository, audit, leitorDoBrain: leitorDoBrainDaEstrategia, destino, regras });
   const servicoDeProducao = createPlanoDeProducaoService({ repositorio: producaoRepository, estrategia: estrategiaRepository, audit });
+  const baseDeGasto: BaseDeGasto = async ({ organizationId, clienteId, moeda }) => {
+    const ate = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+    const de = new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10);
+    const resposta = await dados.consultar(
+      { organizationId, clienteIds: null },
+      { conjunto: 'ads_diario', clienteId, de, ate, agrupar: ['dia', 'moeda'], metricas: ['investimento'], limite: 50 },
+    );
+    if (!resposta.ok) return null;
+    const dias = resposta.value.linhas.filter((linha) => linha.moeda === moeda).map((linha) => Number(linha.investimento));
+    if (dias.length < DIAS_MINIMOS_DA_BASE_DE_GASTO || dias.some((valor) => !Number.isFinite(valor))) return null;
+    return Math.max(...dias);
+  };
   const conversas = criarConversas({
     audit,
+    baseDeGasto,
     executor: ia.executor,
     regras,
     ferramentas: [
       ...ferramentasDeClientes(clients),
       ...ferramentasDoBrain(brain),
       ...ferramentasDeMidia(midia),
+      ...ferramentasDeDados(dados),
       ...ferramentasDaEstrategia({
         estrategia: servicoDaEstrategia,
         producao: servicoDeProducao,

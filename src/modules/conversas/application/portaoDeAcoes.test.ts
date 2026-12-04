@@ -29,7 +29,7 @@ const escopo = (extra: Partial<EscopoDoAgente> = {}): EscopoDoAgente => ({
   ...extra,
 });
 
-function montar(opcoes: { avaliacao?: AvaliacaoDeGasto; previa?: Partial<PreviaDaAcao>; agora?: Date; quebraAoAplicar?: boolean } = {}) {
+function montar(opcoes: { avaliacao?: AvaliacaoDeGasto; avaliar?: (gastoPorDia: number) => AvaliacaoDeGasto; base?: number | null; acumulado?: number; previa?: Partial<PreviaDaAcao>; agora?: Date; quebraAoAplicar?: boolean } = {}) {
   const acoes = new Map<string, Acao>();
   const aplicadas: unknown[] = [];
   const eventos: AuditEvent[] = [];
@@ -86,6 +86,9 @@ function montar(opcoes: { avaliacao?: AvaliacaoDeGasto; previa?: Partial<PreviaD
       acoes.set(acao.id, acao);
       return acao;
     },
+    async aumentosAutomaticosDoCliente() {
+      return opcoes.acumulado ?? 0;
+    },
     async acao(_organizationId: string, id: string) {
       return acoes.get(id) ?? null;
     },
@@ -103,8 +106,9 @@ function montar(opcoes: { avaliacao?: AvaliacaoDeGasto; previa?: Partial<PreviaD
     registro: criarRegistroInterno([ferramenta]),
     avaliarAutonomia: async ({ gastoPorDia }) => {
       avaliadas.push(gastoPorDia);
-      return opcoes.avaliacao ?? { veredito: 'dentro_do_limite', motivo: 'dentro dos limites vigentes' };
+      return opcoes.avaliar?.(gastoPorDia) ?? opcoes.avaliacao ?? { veredito: 'dentro_do_limite', motivo: 'dentro dos limites vigentes' };
     },
+    ...(opcoes.base === undefined ? {} : { baseDeGasto: async () => opcoes.base ?? null }),
     audit: { record: async (evento: AuditEvent) => void eventos.push(evento), list: async () => [], search: async () => [] },
     relogio: () => opcoes.agora ?? new Date('2026-12-03T12:05:00Z'),
   });
@@ -123,12 +127,58 @@ describe('portão de ações', () => {
     assert.deepEqual(aplicadas, []);
   });
 
+  it('aumento de gasto sem base de gasto real pede confirmação mesmo no modo automático', async () => {
+    const { portao, ferramenta, aplicadas } = montar({ base: null });
+    const submetida = await portao.submeter(ferramenta, { valor: 110 }, escopo(), true);
+    assert.ok(submetida.ok);
+    assert.equal(submetida.value.estado, 'aguardando_confirmacao');
+    assert.deepEqual(aplicadas, []);
+  });
+
+  it('modo automático aplica aumento de até 30% quando gasto real, aumentos recentes e o aumento cabem no teto', async () => {
+    const { portao, ferramenta, aplicadas, avaliadas, eventos } = montar({ base: 500, acumulado: 50 });
+    const submetida = await portao.submeter(ferramenta, { valor: 110 }, escopo(), true);
+    assert.ok(submetida.ok);
+    assert.equal(submetida.value.estado, 'aplicada');
+    assert.equal(submetida.value.acao.automatica, true);
+    assert.deepEqual(aplicadas, [{ valor: 110 }]);
+    assert.deepEqual(avaliadas, [110, 560]);
+    assert.ok(eventos.some((evento) => evento.action === 'agente.acao.executada'));
+  });
+
+  it('o aumento automático que somado passa do teto, ou acima de 30%, ou de valor desconhecido, pede confirmação', async () => {
+    const acima = montar({ base: 500, acumulado: 400, avaliar: (gasto) => (gasto > 800 ? { veredito: 'bloqueada', motivo: 'passa do teto' } : { veredito: 'dentro_do_limite', motivo: 'ok' }) });
+    const a = await acima.portao.submeter(acima.ferramenta, { valor: 110 }, escopo(), true);
+    assert.ok(a.ok && a.value.estado === 'aguardando_confirmacao');
+    assert.match(a.value.estado === 'aguardando_confirmacao' ? a.value.motivoDaConfirmacao : '', /passaria do teto/);
+
+    const grande = montar({ base: 500, previa: { impactoFinanceiro: { moeda: 'BRL', antesPorDia: 100, depoisPorDia: 140 } } });
+    const b = await grande.portao.submeter(grande.ferramenta, { valor: 140 }, escopo(), true);
+    assert.ok(b.ok && b.value.estado === 'aguardando_confirmacao');
+    assert.deepEqual(grande.aplicadas, []);
+
+    const semAntes = montar({ base: 500, previa: { impactoFinanceiro: { moeda: 'BRL', antesPorDia: null, depoisPorDia: 110 } } });
+    const c = await semAntes.portao.submeter(semAntes.ferramenta, { valor: 110 }, escopo(), true);
+    assert.ok(c.ok && c.value.estado === 'aguardando_confirmacao');
+
+    const retomada = montar({ base: 500, previa: { impactoFinanceiro: { moeda: 'BRL', antesPorDia: 0, depoisPorDia: 100 } } });
+    const d = await retomada.portao.submeter(retomada.ferramenta, { valor: 100 }, escopo(), true);
+    assert.ok(d.ok && d.value.estado === 'aguardando_confirmacao');
+  });
+
+  it('aumento sem validação da plataforma nunca é aplicado sozinho, mesmo com base e teto', async () => {
+    const { portao, ferramenta, aplicadas } = montar({ base: 500, previa: { validadaNaPlataforma: false } });
+    const submetida = await portao.submeter(ferramenta, { valor: 110 }, escopo(), true);
+    assert.ok(submetida.ok && submetida.value.estado === 'aguardando_confirmacao');
+    assert.deepEqual(aplicadas, []);
+  });
+
   it('aumento de gasto pede confirmação mesmo no modo automático e dentro do limite', async () => {
     const { portao, ferramenta, aplicadas, avaliadas } = montar();
     const submetida = await portao.submeter(ferramenta, { valor: 110 }, escopo(), true);
     assert.ok(submetida.ok);
     assert.equal(submetida.value.estado, 'aguardando_confirmacao');
-    assert.match(submetida.value.estado === 'aguardando_confirmacao' ? submetida.value.motivoDaConfirmacao : '', /sempre pede confirmação/);
+    assert.match(submetida.value.estado === 'aguardando_confirmacao' ? submetida.value.motivoDaConfirmacao : '', /pedem confirmação/);
     assert.deepEqual(aplicadas, []);
     assert.deepEqual(avaliadas, [110]);
   });
