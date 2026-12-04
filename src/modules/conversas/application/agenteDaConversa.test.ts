@@ -199,6 +199,17 @@ describe('agente da conversa', () => {
     assert.deepEqual(submetidas.map((submissao) => submissao.permiteAumento), [true, false]);
   });
 
+  it('a marca de dado de terceiros vale para todo o histórico que o modelo recebe, não só as últimas mensagens', async () => {
+    const antiga = { id: '1', papel: 'assistente' as const, texto: 'li os dados', ferramentas: [{ nome: 'dados_consultar', titulo: 'Consultar dados', desfecho: 'ok' as const }], criadaEm: new Date('2026-12-03T10:00:00Z') };
+    const recentes = Array.from({ length: 10 }, (_, indice) => ({ id: String(indice + 2), papel: 'usuario' as const, texto: 'oi', ferramentas: [], criadaEm: new Date('2026-12-03T11:00:00Z') }));
+    const { responder, submetidas } = montar(async (ferramentas) => {
+      await chamar(ferramentas, 'conta_pausar', { id: '1' });
+      return 'Feito.';
+    }, { modoAutomatico: true, anteriores: [antiga, ...recentes] });
+    await responder('Aumente o orçamento');
+    assert.equal(submetidas[0]?.permiteAumento, false);
+  });
+
   it('quem não pode alterar contas não chega ao portão', async () => {
     const { responder, submetidas } = montar(async (ferramentas) => {
       const saida = (await chamar(ferramentas, 'conta_pausar', { id: '1' })) as { erro: string };
