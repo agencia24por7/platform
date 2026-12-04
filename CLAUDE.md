@@ -19,7 +19,7 @@ Monólito modular Next.js 16 + TypeScript, Postgres 16 com RLS, BigQuery (`tria_
 - n8n: fluxos com tag `credaz` ou `agencia` são de terceiros: o agente nunca os usa, edita no n8n nem lista conteúdo; o deploy os aplica a partir de `n8n/workflows/clientes/` e `n8n/workflows/agencia/` e mudar esses arquivos é PR do humano (ADR 0053). Todo workflow da plataforma leva a tag `platform`.
 - Aceites legais e logins em contas de terceiros são inalcançáveis ao agente: ele diz o que falta.
 - Nunca push direto em `main` (PR e `gh pr merge`), nunca apagar backup, nunca ler arquivo de credencial nem imprimir segredo. Desativar versão de chave KMS pede confirmação.
-- VM desligada ao fim de todo trabalho (`scripts/vm-desligar.sh`; liga com `scripts/vm-ligar.sh`).
+- A VM de produção fica sempre ligada: ela atende o endpoint de leads dos clientes (ADR 0087). `scripts/vm-desligar.sh` só roda com confirmação nomeada do humano e `CONFIRMO_DERRUBAR_PRODUCAO=1`.
 - Release: nunca mergear `dev` em `main` sem seguir `docs/release/` (ADR 0034).
 - Scripts que tocam produção não têm alvo padrão: rode `--help` antes e leia o alvo impresso (ADR 0028).
 - Comentário novo em código é negado por hook: o porquê vai para ADR, o que o sistema faz para `docs/`.

@@ -6,6 +6,12 @@ ZONE="${2:-us-central1-a}"
 PROJETO="$(gcloud config get-value project 2>/dev/null)"
 BUCKET="${PROJETO}-${VM%-vm}-backups"
 
+if [ "${CONFIRMO_DERRUBAR_PRODUCAO:-}" != "1" ]; then
+  echo "A VM de produção atende o endpoint de leads dos clientes e fica sempre ligada (ADR 0087)." >&2
+  echo "Para desligar mesmo assim, com confirmação nomeada do humano: CONFIRMO_DERRUBAR_PRODUCAO=1 $0" >&2
+  exit 2
+fi
+
 estado="$(gcloud compute instances describe "$VM" --zone "$ZONE" --format='value(status)')"
 
 if [ "$estado" = "RUNNING" ] && [ "${SEM_BACKUP:-}" != "1" ]; then

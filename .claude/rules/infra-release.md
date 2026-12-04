@@ -14,5 +14,5 @@ paths:
 - Nunca mergear `dev` em `main` sem seguir `docs/release/`. O deploy espera o `infra.yml` do mesmo commit, roda o pre-flight (`scripts/preflight-release.sh` → `infra/compose/preflight-vm.sh`) antes de qualquer migração (ADR 0034).
 - Deploy com migração destrutiva exige `workflow_dispatch` com `autorizar_corte=true`; o deploy automático do merge falha de propósito no gate.
 - Segredos: nunca imprimir valor; criar versão por pipe sem eco.
-- A VM fica desligada ao fim do trabalho: `scripts/vm-desligar.sh`.
+- A VM de produção fica sempre ligada, pois atende o endpoint de leads dos clientes (ADR 0087). Desligar (`scripts/vm-desligar.sh`) pede confirmação nomeada do humano.
 - Nunca apagar backups.
