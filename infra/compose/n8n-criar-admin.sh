@@ -39,6 +39,11 @@ echo "alvo: contêiner n8n-app, projeto $PROJETO, segredo $SECRET, admin $EMAIL"
 
 docker inspect -f '{{.State.Running}}' n8n-app | grep -q true || { echo "n8n-app não está rodando" >&2; exit 1; }
 
+if [ -n "$(docker ps -q --filter name=^n8n-proxy$)" ]; then
+  echo "recusado: o proxy n8n-proxy está no ar e o n8n já está exposto; crie o admin antes da virada." >&2
+  exit 1
+fi
+
 SENHA="$(openssl rand -base64 24 | tr -d '/+=' | cut -c1-20)Aa1"
 
 printf '%s' "$SENHA" | gcloud secrets versions add "$SECRET" --project "$PROJETO" --data-file=- > /dev/null
@@ -52,8 +57,10 @@ fetch("http://localhost:5678/rest/owner/setup", {
   headers: { "content-type": "application/json" },
   body: JSON.stringify({ email, firstName: "Admin", lastName: "n8n", password }),
 }).then(async (r) => {
-  console.log("status", r.status);
-  process.exit(r.ok ? 0 : 1);
+  const corpo = await r.json().catch(() => ({}));
+  const confere = r.status === 200 && corpo?.data?.email === email;
+  console.log("status", r.status, confere ? "dono confere" : "dono NAO confere");
+  process.exit(confere ? 0 : 1);
 }).catch((e) => { console.error(e.message); process.exit(1); });
 '
 unset SENHA

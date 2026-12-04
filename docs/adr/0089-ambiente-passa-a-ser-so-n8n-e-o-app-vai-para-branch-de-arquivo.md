@@ -17,7 +17,7 @@ O dono do produto decidiu em 2026-12-04 que a prova de conceito do app fracassou
 3. **Hosts.** O n8n responde em `n8n.agencia24por7.com`, onde os webhooks da Credaz já estão registrados, e em `platform.agencia24por7.com`. `WEBHOOK_URL` continua apontando para `n8n.agencia24por7.com`, para não quebrar o remetente de leads.
 4. **Editor sem o app na frente.** A autenticação por `forward_auth` ao app deixa de existir. O editor fica atrás do login do n8n, com dois fatores ligados no admin e o limite de tentativas nativo do n8n. Só `/webhook/*` público é liberado sem login, como hoje.
 5. **Terraform só do n8n.** Ficam VM, rede, DNS, disco, backup do bucket, orçamento e observabilidade. Saem os recursos exclusivos do app: tokens e KMS do cofre, segredos de OAuth, BigQuery da plataforma. A remoção desses recursos é irreversível e só roda com confirmação nomeada do humano.
-6. **Segredos.** A senha do admin é gerada, gravada no Secret Manager e nunca impressa em conversa nem em log.
+6. **Segredos e ordem.** O admin é criado antes de o proxy ir ao ar (o script recusa rodar com `n8n-proxy` ativo, para não deixar a instância exposta sem dono). A senha do admin é gerada, gravada no Secret Manager e nunca impressa em conversa nem em log.
 7. **Branch de arquivo.** O projeto completo é preservado na branch `arquivo/orla-app`, criada a partir de `main` antes da remoção. Depois, `main` passa a conter só o n8n e o que é dele, por PR (nunca push direto).
 8. **Ordem.** Construir o n8n novo ao lado do atual, provar com um fluxo de teste, migrar a Credaz, virar o tráfego, só então parar o app e o n8n antigo, e por último apagar o que for do app.
 
