@@ -150,6 +150,9 @@ describe('Meta Ads: relatórios ao vivo', () => {
     assert.ok(r.ok);
     assert.equal(new URLSearchParams(chamadas[2]!.corpo).get('after'), 'c1');
     assert.deepEqual(r.value.linhas.map((linha) => linha.evento), ['Lead', '(nome fora do padrão)']);
+    const acentuado = await criarMetaAdsCliente(fetchFalso([{ corpo: { data: [{ id: '777', name: 'D' }] } }, { corpo: pagina('Definição do produto', false) }]).buscar).relatorio(meta, credencial, { relatorio: 'eventos_do_dataset', periodo: PERIODO, datasetsPermitidos: ['777'], limite: 10 });
+    assert.ok(acentuado.ok);
+    assert.equal(acentuado.value.linhas[0]!.evento, 'Definição do produto');
     assert.equal(r.value.truncado, false);
   });
 
