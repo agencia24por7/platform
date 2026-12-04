@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { NIVEIS_DE_INSIGHTS, NOMES_DE_RECORTE, NOMES_DE_RELATORIO } from '../domain/relatorios.ts';
+import { NIVEIS_DE_INSIGHTS, NOMES_DE_AGREGACAO_DE_EVENTOS, NOMES_DE_RECORTE, NOMES_DE_RELATORIO } from '../domain/relatorios.ts';
 import { definirFerramenta, type FerramentaRegistrada } from '@/modules/ia/domain/ferramenta';
 import { ok } from '@/shared/result/result';
 import type { MidiaService } from '../application/midiaService.ts';
@@ -38,12 +38,13 @@ const entradaDeAnuncios = z
 const entradaDoRelatorio = z
   .object({
     contaId,
-    relatorio: z.enum(NOMES_DE_RELATORIO as [string, ...string[]]).describe('Nome do relatório. Google Ads: palavras_chave, termos_de_pesquisa, conversoes_por_acao, anuncios_e_reprovacoes, localizacao, dispositivo, lance_e_orcamento. Meta Ads: insights_por_recorte, conjuntos_detalhe, criativos_e_reprovacoes.'),
+    relatorio: z.enum(NOMES_DE_RELATORIO as [string, ...string[]]).describe('Nome do relatório. Google Ads: palavras_chave, termos_de_pesquisa, conversoes_por_acao, anuncios_e_reprovacoes, localizacao, dispositivo, lance_e_orcamento. Meta Ads: insights_por_recorte, acoes_por_tipo, eventos_do_dataset, conjuntos_detalhe, criativos_e_reprovacoes.'),
     inicio: data.optional().describe('Primeiro dia, AAAA-MM-DD (relatórios com período; padrão: 7 dias até ontem; máximo 90 dias).'),
     fim: data.optional().describe('Último dia, AAAA-MM-DD.'),
     campanhaId: identificador.optional().describe('Restringe a uma campanha.'),
-    nivel: z.enum(NIVEIS_DE_INSIGHTS).optional().describe('Só para insights_por_recorte (Meta): campanha, conjunto ou anuncio.'),
+    nivel: z.enum(NIVEIS_DE_INSIGHTS).optional().describe('Só para insights_por_recorte e acoes_por_tipo (Meta): campanha, conjunto ou anuncio.'),
     recorte: z.enum(NOMES_DE_RECORTE).optional().describe('Só para insights_por_recorte (Meta): idade, genero, idade_e_genero, plataforma, posicionamento, regiao ou dispositivo.'),
+    agregacao: z.enum(NOMES_DE_AGREGACAO_DE_EVENTOS).optional().describe('Só para eventos_do_dataset (Meta): evento, metodo_de_deteccao (navegador ou servidor), origem ou resultado_do_processamento.'),
     limite: z.number().int().min(1).max(200).default(50).describe('Quantidade máxima de linhas.'),
   })
   .strict();

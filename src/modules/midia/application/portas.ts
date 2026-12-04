@@ -12,7 +12,7 @@ import type {
   StatusAlteravel,
   StatusDeMidia,
 } from '../domain/midia.ts';
-import type { NivelDeInsights, RecorteDaMeta } from '../domain/relatorios.ts';
+import type { AgregacaoDeEventos, NivelDeInsights, RecorteDaMeta } from '../domain/relatorios.ts';
 
 export type CredencialDeMidia = {
   readonly token: string;
@@ -41,6 +41,8 @@ export type PedidoDeRelatorio = {
   readonly campanhaId?: string;
   readonly nivel?: NivelDeInsights;
   readonly recorte?: RecorteDaMeta;
+  readonly agregacao?: AgregacaoDeEventos;
+  readonly datasetsPermitidos?: readonly string[];
   readonly limite: number;
 };
 
@@ -61,6 +63,8 @@ export type ClienteDeMidia = {
 export type ClientesDeMidia = Readonly<Record<PlataformaDeMidia, ClienteDeMidia>>;
 
 export type AbridorDeCredencial = (conta: ContaDeMidia) => Promise<Result<CredencialDeMidia, Failure>>;
+
+export type LeitorDeDatasets = (organizationId: string, clienteId: string) => Promise<readonly string[]>;
 
 export type LeitorDeContas = {
   porId(organizationId: string, contaId: string): Promise<ContaDeMidia | null>;
