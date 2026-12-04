@@ -6,7 +6,7 @@ import type { Campanha, ContaDeMidia } from '../domain/midia.ts';
 import type { AvaliadorDeGasto, ClienteDeMidia, CredencialDeMidia } from './portas.ts';
 
 const { criarGuardaDeApi } = await import('./guardaDeApi.ts');
-const LIMITE_DE_TESTE = { porMinutoPorConta: 50, simultaneasPorConta: 5, porTurno: 50, porDiaDaPlataforma: 500 };
+const LIMITE_DE_TESTE = { porMinutoPorConta: 50, simultaneasPorConta: 5, porTurno: 50, porDiaDaPlataforma: 500, porMinutoPorOrganizacao: 100, porDiaPorOrganizacao: 500 };
 const { createMidiaService } = await import('./midiaService.ts');
 const { ok, err } = await import('../../../shared/result/result.ts');
 const { failure } = await import('../../../shared/result/failure.ts');

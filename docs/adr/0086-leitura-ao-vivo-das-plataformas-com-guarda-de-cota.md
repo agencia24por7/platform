@@ -18,7 +18,7 @@ O warehouse tem atraso de um dia e só guarda o que os coletores trazem. Pedidos
    O escopo vem do servidor: a conta precisa ser de um cliente que a pessoa alcança, e a credencial é a da conexão do cliente (cofre KMS).
 2. **Guarda de cota** (`guardaDeApi`), aplicada a **todas** as leituras ao vivo (as listagens, o desempenho e o relatório), por plataforma e conta:
    - no máximo 20 (Google) ou 25 (Meta) leituras por minuto por conta e 3 simultâneas por conta;
-   - no máximo 8 leituras ao vivo por pergunta (turno) e 3.000 (Google) ou 6.000 (Meta) por dia por plataforma por processo, bem abaixo das cotas das plataformas;
+   - no máximo 8 leituras ao vivo por pergunta (turno), 40 (Google) ou 50 (Meta) por minuto e 600 (Google) ou 1.200 (Meta) por dia **por organização**, com um teto global de 3.000 (Google) ou 6.000 (Meta) por dia por processo, bem abaixo das cotas das plataformas. Uma organização nunca esgota a cota das outras: o cache e o contador de pergunta incluem a organização; só a pausa que a própria plataforma pede (por conta externa ou, na Meta, por uso do app) vale para todos, porque a cota é de fato compartilhada;
    - resposta igual em até dois minutos vem de cache, sem gastar cota;
    - limite devolvido pela plataforma (429, `RESOURCE_EXHAUSTED`, limite de uso) pausa novas leituras da conta por 60 s;
    - na Meta, os cabeçalhos `x-app-usage`, `x-business-use-case-usage` e `x-ad-account-usage` são lidos a cada resposta: uso do app a partir de 80% pausa a plataforma por 90 s, e o `estimated_time_to_regain_access` informado pausa a conta pelo tempo pedido;

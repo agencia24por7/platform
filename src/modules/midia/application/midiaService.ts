@@ -186,7 +186,7 @@ export function createMidiaService(deps: DependenciasDoMidiaService) {
     if (!preparo.ok) return preparo;
     const { conta } = preparo.value;
     const dados = deps.guarda
-      ? await deps.guarda.executar({ plataforma: conta.plataforma, contaExterna: conta.externalId, turno: escopo.requestId }, chaveDoCache, () => consulta(preparo.value))
+      ? await deps.guarda.executar({ organizacao: escopo.organizationId, plataforma: conta.plataforma, contaExterna: conta.externalId, turno: escopo.requestId }, chaveDoCache, () => consulta(preparo.value))
       : await consulta(preparo.value);
     if (!dados.ok) return dados;
     const doCache = (dados as { doCache?: boolean }).doCache === true;
