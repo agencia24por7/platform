@@ -2,7 +2,7 @@ import { META_GRAPH_BASE } from '@/modules/connections/domain/metaGraphVersion';
 import { failure, type Failure } from '@/shared/result/failure';
 import { err, ok, type Result } from '@/shared/result/result';
 import type { ClienteDeMidia, CredencialDeMidia, LinhaDeRelatorio, OpcoesDeEscrita } from '../application/portas.ts';
-import { RECORTES_DA_META, type NivelDeInsights } from '../domain/relatorios.ts';
+import { AGREGACOES_DE_EVENTOS_DA_META, RECORTES_DA_META, type NivelDeInsights } from '../domain/relatorios.ts';
 import { lerUsoDaMeta, type UsoDaMeta } from './usoDaMeta.ts';
 import {
   DIGITOS,
@@ -46,6 +46,7 @@ const STATUS_FILTRAVEL: Readonly<Record<'ativa' | 'pausada' | 'removida', readon
 
 const GRUPOS_DE_ACOES_DE_COMPRA = ['omni_purchase', 'purchase', 'offsite_conversion.fb_pixel_purchase'] as const;
 const GRUPOS_DE_ACOES_DE_LEAD = ['lead', 'offsite_conversion.fb_pixel_lead', 'onsite_conversion.lead_grouped'] as const;
+const GRUPOS_DE_ACOES_DE_CONVERSA = ['onsite_conversion.messaging_conversation_started_7d', 'onsite_conversion.total_messaging_connection'] as const;
 
 const recusa = (mensagem: string): Failure => failure('validation', mensagem);
 
@@ -72,7 +73,7 @@ function primeiraAcao(itens: unknown, tipos: readonly string[]): number | null {
 }
 
 function somarAcoes(itens: unknown): number | null {
-  const partes = [primeiraAcao(itens, GRUPOS_DE_ACOES_DE_COMPRA), primeiraAcao(itens, GRUPOS_DE_ACOES_DE_LEAD)].filter((valor): valor is number => valor !== null);
+  const partes = [primeiraAcao(itens, GRUPOS_DE_ACOES_DE_COMPRA), primeiraAcao(itens, GRUPOS_DE_ACOES_DE_LEAD), primeiraAcao(itens, GRUPOS_DE_ACOES_DE_CONVERSA)].filter((valor): valor is number => valor !== null);
   return partes.length === 0 ? null : partes.reduce((total, valor) => total + valor, 0);
 }
 
@@ -235,6 +236,66 @@ export function criarMetaAdsCliente(buscar: typeof fetch = globalThis.fetch, obs
           valor_das_conversoes: primeiraAcao(linha.action_values, GRUPOS_DE_ACOES_DE_COMPRA),
         }));
         return ok({ colunas, linhas, truncado: lidas.value.length > limite });
+      }
+
+      if (pedido.relatorio === 'acoes_por_tipo') {
+        if (!pedido.periodo || !periodoValido(pedido.periodo.inicio, pedido.periodo.fim)) return err(recusa('Período inválido: use datas AAAA-MM-DD com início antes do fim.'));
+        const nivel = pedido.nivel ?? 'campanha';
+        const campos = ['campaign_id', 'campaign_name', ...(nivel === 'campanha' ? [] : ['adset_id', 'adset_name']), ...(nivel === 'anuncio' ? ['ad_id', 'ad_name'] : []), 'spend', 'actions', 'action_values', 'cost_per_action_type'];
+        const parametros: Record<string, string> = {
+          level: NIVEL_DA_META[nivel],
+          fields: campos.join(','),
+          time_range: JSON.stringify({ since: pedido.periodo.inicio, until: pedido.periodo.fim }),
+          limit: String(Math.min(limite, 50)),
+        };
+        if (filtros.value.length > 0) parametros.filtering = JSON.stringify(filtros.value);
+        const lidas = await ler(credencial, `${act.value}/insights`, parametros);
+        if (!lidas.ok) return lidas;
+        const porTipo = (itens: unknown): Map<string, number> => new Map(lista(itens).map(objeto).map((item) => [String(item.action_type ?? ''), numero(item.value)]));
+        const linhas: LinhaDeRelatorio[] = [];
+        for (const linha of lidas.value) {
+          const custos = porTipo(linha.cost_per_action_type);
+          const valores = porTipo(linha.action_values);
+          const acoes = lista(linha.actions).map(objeto).sort((a, b) => numero(b.value) - numero(a.value));
+          for (const acao of acoes) {
+            const tipo = String(acao.action_type ?? '');
+            linhas.push({
+              campanha: curto(linha.campaign_name),
+              ...(nivel === 'campanha' ? {} : { conjunto: curto(linha.adset_name) }),
+              ...(nivel === 'anuncio' ? { anuncio: curto(linha.ad_name) } : {}),
+              tipo_de_acao: tipo,
+              quantidade: numero(acao.value),
+              custo_por_acao: custos.get(tipo) ?? null,
+              valor: valores.get(tipo) ?? null,
+            });
+          }
+        }
+        const colunas = ['campanha', ...(nivel === 'campanha' ? [] : ['conjunto']), ...(nivel === 'anuncio' ? ['anuncio'] : []), 'tipo_de_acao', 'quantidade', 'custo_por_acao', 'valor'];
+        return ok({ colunas, linhas: linhas.slice(0, limite), truncado: linhas.length > limite });
+      }
+
+      if (pedido.relatorio === 'eventos_do_dataset') {
+        if (!pedido.periodo || !periodoValido(pedido.periodo.inicio, pedido.periodo.fim)) return err(recusa('Período inválido: use datas AAAA-MM-DD com início antes do fim.'));
+        const agregacao = AGREGACOES_DE_EVENTOS_DA_META[pedido.agregacao ?? 'evento'];
+        const datasets = await ler(credencial, `${act.value}/adspixels`, { fields: 'id,name,last_fired_time,is_unavailable', limit: '5' });
+        if (!datasets.ok) return datasets;
+        const inicioUnix = Math.floor(Date.parse(`${pedido.periodo.inicio}T00:00:00Z`) / 1000);
+        const fimUnix = Math.floor(Date.parse(`${pedido.periodo.fim}T00:00:00Z`) / 1000) + 86_400;
+        const linhas: LinhaDeRelatorio[] = [];
+        for (const dataset of datasets.value.slice(0, 3)) {
+          const idDoDataset = String(dataset.id ?? '');
+          if (!DIGITOS.test(idDoDataset)) continue;
+          const estatisticas = await ler(credencial, `${idDoDataset}/stats`, { aggregation: agregacao, start_time: String(inicioUnix), end_time: String(fimUnix) });
+          if (!estatisticas.ok) return estatisticas;
+          const totais = new Map<string, number>();
+          for (const bloco of estatisticas.value) {
+            for (const item of lista(bloco.data).map(objeto)) totais.set(String(item.value ?? ''), (totais.get(String(item.value ?? '')) ?? 0) + numero(item.count));
+          }
+          for (const [valor, quantidade] of [...totais.entries()].sort((a, b) => b[1] - a[1])) {
+            linhas.push({ dataset_id: idDoDataset, dataset: curto(dataset.name), ultimo_disparo: curto(dataset.last_fired_time), indisponivel: dataset.is_unavailable === true ? 'sim' : 'nao', [pedido.agregacao ?? 'evento']: curto(valor), quantidade });
+          }
+        }
+        return ok({ colunas: ['dataset_id', 'dataset', 'ultimo_disparo', 'indisponivel', pedido.agregacao ?? 'evento', 'quantidade'], linhas: linhas.slice(0, limite), truncado: linhas.length > limite });
       }
 
       if (pedido.relatorio === 'conjuntos_detalhe') {

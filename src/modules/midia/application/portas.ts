@@ -12,7 +12,7 @@ import type {
   StatusAlteravel,
   StatusDeMidia,
 } from '../domain/midia.ts';
-import type { NivelDeInsights, RecorteDaMeta } from '../domain/relatorios.ts';
+import type { AgregacaoDeEventos, NivelDeInsights, RecorteDaMeta } from '../domain/relatorios.ts';
 
 export type CredencialDeMidia = {
   readonly token: string;
@@ -41,6 +41,7 @@ export type PedidoDeRelatorio = {
   readonly campanhaId?: string;
   readonly nivel?: NivelDeInsights;
   readonly recorte?: RecorteDaMeta;
+  readonly agregacao?: AgregacaoDeEventos;
   readonly limite: number;
 };
 

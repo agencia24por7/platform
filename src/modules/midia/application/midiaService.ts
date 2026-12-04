@@ -1,6 +1,6 @@
 import type { AuditRecorder } from '@/modules/audit/application/auditRecorder';
 import type { GuardaDeApi } from './guardaDeApi.ts';
-import { DIAS_MAXIMOS_DO_RELATORIO, DIAS_PADRAO_DO_RELATORIO, LINHAS_MAXIMAS_DO_RELATORIO, LINHAS_PADRAO_DO_RELATORIO, relatoriosDaPlataforma, type NivelDeInsights, type RecorteDaMeta } from '../domain/relatorios.ts';
+import { DIAS_MAXIMOS_DO_RELATORIO, DIAS_PADRAO_DO_RELATORIO, LINHAS_MAXIMAS_DO_RELATORIO, LINHAS_PADRAO_DO_RELATORIO, relatoriosDaPlataforma, type AgregacaoDeEventos, type NivelDeInsights, type RecorteDaMeta } from '../domain/relatorios.ts';
 import {
   clienteNoEscopo, type EscopoDoAgente, type PreviaDaAcao } from '@/modules/ia/domain/ferramenta';
 import { failure, type Failure } from '@/shared/result/failure';
@@ -337,6 +337,7 @@ export function createMidiaService(deps: DependenciasDoMidiaService) {
         readonly campanhaId?: string;
         readonly nivel?: NivelDeInsights;
         readonly recorte?: RecorteDaMeta;
+        readonly agregacao?: AgregacaoDeEventos;
         readonly limite?: number;
       },
     ) {
@@ -344,14 +345,15 @@ export function createMidiaService(deps: DependenciasDoMidiaService) {
       const fim = entrada.fim ?? ontem.toISOString().slice(0, 10);
       const inicio = entrada.inicio ?? new Date(Date.parse(`${fim}T00:00:00Z`) - (DIAS_PADRAO_DO_RELATORIO - 1) * 86_400_000).toISOString().slice(0, 10);
       const limite = Math.min(Math.max(Math.trunc(entrada.limite ?? LINHAS_PADRAO_DO_RELATORIO) || LINHAS_PADRAO_DO_RELATORIO, 1), LINHAS_MAXIMAS_DO_RELATORIO);
-      const chave = `relatorio:${entrada.relatorio}:${inicio}:${fim}:${entrada.campanhaId ?? ''}:${entrada.nivel ?? ''}:${entrada.recorte ?? ''}:${limite}`;
+      const chave = `relatorio:${entrada.relatorio}:${inicio}:${fim}:${entrada.campanhaId ?? ''}:${entrada.nivel ?? ''}:${entrada.recorte ?? ''}:${entrada.agregacao ?? ''}:${limite}`;
       const periodoDoPedido = { inicio, fim };
       const validar = (conta: ContaDeMidia): Failure | null => {
         const disponiveis = relatoriosDaPlataforma(conta.plataforma);
         const definicao = disponiveis.find((candidato) => candidato.nome === entrada.relatorio);
         if (!definicao) return failure('validation', `O relatório "${entrada.relatorio}" não existe para ${conta.plataforma === 'google' ? 'Google Ads' : 'Meta Ads'}. Disponíveis: ${disponiveis.map((item) => item.nome).join(', ')}.`);
         if (entrada.recorte !== undefined && entrada.relatorio !== 'insights_por_recorte') return failure('validation', 'recorte só vale para insights_por_recorte.');
-        if (entrada.nivel !== undefined && entrada.relatorio !== 'insights_por_recorte') return failure('validation', 'nivel só vale para insights_por_recorte.');
+        if (entrada.nivel !== undefined && entrada.relatorio !== 'insights_por_recorte' && entrada.relatorio !== 'acoes_por_tipo') return failure('validation', 'nivel só vale para insights_por_recorte e acoes_por_tipo.');
+        if (entrada.agregacao !== undefined && entrada.relatorio !== 'eventos_do_dataset') return failure('validation', 'agregacao só vale para eventos_do_dataset.');
         if (definicao.usaPeriodo && (!periodoValido(inicio, fim) || diasEntre(inicio, fim) + 1 > DIAS_MAXIMOS_DO_RELATORIO)) {
           return failure('validation', `Período inválido: use datas AAAA-MM-DD, início antes do fim e no máximo ${DIAS_MAXIMOS_DO_RELATORIO} dias nas leituras ao vivo; para períodos longos use dados_consultar.`);
         }
@@ -364,7 +366,7 @@ export function createMidiaService(deps: DependenciasDoMidiaService) {
         async ({ conta, credencial, cliente }) => {
           const usaPeriodo = relatoriosDaPlataforma(conta.plataforma).find((candidato) => candidato.nome === entrada.relatorio)?.usaPeriodo ?? false;
           const periodo = usaPeriodo ? periodoDoPedido : null;
-          const lido = await cliente.relatorio(conta, credencial, { relatorio: entrada.relatorio, periodo, campanhaId: entrada.campanhaId, nivel: entrada.nivel, recorte: entrada.recorte, limite });
+          const lido = await cliente.relatorio(conta, credencial, { relatorio: entrada.relatorio, periodo, campanhaId: entrada.campanhaId, nivel: entrada.nivel, recorte: entrada.recorte, agregacao: entrada.agregacao, limite });
           return lido.ok ? ok({ ...lido.value, relatorio: entrada.relatorio, periodo }) : lido;
         },
         validar,
