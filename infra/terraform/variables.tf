@@ -73,7 +73,7 @@ variable "acme_email" {
 variable "budget_amount" {
   description = "Teto mensal do alerta de orçamento, na moeda da conta de faturamento."
   type        = number
-  default     = 60
+  default     = 260
 }
 
 variable "budget_notification_emails" {
