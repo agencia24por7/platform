@@ -41,6 +41,7 @@ describe('ferramentas de mídia', () => {
       'midia_listar_grupos',
       'midia_mudar_orcamento_diario',
       'midia_pausar_ou_retomar',
+      'midia_relatorio_ao_vivo',
     ]);
   });
 

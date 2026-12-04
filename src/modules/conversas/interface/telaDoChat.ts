@@ -521,9 +521,9 @@ export type CatalogoEntrada = {
 };
 
 export const TEXTO_MODO_PERGUNTA = 'Pergunta antes de alterar contas';
-export const TEXTO_MODO_AUTOMATICO = 'Modo automático: pausa e reduz verba sem perguntar; aumento de gasto sempre pergunta';
+export const TEXTO_MODO_AUTOMATICO = 'Modo automático: pausa, reduz e aumenta verba até 30% dentro do teto do cliente sem perguntar';
 export const EXPLICACAO_DO_MODO_AUTOMATICO =
-  'Com o modo automático ligado, pausar e reduzir orçamento deixam de pedir sua confirmação e são aplicados na hora, até cinco por pedido. Aumentar orçamento, retomar o que está pausado e criar campanha continuam perguntando sempre.';
+  'Com o modo automático ligado, pausar, reduzir orçamento e aumentar orçamento em até 30% deixam de pedir sua confirmação e são aplicados na hora, até cinco por pedido. O aumento só é automático quando o gasto real recente do cliente, mais os aumentos automáticos das últimas 24 horas e o aumento novo, cabem no teto do cliente; sem esses dados, ele pergunta. Retomar o que está pausado e criar campanha continuam perguntando sempre.';
 
 function plural(quantidade: number, singular: string, pluralTexto: string): string {
   return `${quantidade} ${quantidade === 1 ? singular : pluralTexto}`;

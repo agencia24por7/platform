@@ -46,6 +46,11 @@ import { ferramentasDoBrain } from '@/modules/brain/interface/ferramentas';
 import { criarIa } from '@/modules/ia/infrastructure/criarIa';
 import { criarMidia } from '@/modules/midia/infrastructure/criarMidia';
 import { ferramentasDeMidia } from '@/modules/midia/interface/ferramentas';
+import type { BaseDeGasto } from '@/modules/conversas/application/portas';
+import { criarBaseDeGastoDoWarehouse } from '@/modules/conversas/infrastructure/baseDeGastoDoWarehouse';
+import { criarDadosService } from '@/modules/dados/application/dadosService';
+import { criarBigQueryDeLeitura } from '@/modules/dados/infrastructure/bigQueryDeLeitura';
+import { ferramentasDeDados } from '@/modules/dados/interface/ferramentas';
 import { criarAvaliadorDeAutonomia } from '@/modules/conversas/infrastructure/avaliadorDeAutonomia';
 import { ferramentasDaEstrategia } from '@/modules/strategy/interface/ferramentas';
 import { criarBrainDasFerramentas } from '@/modules/strategy/infrastructure/brainDasFerramentas';
@@ -142,16 +147,33 @@ function build() {
         : { bloqueada: false, motivo: null, avisos: avaliacao.veredito === 'sem_limite' ? [`Cliente sem limite de gasto vigente: ${avaliacao.motivo}.`] : [] };
     },
   });
+  const configuracaoDoWarehouse = env();
+  const dados = criarDadosService({
+    porta: configuracaoDoWarehouse.BQ_PROJECT_ID ? criarBigQueryDeLeitura({ projectId: configuracaoDoWarehouse.BQ_PROJECT_ID, maximoDeBytes: configuracaoDoWarehouse.BQ_MAXIMO_BYTES_FATURADOS }) : null,
+    destino: configuracaoDoWarehouse.BQ_PROJECT_ID ? { projeto: configuracaoDoWarehouse.BQ_PROJECT_ID, dataset: configuracaoDoWarehouse.BQ_DATASET } : null,
+  });
   const servicoDaEstrategia = createEstrategiaService({ repositorio: estrategiaRepository, audit, leitorDoBrain: leitorDoBrainDaEstrategia, destino, regras });
   const servicoDeProducao = createPlanoDeProducaoService({ repositorio: producaoRepository, estrategia: estrategiaRepository, audit });
+  const baseDeGasto: BaseDeGasto = criarBaseDeGastoDoWarehouse({
+    contasDoCliente: async (organizationId, clienteId) => (await adAccounts.listByOrganization(organizationId)).filter((conta) => conta.clientId === clienteId && conta.status !== 'unlinked'),
+    consultar: async ({ organizationId, clienteId, de, ate }) => {
+      const resposta = await dados.consultar(
+        { organizationId, clienteIds: null },
+        { conjunto: 'ads_diario', clienteId, de, ate, agrupar: ['ad_account_id', 'dia'], metricas: ['investimento'], limite: 200 },
+      );
+      return resposta.ok ? { linhas: resposta.value.linhas, truncado: resposta.value.truncado } : null;
+    },
+  });
   const conversas = criarConversas({
     audit,
+    baseDeGasto,
     executor: ia.executor,
     regras,
     ferramentas: [
       ...ferramentasDeClientes(clients),
       ...ferramentasDoBrain(brain),
       ...ferramentasDeMidia(midia),
+      ...ferramentasDeDados(dados),
       ...ferramentasDaEstrategia({
         estrategia: servicoDaEstrategia,
         producao: servicoDeProducao,

@@ -136,8 +136,8 @@ describe('Chat com o agente', { concurrency: false }, () => {
     const resposta = await submitAction('/chat', idDaAcao, { voltarPara: '/chat' });
     assert.ok(resposta.status < 400, `status ${resposta.status}`);
 
-    assert.equal(query(`select count(*) from core.agent_write_consents where organization_id = '${a.org}' and user_id = '${a.dono}' and notice_version = 1`), '1');
-    assert.equal(query(`select metadata::text from audit.audit_log where id > ${base} and action = 'agente.aviso_de_escrita.aceito' and organization_id = '${a.org}'`), '{"versao": 1}');
+    assert.equal(query(`select count(*) from core.agent_write_consents where organization_id = '${a.org}' and user_id = '${a.dono}' and notice_version = 2`), '1');
+    assert.equal(query(`select metadata::text from audit.audit_log where id > ${base} and action = 'agente.aviso_de_escrita.aceito' and organization_id = '${a.org}'`), '{"versao": 2}');
     assert.equal(aviso.test(await (await browse('/chat')).text()), false);
     signOut();
   });

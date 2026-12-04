@@ -5,6 +5,8 @@ import type { EscopoDoAgente } from '../../ia/domain/ferramenta.ts';
 import type { Campanha, ContaDeMidia } from '../domain/midia.ts';
 import type { AvaliadorDeGasto, ClienteDeMidia, CredencialDeMidia } from './portas.ts';
 
+const { criarGuardaDeApi } = await import('./guardaDeApi.ts');
+const LIMITE_DE_TESTE = { porMinutoPorConta: 50, simultaneasPorConta: 5, porTurno: 50, porDiaDaPlataforma: 500, porMinutoPorOrganizacao: 100, porDiaPorOrganizacao: 500 };
 const { createMidiaService } = await import('./midiaService.ts');
 const { ok, err } = await import('../../../shared/result/result.ts');
 const { failure } = await import('../../../shared/result/failure.ts');
@@ -52,7 +54,7 @@ function escopo(extra: Partial<EscopoDoAgente> = {}): EscopoDoAgente {
   };
 }
 
-function montar(opcoes: { campanhas?: Campanha[]; avaliar?: AvaliadorDeGasto; falhaNoCliente?: boolean } = {}) {
+function montar(opcoes: { campanhas?: Campanha[]; avaliar?: AvaliadorDeGasto; falhaNoCliente?: boolean; guarda?: ReturnType<typeof import('./guardaDeApi.ts').criarGuardaDeApi> } = {}) {
   const chamadas: { metodo: string; args: unknown[] }[] = [];
   const eventos: Record<string, unknown>[] = [];
   const contas = [contaDe('conta-a', CLIENTE_A), contaDe('conta-b', CLIENTE_B), contaDe('conta-g', CLIENTE_A, 'google')];
@@ -69,6 +71,7 @@ function montar(opcoes: { campanhas?: Campanha[]; avaliar?: AvaliadorDeGasto; fa
     listarGrupos: registro('listarGrupos', []),
     listarAnuncios: registro('listarAnuncios', []),
     desempenho: registro('desempenho', []),
+    relatorio: registro('relatorio', { colunas: ['campanha'], linhas: [{ campanha: 'A' }], truncado: false }),
     mudarStatus: async (...args: unknown[]) => {
       chamadas.push({ metodo: 'mudarStatus', args });
       return opcoes.falhaNoCliente ? err(failure('validation', 'A plataforma recusou a mudança.')) : ok(undefined);
@@ -80,6 +83,7 @@ function montar(opcoes: { campanhas?: Campanha[]; avaliar?: AvaliadorDeGasto; fa
     },
   } as unknown as ClienteDeMidia;
   const avaliacoes: unknown[] = [];
+  let credenciais = 0;
   const servico = createMidiaService({
     contas: {
       async porId(organizationId, contaId) {
@@ -89,8 +93,10 @@ function montar(opcoes: { campanhas?: Campanha[]; avaliar?: AvaliadorDeGasto; fa
         return contas;
       },
     },
-    abrirCredencial: async () => ok(credencial),
+    abrirCredencial: async () => (credenciais += 1, ok(credencial)),
     clientes: { google: cliente, meta: cliente },
+    ...(opcoes.guarda ? { guarda: opcoes.guarda } : {}),
+    relogio: () => new Date('2026-12-10T12:00:00Z'),
     audit: { record: async (evento) => void eventos.push(evento as unknown as Record<string, unknown>) },
     avaliarGasto:
       opcoes.avaliar ??
@@ -99,8 +105,60 @@ function montar(opcoes: { campanhas?: Campanha[]; avaliar?: AvaliadorDeGasto; fa
         return { bloqueada: false, motivo: null, avisos: [] };
       }),
   });
-  return { servico, chamadas, eventos, avaliacoes };
+  return { servico, chamadas, eventos, avaliacoes, credenciaisAbertas: () => credenciais };
 }
+
+describe('relatório ao vivo', () => {
+  it('usa o período padrão de 7 dias até ontem e devolve o relatório com a moeda da conta', async () => {
+    const { servico, chamadas } = montar();
+    const r = await servico.relatorio(escopo(), { contaId: 'conta-a', relatorio: 'insights_por_recorte' });
+    assert.ok(r.ok);
+    assert.equal(r.value.moeda, 'BRL');
+    assert.deepEqual(r.value.dados.periodo, { inicio: '2026-12-03', fim: '2026-12-09' });
+    assert.equal((chamadas.find((chamada) => chamada.metodo === 'relatorio')!.args[2] as { limite: number }).limite, 50);
+  });
+
+  it('recusa relatório da outra plataforma, período longo demais e recorte fora do lugar, sem chamar a API', async () => {
+    const { servico, chamadas } = montar();
+    const daOutra = await servico.relatorio(escopo(), { contaId: 'conta-a', relatorio: 'palavras_chave' });
+    assert.ok(!daOutra.ok && /não existe para Meta Ads/.test(daOutra.error.message));
+    const longo = await servico.relatorio(escopo(), { contaId: 'conta-g', relatorio: 'palavras_chave', inicio: '2026-01-01', fim: '2026-12-01' });
+    assert.ok(!longo.ok && /dados_consultar/.test(longo.error.message));
+    const recorte = await servico.relatorio(escopo(), { contaId: 'conta-g', relatorio: 'palavras_chave', recorte: 'idade' });
+    assert.ok(!recorte.ok);
+    assert.ok(!chamadas.some((chamada) => chamada.metodo === 'relatorio'));
+  });
+
+  it('entrada inválida não gasta cota nem abre credencial, e acerto de cache também não abre credencial', async () => {
+    const guarda = criarGuardaDeApi({ limites: { google: LIMITE_DE_TESTE, meta: { ...LIMITE_DE_TESTE, porTurno: 1 } } });
+    const { servico, credenciaisAbertas } = montar({ guarda });
+    for (let n = 0; n < 3; n += 1) assert.ok(!(await servico.relatorio(escopo(), { contaId: 'conta-a', relatorio: 'palavras_chave' })).ok);
+    assert.equal(credenciaisAbertas(), 0);
+    const primeira = await servico.relatorio(escopo(), { contaId: 'conta-a', relatorio: 'insights_por_recorte' });
+    const repetida = await servico.relatorio(escopo(), { contaId: 'conta-a', relatorio: 'insights_por_recorte' });
+    assert.ok(primeira.ok && repetida.ok && repetida.value.doCache === true);
+    assert.equal(credenciaisAbertas(), 1);
+  });
+
+  it('conta de outro cliente continua not_found', async () => {
+    const { servico } = montar();
+    const r = await servico.relatorio(escopo(), { contaId: 'conta-b', relatorio: 'insights_por_recorte' });
+    assert.ok(!r.ok && r.error.code === 'not_found');
+  });
+
+  it('o guarda cobre todas as leituras: repetidas vêm do cache, e estourar o limite por pergunta recusa sem chamar a plataforma', async () => {
+    const guarda = criarGuardaDeApi({ limites: { google: LIMITE_DE_TESTE, meta: { ...LIMITE_DE_TESTE, porTurno: 2 } } });
+    const { servico, chamadas } = montar({ guarda });
+    const primeira = await servico.listarCampanhas(escopo(), { contaId: 'conta-a', limite: 5 });
+    const igual = await servico.listarCampanhas(escopo(), { contaId: 'conta-a', limite: 5 });
+    assert.ok(primeira.ok && igual.ok && igual.value.doCache === true);
+    assert.equal(chamadas.filter((chamada) => chamada.metodo === 'listarCampanhas').length, 1);
+    assert.ok((await servico.listarGrupos(escopo(), { contaId: 'conta-a' })).ok);
+    const terceira = await servico.desempenho(escopo(), { contaId: 'conta-a', inicio: '2026-12-01', fim: '2026-12-05' });
+    assert.ok(!terceira.ok && terceira.error.code === 'rate_limited');
+    assert.ok(!chamadas.some((chamada) => chamada.metodo === 'desempenho'));
+  });
+});
 
 describe('escopo de cliente', () => {
   it('conta de outro cliente, inexistente ou sem uuid respondem o mesmo not_found', async () => {

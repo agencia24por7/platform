@@ -5,6 +5,7 @@ import { criarRegistroInterno, type FerramentaRegistrada, type RegistroDeFerrame
 import { logger } from '@/shared/logging/logger';
 import { createAgenteDaConversa, type AgenteDaConversa } from '../application/agenteDaConversa.ts';
 import { createConversaService, type ConversaService } from '../application/conversaService.ts';
+import type { BaseDeGasto } from '../application/portas.ts';
 import { createPortaoDeAcoes } from '../application/portaoDeAcoes.ts';
 import { catalogoNaTela, type CatalogoNaTela } from '../interface/catalogoDeFerramentas.ts';
 import { criarAvaliadorDeAutonomia } from './avaliadorDeAutonomia.ts';
@@ -22,6 +23,7 @@ export function criarConversas(deps: {
   readonly executor: Pick<Executor, 'conversar'>;
   readonly regras: Pick<RegrasService, 'conjuntoParaAgente'>;
   readonly ferramentas: readonly FerramentaRegistrada[];
+  readonly baseDeGasto?: BaseDeGasto;
 }): ModuloDeConversas {
   const repositorio = createConversasRepository();
   const configuracao = createConfiguracaoRepository();
@@ -30,6 +32,7 @@ export function criarConversas(deps: {
     repositorio,
     registro,
     avaliarAutonomia: criarAvaliadorDeAutonomia({ regras: deps.regras }),
+    ...(deps.baseDeGasto ? { baseDeGasto: deps.baseDeGasto } : {}),
     audit: deps.audit,
   });
 

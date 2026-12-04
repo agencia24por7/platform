@@ -1,7 +1,8 @@
 import { GOOGLE_ADS_VERSION } from '@/modules/connections/domain/googleAdsVersion';
 import { failure, type Failure } from '@/shared/result/failure';
 import { err, ok, type Result } from '@/shared/result/result';
-import type { ClienteDeMidia, CredencialDeMidia, OpcoesDeEscrita } from '../application/portas.ts';
+import type { ClienteDeMidia, CredencialDeMidia, LinhaDeRelatorio, OpcoesDeEscrita } from '../application/portas.ts';
+import { LINHAS_MAXIMAS_DO_RELATORIO, RELATORIOS_DO_GOOGLE, type TipoDeColuna } from '../domain/relatorios.ts';
 import {
   DIGITOS,
   ESTRATEGIA_NO_GOOGLE,
@@ -131,7 +132,57 @@ export function criarGoogleAdsCliente(buscar: typeof fetch = globalThis.fetch): 
     };
   }
 
+  const TEXTO_MAXIMO_DA_CELULA = 120;
+
+  function camel(campoGaql: string): string[] {
+    return campoGaql.split('.').map((parte) => parte.replace(/_([a-z])/g, (_, letra: string) => letra.toUpperCase()));
+  }
+
+  function valorDoCaminho(linha: Record<string, unknown>, caminho: readonly string[]): unknown {
+    let atual: unknown = linha;
+    for (const parte of caminho) atual = objeto(atual)[parte];
+    return atual;
+  }
+
+  function celula(valor: unknown, tipo: TipoDeColuna): string | number | null {
+    if (valor === undefined || valor === null) return null;
+    if (tipo === 'numero') return Number.isFinite(Number(valor)) ? Number(valor) : null;
+    if (tipo === 'micros') return Number.isFinite(Number(valor)) ? valorDeMicros(String(valor)) : null;
+    const texto = String(valor);
+    return texto.length > TEXTO_MAXIMO_DA_CELULA ? `${texto.slice(0, TEXTO_MAXIMO_DA_CELULA - 1)}…` : texto;
+  }
+
   return {
+    async relatorio(conta, credencial, pedido) {
+      const definicao = RELATORIOS_DO_GOOGLE.find((candidato) => candidato.nome === pedido.relatorio);
+      if (!definicao) return err(recusa('Este relatório não existe no Google Ads.'));
+      const filtros = [...definicao.filtros];
+      if (definicao.usaPeriodo) {
+        if (!pedido.periodo || !periodoValido(pedido.periodo.inicio, pedido.periodo.fim)) return err(recusa('Período inválido: use datas AAAA-MM-DD com início antes do fim.'));
+        filtros.push(`segments.date BETWEEN '${pedido.periodo.inicio}' AND '${pedido.periodo.fim}'`);
+      }
+      if (pedido.campanhaId !== undefined) {
+        const id = idNumerico(pedido.campanhaId, 'campanha');
+        if (!id.ok) return id;
+        filtros.push(`${definicao.campoDaCampanha} = ${id.value}`);
+      }
+      const limite = Math.min(Math.max(Math.trunc(pedido.limite), 1), LINHAS_MAXIMAS_DO_RELATORIO);
+      const query = [
+        `SELECT ${definicao.colunas.map((coluna) => coluna.gaql).join(', ')} FROM ${definicao.from}`,
+        filtros.length > 0 ? `WHERE ${filtros.join(' AND ')}` : '',
+        `ORDER BY ${definicao.ordem} LIMIT ${limite + 1}`,
+      ]
+        .filter((parte) => parte !== '')
+        .join(' ');
+      const linhas = await consultar(conta, credencial, query);
+      if (!linhas.ok) return linhas;
+      const caminhos = definicao.colunas.map((coluna) => ({ coluna, caminho: camel(coluna.gaql) }));
+      const resultado: LinhaDeRelatorio[] = linhas.value.slice(0, limite).map((linha) =>
+        Object.fromEntries(caminhos.map(({ coluna, caminho }) => [coluna.coluna, celula(valorDoCaminho(linha, caminho), coluna.tipo)])),
+      );
+      return ok({ colunas: definicao.colunas.map((coluna) => coluna.coluna), linhas: resultado, truncado: linhas.value.length > limite });
+    },
+
     async listarCampanhas(conta, credencial, consulta) {
       const filtros: string[] = [];
       if (consulta.campanhaId !== undefined) {

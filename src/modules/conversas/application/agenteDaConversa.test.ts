@@ -55,7 +55,7 @@ type Roteiro = (ferramentas: readonly FerramentaDoPedido[], pedido: PedidoDeConv
 function montar(roteiro: Roteiro, opcoes: { anteriores?: readonly Mensagem[]; modoAutomatico?: boolean } = {}) {
   const gravadas: NovaMensagem[] = [];
   const eventos: EventoDoTurno[] = [];
-  const submetidas: { ferramenta: string; modoAutomatico: boolean }[] = [];
+  const submetidas: { ferramenta: string; modoAutomatico: boolean; permiteAumento?: boolean }[] = [];
   const pedidos: PedidoDeConversa[] = [];
 
   const registro = criarRegistroInterno([
@@ -68,6 +68,28 @@ function montar(roteiro: Roteiro, opcoes: { anteriores?: readonly Mensagem[]; mo
       entrada: z.object({ contaId: z.string() }).strict(),
       async executar(entrada) {
         return entrada.contaId === 'quebra' ? err(failure('not_found', 'Conta de anúncio não encontrada.')) : ok({ campanhas: 2 });
+      },
+    }),
+    definirFerramenta({
+      nome: 'dados_ler',
+      titulo: 'Ler dados',
+      grupo: 'dados',
+      descricao: 'Lê dados.',
+      classe: 'leitura',
+      entrada: z.object({}).strict(),
+      async executar() {
+        return ok({ linhas: [] });
+      },
+    }),
+    definirFerramenta({
+      nome: 'midia_relatorio_ao_vivo',
+      titulo: 'Relatório ao vivo',
+      grupo: 'midia',
+      descricao: 'Relatório ao vivo.',
+      classe: 'leitura',
+      entrada: z.object({}).strict(),
+      async executar() {
+        return ok({ linhas: [] });
       },
     }),
     definirFerramenta({
@@ -101,8 +123,8 @@ function montar(roteiro: Roteiro, opcoes: { anteriores?: readonly Mensagem[]; mo
     configuracao: { ler: async () => ({ modoAutomatico: opcoes.modoAutomatico === true }) },
     registro,
     portao: {
-      async submeter(ferramenta, _entrada, _escopo, modoAutomatico) {
-        submetidas.push({ ferramenta: ferramenta.nome, modoAutomatico });
+      async submeter(ferramenta, _entrada, _escopo, modoAutomatico, permiteAumento) {
+        submetidas.push({ ferramenta: ferramenta.nome, modoAutomatico, permiteAumento });
         return ok({ estado: 'aguardando_confirmacao' as const, acao, motivoDaConfirmacao: 'A organização pede confirmação.' });
       },
     },
@@ -151,7 +173,7 @@ describe('agente da conversa', () => {
       return 'A pausa aguarda a sua confirmação.';
     }, { modoAutomatico: true });
     await responder('Pause a campanha 1');
-    assert.deepEqual(submetidas, [{ ferramenta: 'conta_pausar', modoAutomatico: true }]);
+    assert.deepEqual(submetidas, [{ ferramenta: 'conta_pausar', modoAutomatico: true, permiteAumento: true }]);
     assert.ok(eventos.some((evento) => evento.tipo === 'acao'));
     assert.equal(gravadas[1]!.ferramentas[0]!.desfecho, 'aguardando_confirmacao');
   });
@@ -175,6 +197,46 @@ describe('agente da conversa', () => {
     assert.equal(resposta.ok, false);
     assert.equal(gravadas[1]!.papel, 'registro');
     assert.equal(gravadas[1]!.ferramentas[0]?.desfecho, 'aguardando_confirmacao');
+  });
+
+  it('depois de ler dado de terceiros no turno, o aumento automático deixa de ser permitido', async () => {
+    const { responder, submetidas } = montar(async (ferramentas) => {
+      await chamar(ferramentas, 'conta_pausar', { id: '1' });
+      await chamar(ferramentas, 'dados_ler', {});
+      await chamar(ferramentas, 'conta_pausar', { id: '2' });
+      return 'Feito.';
+    }, { modoAutomatico: true });
+    await responder('Pause e leia');
+    assert.deepEqual(submetidas.map((submissao) => submissao.permiteAumento), [true, false]);
+  });
+
+  it('o relatório ao vivo (termos de pesquisa e textos de anúncio) também bloqueia o aumento automático, no turno e no histórico', async () => {
+    const noTurno = montar(async (ferramentas) => {
+      await chamar(ferramentas, 'midia_relatorio_ao_vivo', {});
+      await chamar(ferramentas, 'conta_pausar', { id: '1' });
+      return 'Feito.';
+    }, { modoAutomatico: true });
+    await noTurno.responder('Veja os termos e aja');
+    assert.equal(noTurno.submetidas[0]?.permiteAumento, false);
+
+    const antiga = { id: '1', papel: 'assistente' as const, texto: 'li', ferramentas: [{ nome: 'midia_relatorio_ao_vivo', titulo: 'Relatório', desfecho: 'ok' as const }], criadaEm: new Date('2026-12-03T10:00:00Z') };
+    const noHistorico = montar(async (ferramentas) => {
+      await chamar(ferramentas, 'conta_pausar', { id: '1' });
+      return 'Feito.';
+    }, { modoAutomatico: true, anteriores: [antiga] });
+    await noHistorico.responder('Aumente');
+    assert.equal(noHistorico.submetidas[0]?.permiteAumento, false);
+  });
+
+  it('a marca de dado de terceiros vale para todo o histórico que o modelo recebe, não só as últimas mensagens', async () => {
+    const antiga = { id: '1', papel: 'assistente' as const, texto: 'li os dados', ferramentas: [{ nome: 'dados_consultar', titulo: 'Consultar dados', desfecho: 'ok' as const }], criadaEm: new Date('2026-12-03T10:00:00Z') };
+    const recentes = Array.from({ length: 10 }, (_, indice) => ({ id: String(indice + 2), papel: 'usuario' as const, texto: 'oi', ferramentas: [], criadaEm: new Date('2026-12-03T11:00:00Z') }));
+    const { responder, submetidas } = montar(async (ferramentas) => {
+      await chamar(ferramentas, 'conta_pausar', { id: '1' });
+      return 'Feito.';
+    }, { modoAutomatico: true, anteriores: [antiga, ...recentes] });
+    await responder('Aumente o orçamento');
+    assert.equal(submetidas[0]?.permiteAumento, false);
   });
 
   it('quem não pode alterar contas não chega ao portão', async () => {

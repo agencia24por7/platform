@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { NIVEIS_DE_INSIGHTS, NOMES_DE_RECORTE, NOMES_DE_RELATORIO } from '../domain/relatorios.ts';
 import { definirFerramenta, type FerramentaRegistrada } from '@/modules/ia/domain/ferramenta';
 import { ok } from '@/shared/result/result';
 import type { MidiaService } from '../application/midiaService.ts';
@@ -31,6 +32,19 @@ const entradaDeAnuncios = z
     campanhaId: identificador.optional().describe('Id da campanha, como listado.'),
     grupoId: identificador.optional().describe('Id do grupo de anúncios, como listado.'),
     limite,
+  })
+  .strict();
+
+const entradaDoRelatorio = z
+  .object({
+    contaId,
+    relatorio: z.enum(NOMES_DE_RELATORIO as [string, ...string[]]).describe('Nome do relatório. Google Ads: palavras_chave, termos_de_pesquisa, conversoes_por_acao, anuncios_e_reprovacoes, localizacao, dispositivo, lance_e_orcamento. Meta Ads: insights_por_recorte, conjuntos_detalhe, criativos_e_reprovacoes.'),
+    inicio: data.optional().describe('Primeiro dia, AAAA-MM-DD (relatórios com período; padrão: 7 dias até ontem; máximo 90 dias).'),
+    fim: data.optional().describe('Último dia, AAAA-MM-DD.'),
+    campanhaId: identificador.optional().describe('Restringe a uma campanha.'),
+    nivel: z.enum(NIVEIS_DE_INSIGHTS).optional().describe('Só para insights_por_recorte (Meta): campanha, conjunto ou anuncio.'),
+    recorte: z.enum(NOMES_DE_RECORTE).optional().describe('Só para insights_por_recorte (Meta): idade, genero, idade_e_genero, plataforma, posicionamento, regiao ou dispositivo.'),
+    limite: z.number().int().min(1).max(200).default(50).describe('Quantidade máxima de linhas.'),
   })
   .strict();
 
@@ -134,6 +148,20 @@ export function ferramentasDeMidia(midia: MidiaService): readonly FerramentaRegi
       async executar(entrada, escopo) {
         const lido = await midia.desempenho(escopo, entrada);
         return lido.ok ? ok({ moeda: lido.value.moeda, periodo: { inicio: entrada.inicio, fim: entrada.fim }, campanhas: lido.value.dados }) : lido;
+      },
+    }),
+    definirFerramenta({
+      nome: 'midia_relatorio_ao_vivo',
+      titulo: 'Relatório ao vivo da plataforma',
+      grupo: 'midia',
+      descricao: `Lê direto da API do Google Ads ou da Meta um relatório de catálogo: palavras-chave, termos de pesquisa, conversões, reprovações, lance e orçamento, insights por idade, gênero, posicionamento ou região, conjuntos com segmentação, criativos. Gasta cota da plataforma e é limitado por conta, minuto, pergunta e dia: use dados_consultar para histórico; aqui só o agora ou o detalhe que falta, em poucas chamadas amplas. Erro de limite: pare. ${SOMENTE_LEITURA}`,
+      classe: 'leitura',
+      entrada: entradaDoRelatorio,
+      async executar(entrada, escopo) {
+        const lido = await midia.relatorio(escopo, entrada);
+        return lido.ok
+          ? ok({ moeda: lido.value.moeda, ...(lido.value.doCache ? { doCache: true } : {}), ...lido.value.dados })
+          : lido;
       },
     }),
     definirFerramenta({
