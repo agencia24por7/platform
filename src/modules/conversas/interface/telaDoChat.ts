@@ -130,7 +130,7 @@ const ESTADOS: Readonly<Record<EstadoDaAcao, { readonly rotulo: string; readonly
 };
 
 export const AVISO_RESULTADO_DESCONHECIDO = 'Resultado desconhecido: confira na plataforma antes de pedir de novo.';
-export const AVISO_NAO_VALIDADA = 'Esta prévia não foi validada na plataforma de anúncios. O resultado real pode ser diferente.';
+export const AVISO_NAO_VALIDADA = 'Esta prévia não foi validada na plataforma. O resultado real pode ser diferente.';
 export const AVISO_DE_PAPEL = 'Seu papel não permite aplicar alterações em contas. Você pode recusar a ação.';
 export const ROTULO_AUTOMATICA = 'Aplicada no modo automático';
 
