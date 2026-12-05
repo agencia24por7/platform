@@ -23,7 +23,6 @@ locals {
     "storage.googleapis.com",
     "cloudkms.googleapis.com",
     "sheets.googleapis.com",
-    "drive.googleapis.com",
   ]
 }
 
