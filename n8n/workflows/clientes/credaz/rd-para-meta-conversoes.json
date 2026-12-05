@@ -178,7 +178,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const chave = $('Montar evento da Meta').item.json.chave;\nconst memoria = $getWorkflowStaticData('global');\nmemoria.enviados = memoria.enviados || {};\nmemoria.enviados[chave] = new Date().toISOString();\nreturn { json: { chave, eventos_recebidos: $json.events_received, fbtrace_id: $json.fbtrace_id } };"
+        "jsCode": "const montado = $('Montar evento da Meta').item.json;\nconst chave = montado.chave;\nconst evento = (montado.body && montado.body.data && montado.body.data[0]) || {};\nconst memoria = $getWorkflowStaticData('global');\nmemoria.enviados = memoria.enviados || {};\nmemoria.enviados[chave] = new Date().toISOString();\nreturn {\n  json: {\n    chave,\n    event_id: evento.event_id || `rdcrm_${chave}`,\n    deal_id: String(chave).split(':')[0],\n    evento: evento.event_name || String(chave).split(':').slice(1).join(':'),\n    canal: evento.action_source === 'chat' ? 'whatsapp' : 'formulario',\n    enviado_em: new Date().toISOString(),\n    status_http: `ok:eventos_recebidos=${$json.events_received}`,\n    eventos_recebidos: $json.events_received,\n    fbtrace_id: $json.fbtrace_id\n  }\n};"
       },
       "id": "registrar-envio",
       "name": "Registrar envio",
@@ -258,6 +258,93 @@
         1552,
         0
       ]
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "7Uv41HEzJ0rY1j38"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "event_id": "={{ $json.event_id }}",
+            "deal_id": "={{ $json.deal_id }}",
+            "evento": "={{ $json.evento }}",
+            "canal": "={{ $json.canal }}",
+            "enviado_em": "={{ $json.enviado_em }}",
+            "status_http": "={{ $json.status_http }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "event_id",
+              "displayName": "event_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "deal_id",
+              "displayName": "deal_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "evento",
+              "displayName": "evento",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "canal",
+              "displayName": "canal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "enviado_em",
+              "displayName": "enviado_em",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status_http",
+              "displayName": "status_http",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "log-envio",
+      "name": "Gravar no log de auditoria",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2656,
+        -80
+      ],
+      "onError": "continueRegularOutput"
     }
   ],
   "connections": {
@@ -378,6 +465,17 @@
         [
           {
             "node": "Montar evento da Meta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar envio": {
+      "main": [
+        [
+          {
+            "node": "Gravar no log de auditoria",
             "type": "main",
             "index": 0
           }
