@@ -100,7 +100,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const ABAS = {\"meta_insights\": [\"chave\", \"data\", \"campanha_id\", \"campanha\", \"conjunto_id\", \"conjunto\", \"anuncio_id\", \"anuncio\", \"investimento\", \"impressoes\", \"alcance_dia_nao_somar\", \"frequencia_dia_nao_somar\", \"cliques\", \"cliques_link\", \"cpm\", \"ctr\", \"leads\", \"conversas_iniciadas\", \"visualizacoes_pagina\", \"acoes_json\", \"atualizado_em\"], \"meta_periodo\": [\"chave\", \"periodo\", \"campanha_id\", \"campanha\", \"investimento\", \"impressoes\", \"alcance\", \"frequencia\", \"cliques_link\", \"atualizado_em\"], \"meta_formularios\": [\"chave\", \"data\", \"form_id\", \"formulario\", \"status\", \"leads_total\"], \"rd_negociacoes\": [\"deal_id\", \"criada\", \"atualizada\", \"fechada\", \"situacao\", \"etapa\", \"fonte\", \"canal\", \"atribuicao\", \"campanha_meta\", \"anuncio_meta\", \"produto\", \"valor_total\", \"valor_liberado\", \"motivo_perda\", \"comissao_indicacao\", \"atualizado_em\"], \"rd_funil_diario\": [\"chave\", \"data\", \"etapa\", \"situacao\", \"quantidade\"], \"eventos_enviados\": [\"event_id\", \"deal_id\", \"evento\", \"canal\", \"enviado_em\", \"status_http\"], \"conciliacao\": [\"data\", \"leads_meta\", \"leads_registrados_n8n\", \"negociacoes_rd_formulario\", \"conversas_whatsapp_meta\", \"negociacoes_rd_whatsapp\", \"negociacoes_rd_indicacao\", \"negociacoes_rd_fora_de_anuncio\", \"aprovadas_sem_valor_liberado\", \"atualizado_em\"]};\nconst existentes = new Set(($json.sheets || []).map((s) => s.properties.title));\nconst requests = [{ updateSpreadsheetProperties: { properties: { title: 'Credaz · Painel (coletor)' }, fields: 'title' } }];\nfor (const [nome, colunas] of Object.entries(ABAS)) {\n  if (!existentes.has(nome)) {\n    requests.push({ addSheet: { properties: { title: nome, gridProperties: { rowCount: 5000, columnCount: colunas.length + 1, frozenRowCount: 1 } } } });\n  }\n}\nconst cabecalhos = Object.entries(ABAS).map(([nome, colunas]) => ({ range: `${nome}!A1`, values: [colunas] }));\nreturn [{ json: { criar: { requests }, cabecalhos: { valueInputOption: 'RAW', data: cabecalhos } } }];"
+        "jsCode": "const ABAS = {\"meta_insights\": [\"chave\", \"data\", \"campanha_id\", \"campanha\", \"conjunto_id\", \"conjunto\", \"anuncio_id\", \"anuncio\", \"investimento\", \"impressoes\", \"alcance_dia_nao_somar\", \"frequencia_dia_nao_somar\", \"cliques\", \"cliques_link\", \"cpm\", \"ctr\", \"leads\", \"conversas_iniciadas\", \"visualizacoes_pagina\", \"acoes_json\", \"atualizado_em\"], \"meta_periodo\": [\"chave\", \"periodo\", \"campanha_id\", \"campanha\", \"investimento\", \"impressoes\", \"alcance\", \"frequencia\", \"cliques_link\", \"atualizado_em\"], \"meta_formularios\": [\"chave\", \"data\", \"form_id\", \"formulario\", \"status\", \"leads_total\"], \"rd_negociacoes\": [\"deal_id\", \"criada\", \"atualizada\", \"fechada\", \"situacao\", \"etapa\", \"fonte\", \"canal\", \"atribuicao\", \"campanha_meta\", \"anuncio_meta\", \"produto\", \"valor_total\", \"valor_liberado\", \"motivo_perda\", \"comissao_indicacao\", \"atualizado_em\"], \"rd_funil_diario\": [\"chave\", \"data\", \"etapa\", \"situacao\", \"quantidade\"], \"eventos_enviados\": [\"event_id\", \"deal_id\", \"evento\", \"canal\", \"enviado_em\", \"status_http\"], \"coletor_controle\": [\"chave\", \"data\", \"etapa\", \"status\", \"atualizado_em\"], \"conciliacao\": [\"data\", \"leads_meta\", \"leads_registrados_n8n\", \"negociacoes_rd_formulario\", \"conversas_whatsapp_meta\", \"negociacoes_rd_whatsapp\", \"negociacoes_rd_indicacao\", \"negociacoes_rd_fora_de_anuncio\", \"aprovadas_sem_valor_liberado\", \"atualizado_em\"]};\nconst existentes = new Set(($json.sheets || []).map((s) => s.properties.title));\nconst requests = [{ updateSpreadsheetProperties: { properties: { title: 'Credaz · Painel (coletor)' }, fields: 'title' } }];\nfor (const [nome, colunas] of Object.entries(ABAS)) {\n  if (!existentes.has(nome)) {\n    requests.push({ addSheet: { properties: { title: nome, gridProperties: { rowCount: 5000, columnCount: colunas.length + 1, frozenRowCount: 1 } } } });\n  }\n}\nconst cabecalhos = Object.entries(ABAS).map(([nome, colunas]) => ({ range: `${nome}!A1`, values: [colunas] }));\nreturn [{ json: { criar: { requests }, cabecalhos: { valueInputOption: 'RAW', data: cabecalhos } } }];"
       }
     },
     {
@@ -207,7 +207,7 @@
       ],
       "parameters": {
         "method": "GET",
-        "url": "=https://sheets.googleapis.com/v4/spreadsheets/{{ $('Config').first().json.planilhaId }}/values:batchGet?ranges=meta_insights!A:A&ranges=meta_periodo!A:A&ranges=meta_formularios!A:A&ranges=rd_negociacoes!A:A&ranges=rd_funil_diario!A:A&ranges=eventos_enviados!A:A&ranges=conciliacao!A:A",
+        "url": "=https://sheets.googleapis.com/v4/spreadsheets/{{ $('Config').first().json.planilhaId }}/values:batchGet?ranges=meta_insights!A:A&ranges=meta_periodo!A:A&ranges=meta_formularios!A:A&ranges=rd_negociacoes!A:A&ranges=rd_funil_diario!A:A&ranges=eventos_enviados!A:A&ranges=coletor_controle!A:A&ranges=conciliacao!A:A",
         "options": {},
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "googleSheetsOAuth2Api"
@@ -233,7 +233,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const ABAS = {\"meta_insights\": [\"chave\", \"data\", \"campanha_id\", \"campanha\", \"conjunto_id\", \"conjunto\", \"anuncio_id\", \"anuncio\", \"investimento\", \"impressoes\", \"alcance_dia_nao_somar\", \"frequencia_dia_nao_somar\", \"cliques\", \"cliques_link\", \"cpm\", \"ctr\", \"leads\", \"conversas_iniciadas\", \"visualizacoes_pagina\", \"acoes_json\", \"atualizado_em\"], \"meta_periodo\": [\"chave\", \"periodo\", \"campanha_id\", \"campanha\", \"investimento\", \"impressoes\", \"alcance\", \"frequencia\", \"cliques_link\", \"atualizado_em\"], \"meta_formularios\": [\"chave\", \"data\", \"form_id\", \"formulario\", \"status\", \"leads_total\"], \"rd_negociacoes\": [\"deal_id\", \"criada\", \"atualizada\", \"fechada\", \"situacao\", \"etapa\", \"fonte\", \"canal\", \"atribuicao\", \"campanha_meta\", \"anuncio_meta\", \"produto\", \"valor_total\", \"valor_liberado\", \"motivo_perda\", \"comissao_indicacao\", \"atualizado_em\"], \"rd_funil_diario\": [\"chave\", \"data\", \"etapa\", \"situacao\", \"quantidade\"], \"eventos_enviados\": [\"event_id\", \"deal_id\", \"evento\", \"canal\", \"enviado_em\", \"status_http\"], \"conciliacao\": [\"data\", \"leads_meta\", \"leads_registrados_n8n\", \"negociacoes_rd_formulario\", \"conversas_whatsapp_meta\", \"negociacoes_rd_whatsapp\", \"negociacoes_rd_indicacao\", \"negociacoes_rd_fora_de_anuncio\", \"aprovadas_sem_valor_liberado\", \"atualizado_em\"]};\nconst meta = $('Planilha: metadados depois').first().json.sheets || [];\nconst usadas = $input.first().json.valueRanges || [];\nconst requests = [{ updateSpreadsheetProperties: { properties: { title: 'Credaz · Painel (coletor)' }, fields: 'title' } }];\nconst nomes = Object.keys(ABAS);\nlet celulas = 0;\nfor (const s of meta) {\n  const p = s.properties;\n  celulas += (p.gridProperties.rowCount || 0) * (p.gridProperties.columnCount || 0);\n  const i = nomes.indexOf(p.title);\n  if (i < 0) continue;\n  const linhasUsadas = ((usadas[i] || {}).values || []).length;\n  const livres = p.gridProperties.rowCount - linhasUsadas;\n  if (livres < 5000) {\n    requests.push({ appendDimension: { sheetId: p.sheetId, dimension: 'ROWS', length: 10000 } });\n  }\n}\nif (celulas > 8000000) {\n  throw new Error(`Planilha com ${celulas} células, perto do limite de 10 milhões do Google Sheets. Arquive abas antigas.`);\n}\nreturn [{ json: { requests } }];"
+        "jsCode": "const ABAS = {\"meta_insights\": [\"chave\", \"data\", \"campanha_id\", \"campanha\", \"conjunto_id\", \"conjunto\", \"anuncio_id\", \"anuncio\", \"investimento\", \"impressoes\", \"alcance_dia_nao_somar\", \"frequencia_dia_nao_somar\", \"cliques\", \"cliques_link\", \"cpm\", \"ctr\", \"leads\", \"conversas_iniciadas\", \"visualizacoes_pagina\", \"acoes_json\", \"atualizado_em\"], \"meta_periodo\": [\"chave\", \"periodo\", \"campanha_id\", \"campanha\", \"investimento\", \"impressoes\", \"alcance\", \"frequencia\", \"cliques_link\", \"atualizado_em\"], \"meta_formularios\": [\"chave\", \"data\", \"form_id\", \"formulario\", \"status\", \"leads_total\"], \"rd_negociacoes\": [\"deal_id\", \"criada\", \"atualizada\", \"fechada\", \"situacao\", \"etapa\", \"fonte\", \"canal\", \"atribuicao\", \"campanha_meta\", \"anuncio_meta\", \"produto\", \"valor_total\", \"valor_liberado\", \"motivo_perda\", \"comissao_indicacao\", \"atualizado_em\"], \"rd_funil_diario\": [\"chave\", \"data\", \"etapa\", \"situacao\", \"quantidade\"], \"eventos_enviados\": [\"event_id\", \"deal_id\", \"evento\", \"canal\", \"enviado_em\", \"status_http\"], \"coletor_controle\": [\"chave\", \"data\", \"etapa\", \"status\", \"atualizado_em\"], \"conciliacao\": [\"data\", \"leads_meta\", \"leads_registrados_n8n\", \"negociacoes_rd_formulario\", \"conversas_whatsapp_meta\", \"negociacoes_rd_whatsapp\", \"negociacoes_rd_indicacao\", \"negociacoes_rd_fora_de_anuncio\", \"aprovadas_sem_valor_liberado\", \"atualizado_em\"]};\nconst meta = $('Planilha: metadados depois').first().json.sheets || [];\nconst usadas = $input.first().json.valueRanges || [];\nconst requests = [{ updateSpreadsheetProperties: { properties: { title: 'Credaz · Painel (coletor)' }, fields: 'title' } }];\nconst nomes = Object.keys(ABAS);\nlet celulas = 0;\nfor (const s of meta) {\n  const p = s.properties;\n  celulas += (p.gridProperties.rowCount || 0) * (p.gridProperties.columnCount || 0);\n  const i = nomes.indexOf(p.title);\n  if (i < 0) continue;\n  const linhasUsadas = ((usadas[i] || {}).values || []).length;\n  const livres = p.gridProperties.rowCount - linhasUsadas;\n  if (livres < 5000) {\n    requests.push({ appendDimension: { sheetId: p.sheetId, dimension: 'ROWS', length: 10000 } });\n  }\n}\nif (celulas > 8000000) {\n  throw new Error(`Planilha com ${celulas} células, perto do limite de 10 milhões do Google Sheets. Arquive abas antigas.`);\n}\nreturn [{ json: { requests } }];"
       }
     },
     {
@@ -266,12 +266,204 @@
       "waitBetweenTries": 4000
     },
     {
-      "id": "meta-insights-por-anúncio-por-dia-11",
-      "name": "Meta: insights por anúncio por dia",
+      "id": "planilha-controle-11",
+      "name": "Planilha: controle",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
         2240,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://sheets.googleapis.com/v4/spreadsheets/{{ $('Config').first().json.planilhaId }}/values/coletor_controle!A:E",
+        "options": {},
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api"
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "llHI2oreL7Qcgqpu",
+          "name": "Google Sheets account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 4000
+    },
+    {
+      "id": "controle-12",
+      "name": "Controle",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2464,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const cfg = $('Config').first().json;\nconst linhas = ($input.first().json.values || []).slice(1);\nconst janela = `${cfg.ate}|${cfg.desde}|`;\nconst concluidas = linhas.filter((l) => String(l[0] || '').startsWith(janela) && l[3] === 'ok').map((l) => String(l[0]).split('|').pop());\nconst trava = linhas.find((l) => l[0] === 'lock');\nconst MAX_MIN = 30;\nconst emAndamento = Boolean(trava && trava[3] === 'rodando' && (Date.now() - new Date(trava[4]).getTime()) < MAX_MIN * 60000);\nreturn [{ json: { concluidas, emAndamento, travadoDesde: trava ? trava[4] : null } }];"
+      }
+    },
+    {
+      "id": "livre?-13",
+      "name": "Livre?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2688,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-13",
+              "leftValue": "={{ $json.emAndamento === false }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "parar-já-em-execução-14",
+      "name": "Parar: já em execução",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        2912,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "travar-execução-15",
+      "name": "Travar execução",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        3136,
+        0
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.planilhaId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "coletor_controle"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "chave": "={{ 'lock' }}",
+            "data": "={{ $('Config').first().json.ate }}",
+            "etapa": "={{ ('lock').split('|').pop() }}",
+            "status": "={{ 'rodando' }}",
+            "atualizado_em": "={{ new Date().toISOString() }}"
+          },
+          "matchingColumns": [
+            "chave"
+          ],
+          "schema": [
+            {
+              "id": "chave",
+              "displayName": "chave",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "data",
+              "displayName": "data",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "etapa",
+              "displayName": "etapa",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "atualizado_em",
+              "displayName": "atualizado_em",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "llHI2oreL7Qcgqpu",
+          "name": "Google Sheets account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "seguir-início-16",
+      "name": "Seguir: início",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3360,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return [{ json: { ok: true } }];"
+      }
+    },
+    {
+      "id": "meta-insights-por-anúncio-por-dia-17",
+      "name": "Meta: insights por anúncio por dia",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3584,
         0
       ],
       "parameters": {
@@ -328,12 +520,12 @@
       "waitBetweenTries": 4000
     },
     {
-      "id": "linhas-meta_insights-12",
+      "id": "linhas-meta_insights-18",
       "name": "Linhas: meta_insights",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2464,
+        3808,
         0
       ],
       "parameters": {
@@ -342,12 +534,12 @@
       }
     },
     {
-      "id": "gravar-meta_insights-13",
+      "id": "gravar-meta_insights-19",
       "name": "Gravar meta_insights",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
-        2688,
+        4032,
         0
       ],
       "parameters": {
@@ -384,12 +576,12 @@
       "alwaysOutputData": true
     },
     {
-      "id": "seguir-períodos-14",
+      "id": "seguir-períodos-20",
       "name": "Seguir: períodos",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2912,
+        4256,
         0
       ],
       "parameters": {
@@ -398,12 +590,12 @@
       }
     },
     {
-      "id": "períodos-de-alcance-15",
+      "id": "períodos-de-alcance-21",
       "name": "Períodos de alcance",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        3136,
+        4480,
         0
       ],
       "parameters": {
@@ -412,12 +604,12 @@
       }
     },
     {
-      "id": "meta-alcance-por-período-16",
+      "id": "meta-alcance-por-período-22",
       "name": "Meta: alcance por período",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        3360,
+        4704,
         0
       ],
       "parameters": {
@@ -459,12 +651,12 @@
       "waitBetweenTries": 4000
     },
     {
-      "id": "linhas-meta_periodo-17",
+      "id": "linhas-meta_periodo-23",
       "name": "Linhas: meta_periodo",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        3584,
+        4928,
         0
       ],
       "parameters": {
@@ -473,12 +665,12 @@
       }
     },
     {
-      "id": "gravar-meta_periodo-18",
+      "id": "gravar-meta_periodo-24",
       "name": "Gravar meta_periodo",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
-        3808,
+        5152,
         0
       ],
       "parameters": {
@@ -515,12 +707,12 @@
       "alwaysOutputData": true
     },
     {
-      "id": "seguir-formulários-19",
+      "id": "seguir-formulários-25",
       "name": "Seguir: formulários",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        4032,
+        5376,
         0
       ],
       "parameters": {
@@ -529,12 +721,12 @@
       }
     },
     {
-      "id": "meta-token-da-página-20",
+      "id": "meta-token-da-página-26",
       "name": "Meta: token da página",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        4256,
+        5600,
         0
       ],
       "parameters": {
@@ -564,12 +756,12 @@
       "waitBetweenTries": 4000
     },
     {
-      "id": "meta-formulários-21",
+      "id": "meta-formulários-27",
       "name": "Meta: formulários",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        4480,
+        5824,
         0
       ],
       "parameters": {
@@ -599,12 +791,12 @@
       "waitBetweenTries": 4000
     },
     {
-      "id": "linhas-meta_formularios-22",
+      "id": "linhas-meta_formularios-28",
       "name": "Linhas: meta_formularios",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        4704,
+        6048,
         0
       ],
       "parameters": {
@@ -613,12 +805,12 @@
       }
     },
     {
-      "id": "gravar-meta_formularios-23",
+      "id": "gravar-meta_formularios-29",
       "name": "Gravar meta_formularios",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
-        4928,
+        6272,
         0
       ],
       "parameters": {
@@ -655,12 +847,12 @@
       "alwaysOutputData": true
     },
     {
-      "id": "seguir-rd-24",
+      "id": "seguir-rd-30",
       "name": "Seguir: RD",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        5152,
+        6496,
         0
       ],
       "parameters": {
@@ -669,12 +861,45 @@
       }
     },
     {
-      "id": "há-linhas?-meta_insights-25",
+      "id": "já-feito-meta_insights-31",
+      "name": "Já feito: meta_insights",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        6720,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-31",
+              "leftValue": "={{ $('Controle').first().json.concluidas.includes('meta_insights') }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "há-linhas?-meta_insights-32",
       "name": "Há linhas? meta_insights",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        5376,
+        6944,
         0
       ],
       "parameters": {
@@ -687,7 +912,7 @@
           },
           "conditions": [
             {
-              "id": "vazio-25",
+              "id": "vazio-32",
               "leftValue": "={{ $json._vazio }}",
               "rightValue": true,
               "operator": {
@@ -702,12 +927,139 @@
       }
     },
     {
-      "id": "há-linhas?-meta_periodo-26",
+      "id": "marcar-meta_insights-33",
+      "name": "Marcar: meta_insights",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        7168,
+        0
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.planilhaId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "coletor_controle"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "chave": "={{ $('Config').first().json.ate + '|' + $('Config').first().json.desde + '|meta_insights' }}",
+            "data": "={{ $('Config').first().json.ate }}",
+            "etapa": "={{ ($('Config').first().json.ate + '|' + $('Config').first().json.desde + '|meta_insights').split('|').pop() }}",
+            "status": "={{ 'ok' }}",
+            "atualizado_em": "={{ new Date().toISOString() }}"
+          },
+          "matchingColumns": [
+            "chave"
+          ],
+          "schema": [
+            {
+              "id": "chave",
+              "displayName": "chave",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "data",
+              "displayName": "data",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "etapa",
+              "displayName": "etapa",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "atualizado_em",
+              "displayName": "atualizado_em",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "llHI2oreL7Qcgqpu",
+          "name": "Google Sheets account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "já-feito-meta_periodo-34",
+      "name": "Já feito: meta_periodo",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        7392,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-34",
+              "leftValue": "={{ $('Controle').first().json.concluidas.includes('meta_periodo') }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "há-linhas?-meta_periodo-35",
       "name": "Há linhas? meta_periodo",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        5600,
+        7616,
         0
       ],
       "parameters": {
@@ -720,7 +1072,7 @@
           },
           "conditions": [
             {
-              "id": "vazio-26",
+              "id": "vazio-35",
               "leftValue": "={{ $json._vazio }}",
               "rightValue": true,
               "operator": {
@@ -735,12 +1087,139 @@
       }
     },
     {
-      "id": "há-linhas?-meta_formularios-27",
+      "id": "marcar-meta_periodo-36",
+      "name": "Marcar: meta_periodo",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        7840,
+        0
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.planilhaId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "coletor_controle"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "chave": "={{ $('Config').first().json.ate + '|' + $('Config').first().json.desde + '|meta_periodo' }}",
+            "data": "={{ $('Config').first().json.ate }}",
+            "etapa": "={{ ($('Config').first().json.ate + '|' + $('Config').first().json.desde + '|meta_periodo').split('|').pop() }}",
+            "status": "={{ 'ok' }}",
+            "atualizado_em": "={{ new Date().toISOString() }}"
+          },
+          "matchingColumns": [
+            "chave"
+          ],
+          "schema": [
+            {
+              "id": "chave",
+              "displayName": "chave",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "data",
+              "displayName": "data",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "etapa",
+              "displayName": "etapa",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "atualizado_em",
+              "displayName": "atualizado_em",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "llHI2oreL7Qcgqpu",
+          "name": "Google Sheets account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "já-feito-meta_formularios-37",
+      "name": "Já feito: meta_formularios",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        8064,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-37",
+              "leftValue": "={{ $('Controle').first().json.concluidas.includes('meta_formularios') }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "há-linhas?-meta_formularios-38",
       "name": "Há linhas? meta_formularios",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        5824,
+        8288,
         0
       ],
       "parameters": {
@@ -753,7 +1232,7 @@
           },
           "conditions": [
             {
-              "id": "vazio-27",
+              "id": "vazio-38",
               "leftValue": "={{ $json._vazio }}",
               "rightValue": true,
               "operator": {
@@ -768,12 +1247,106 @@
       }
     },
     {
-      "id": "rd-negociações-28",
+      "id": "marcar-meta_formularios-39",
+      "name": "Marcar: meta_formularios",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        8512,
+        0
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.planilhaId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "coletor_controle"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "chave": "={{ $('Config').first().json.ate + '|' + $('Config').first().json.desde + '|meta_formularios' }}",
+            "data": "={{ $('Config').first().json.ate }}",
+            "etapa": "={{ ($('Config').first().json.ate + '|' + $('Config').first().json.desde + '|meta_formularios').split('|').pop() }}",
+            "status": "={{ 'ok' }}",
+            "atualizado_em": "={{ new Date().toISOString() }}"
+          },
+          "matchingColumns": [
+            "chave"
+          ],
+          "schema": [
+            {
+              "id": "chave",
+              "displayName": "chave",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "data",
+              "displayName": "data",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "etapa",
+              "displayName": "etapa",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "atualizado_em",
+              "displayName": "atualizado_em",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "llHI2oreL7Qcgqpu",
+          "name": "Google Sheets account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "rd-negociações-40",
       "name": "RD: negociações",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        6048,
+        8736,
         0
       ],
       "parameters": {
@@ -822,12 +1395,12 @@
       "waitBetweenTries": 4000
     },
     {
-      "id": "linhas-rd_negociacoes-29",
+      "id": "linhas-rd_negociacoes-41",
       "name": "Linhas: rd_negociacoes",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        6272,
+        8960,
         0
       ],
       "parameters": {
@@ -836,12 +1409,12 @@
       }
     },
     {
-      "id": "gravar-rd_negociacoes-30",
+      "id": "gravar-rd_negociacoes-42",
       "name": "Gravar rd_negociacoes",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
-        6496,
+        9184,
         0
       ],
       "parameters": {
@@ -878,12 +1451,12 @@
       "alwaysOutputData": true
     },
     {
-      "id": "seguir-funil-31",
+      "id": "seguir-funil-43",
       "name": "Seguir: funil",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        6720,
+        9408,
         0
       ],
       "parameters": {
@@ -892,12 +1465,12 @@
       }
     },
     {
-      "id": "linhas-rd_funil_diario-32",
+      "id": "linhas-rd_funil_diario-44",
       "name": "Linhas: rd_funil_diario",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        6944,
+        9632,
         0
       ],
       "parameters": {
@@ -906,12 +1479,12 @@
       }
     },
     {
-      "id": "gravar-rd_funil_diario-33",
+      "id": "gravar-rd_funil_diario-45",
       "name": "Gravar rd_funil_diario",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
-        7168,
+        9856,
         0
       ],
       "parameters": {
@@ -948,12 +1521,12 @@
       "alwaysOutputData": true
     },
     {
-      "id": "seguir-eventos-34",
+      "id": "seguir-eventos-46",
       "name": "Seguir: eventos",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        7392,
+        10080,
         0
       ],
       "parameters": {
@@ -962,12 +1535,45 @@
       }
     },
     {
-      "id": "há-linhas?-rd_negociacoes-35",
+      "id": "já-feito-rd_negociacoes-47",
+      "name": "Já feito: rd_negociacoes",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        10304,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-47",
+              "leftValue": "={{ $('Controle').first().json.concluidas.includes('rd_negociacoes') }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "há-linhas?-rd_negociacoes-48",
       "name": "Há linhas? rd_negociacoes",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        7616,
+        10528,
         0
       ],
       "parameters": {
@@ -980,7 +1586,7 @@
           },
           "conditions": [
             {
-              "id": "vazio-35",
+              "id": "vazio-48",
               "leftValue": "={{ $json._vazio }}",
               "rightValue": true,
               "operator": {
@@ -995,12 +1601,139 @@
       }
     },
     {
-      "id": "há-linhas?-rd_funil_diario-36",
+      "id": "marcar-rd_negociacoes-49",
+      "name": "Marcar: rd_negociacoes",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        10752,
+        0
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.planilhaId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "coletor_controle"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "chave": "={{ $('Config').first().json.ate + '|' + $('Config').first().json.desde + '|rd_negociacoes' }}",
+            "data": "={{ $('Config').first().json.ate }}",
+            "etapa": "={{ ($('Config').first().json.ate + '|' + $('Config').first().json.desde + '|rd_negociacoes').split('|').pop() }}",
+            "status": "={{ 'ok' }}",
+            "atualizado_em": "={{ new Date().toISOString() }}"
+          },
+          "matchingColumns": [
+            "chave"
+          ],
+          "schema": [
+            {
+              "id": "chave",
+              "displayName": "chave",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "data",
+              "displayName": "data",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "etapa",
+              "displayName": "etapa",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "atualizado_em",
+              "displayName": "atualizado_em",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "llHI2oreL7Qcgqpu",
+          "name": "Google Sheets account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "já-feito-rd_funil_diario-50",
+      "name": "Já feito: rd_funil_diario",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        10976,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-50",
+              "leftValue": "={{ $('Controle').first().json.concluidas.includes('rd_funil_diario') }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "há-linhas?-rd_funil_diario-51",
       "name": "Há linhas? rd_funil_diario",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        7840,
+        11200,
         0
       ],
       "parameters": {
@@ -1013,7 +1746,7 @@
           },
           "conditions": [
             {
-              "id": "vazio-36",
+              "id": "vazio-51",
               "leftValue": "={{ $json._vazio }}",
               "rightValue": true,
               "operator": {
@@ -1028,12 +1761,120 @@
       }
     },
     {
-      "id": "ler-eventos-enviados-37",
+      "id": "marcar-rd_funil_diario-52",
+      "name": "Marcar: rd_funil_diario",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        11424,
+        0
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.planilhaId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "coletor_controle"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "chave": "={{ $('Config').first().json.ate + '|' + $('Config').first().json.desde + '|rd_funil_diario' }}",
+            "data": "={{ $('Config').first().json.ate }}",
+            "etapa": "={{ ($('Config').first().json.ate + '|' + $('Config').first().json.desde + '|rd_funil_diario').split('|').pop() }}",
+            "status": "={{ 'ok' }}",
+            "atualizado_em": "={{ new Date().toISOString() }}"
+          },
+          "matchingColumns": [
+            "chave"
+          ],
+          "schema": [
+            {
+              "id": "chave",
+              "displayName": "chave",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "data",
+              "displayName": "data",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "etapa",
+              "displayName": "etapa",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "atualizado_em",
+              "displayName": "atualizado_em",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "llHI2oreL7Qcgqpu",
+          "name": "Google Sheets account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "seguir-fim-53",
+      "name": "Seguir: fim",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        11648,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return [{ json: { ok: true } }];"
+      }
+    },
+    {
+      "id": "ler-eventos-enviados-54",
       "name": "Ler eventos enviados",
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [
-        8064,
+        11872,
         0
       ],
       "parameters": {
@@ -1048,12 +1889,12 @@
       "alwaysOutputData": true
     },
     {
-      "id": "linhas-eventos_enviados-38",
+      "id": "linhas-eventos_enviados-55",
       "name": "Linhas: eventos_enviados",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        8288,
+        12096,
         0
       ],
       "parameters": {
@@ -1062,12 +1903,12 @@
       }
     },
     {
-      "id": "gravar-eventos_enviados-39",
+      "id": "gravar-eventos_enviados-56",
       "name": "Gravar eventos_enviados",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
-        8512,
+        12320,
         0
       ],
       "parameters": {
@@ -1104,12 +1945,12 @@
       "alwaysOutputData": true
     },
     {
-      "id": "seguir-conciliação-40",
+      "id": "seguir-conciliação-57",
       "name": "Seguir: conciliação",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        8736,
+        12544,
         0
       ],
       "parameters": {
@@ -1118,12 +1959,12 @@
       }
     },
     {
-      "id": "ler-leads-registrados-41",
+      "id": "ler-leads-registrados-58",
       "name": "Ler leads registrados",
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [
-        8960,
+        12768,
         0
       ],
       "parameters": {
@@ -1138,12 +1979,12 @@
       "alwaysOutputData": true
     },
     {
-      "id": "linhas-conciliacao-42",
+      "id": "linhas-conciliacao-59",
       "name": "Linhas: conciliacao",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        9184,
+        12992,
         0
       ],
       "parameters": {
@@ -1152,12 +1993,12 @@
       }
     },
     {
-      "id": "gravar-conciliacao-43",
+      "id": "gravar-conciliacao-60",
       "name": "Gravar conciliacao",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
-        9408,
+        13216,
         0
       ],
       "parameters": {
@@ -1194,12 +2035,12 @@
       "alwaysOutputData": true
     },
     {
-      "id": "há-linhas?-eventos_enviados-44",
-      "name": "Há linhas? eventos_enviados",
+      "id": "já-feito-eventos_enviados-61",
+      "name": "Já feito: eventos_enviados",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        9632,
+        13440,
         0
       ],
       "parameters": {
@@ -1212,7 +2053,40 @@
           },
           "conditions": [
             {
-              "id": "vazio-44",
+              "id": "cond-61",
+              "leftValue": "={{ $('Controle').first().json.concluidas.includes('eventos_enviados') }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "há-linhas?-eventos_enviados-62",
+      "name": "Há linhas? eventos_enviados",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        13664,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "vazio-62",
               "leftValue": "={{ $json._vazio }}",
               "rightValue": true,
               "operator": {
@@ -1225,6 +2099,321 @@
         },
         "options": {}
       }
+    },
+    {
+      "id": "marcar-eventos_enviados-63",
+      "name": "Marcar: eventos_enviados",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        13888,
+        0
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.planilhaId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "coletor_controle"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "chave": "={{ $('Config').first().json.ate + '|' + $('Config').first().json.desde + '|eventos_enviados' }}",
+            "data": "={{ $('Config').first().json.ate }}",
+            "etapa": "={{ ($('Config').first().json.ate + '|' + $('Config').first().json.desde + '|eventos_enviados').split('|').pop() }}",
+            "status": "={{ 'ok' }}",
+            "atualizado_em": "={{ new Date().toISOString() }}"
+          },
+          "matchingColumns": [
+            "chave"
+          ],
+          "schema": [
+            {
+              "id": "chave",
+              "displayName": "chave",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "data",
+              "displayName": "data",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "etapa",
+              "displayName": "etapa",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "atualizado_em",
+              "displayName": "atualizado_em",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "llHI2oreL7Qcgqpu",
+          "name": "Google Sheets account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "já-feito-conciliacao-64",
+      "name": "Já feito: conciliacao",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        14112,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-64",
+              "leftValue": "={{ $('Controle').first().json.concluidas.includes('conciliacao') }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "marcar-conciliacao-65",
+      "name": "Marcar: conciliacao",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        14336,
+        0
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.planilhaId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "coletor_controle"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "chave": "={{ $('Config').first().json.ate + '|' + $('Config').first().json.desde + '|conciliacao' }}",
+            "data": "={{ $('Config').first().json.ate }}",
+            "etapa": "={{ ($('Config').first().json.ate + '|' + $('Config').first().json.desde + '|conciliacao').split('|').pop() }}",
+            "status": "={{ 'ok' }}",
+            "atualizado_em": "={{ new Date().toISOString() }}"
+          },
+          "matchingColumns": [
+            "chave"
+          ],
+          "schema": [
+            {
+              "id": "chave",
+              "displayName": "chave",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "data",
+              "displayName": "data",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "etapa",
+              "displayName": "etapa",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "atualizado_em",
+              "displayName": "atualizado_em",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "llHI2oreL7Qcgqpu",
+          "name": "Google Sheets account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "liberar-execução-66",
+      "name": "Liberar execução",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        14560,
+        0
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.planilhaId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "coletor_controle"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "chave": "={{ 'lock' }}",
+            "data": "={{ $('Config').first().json.ate }}",
+            "etapa": "={{ ('lock').split('|').pop() }}",
+            "status": "={{ 'livre' }}",
+            "atualizado_em": "={{ new Date().toISOString() }}"
+          },
+          "matchingColumns": [
+            "chave"
+          ],
+          "schema": [
+            {
+              "id": "chave",
+              "displayName": "chave",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "data",
+              "displayName": "data",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "etapa",
+              "displayName": "etapa",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "atualizado_em",
+              "displayName": "atualizado_em",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "llHI2oreL7Qcgqpu",
+          "name": "Google Sheets account"
+        }
+      },
+      "alwaysOutputData": true
     }
   ],
   "connections": {
@@ -1342,6 +2531,86 @@
       "main": [
         [
           {
+            "node": "Planilha: controle",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Planilha: controle": {
+      "main": [
+        [
+          {
+            "node": "Controle",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Controle": {
+      "main": [
+        [
+          {
+            "node": "Livre?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Livre?": {
+      "main": [
+        [
+          {
+            "node": "Travar execução",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Parar: já em execução",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Travar execução": {
+      "main": [
+        [
+          {
+            "node": "Seguir: início",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Seguir: início": {
+      "main": [
+        [
+          {
+            "node": "Já feito: meta_insights",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Já feito: meta_insights": {
+      "main": [
+        [
+          {
+            "node": "Seguir: períodos",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
             "node": "Meta: insights por anúncio por dia",
             "type": "main",
             "index": 0
@@ -1402,6 +2671,35 @@
     },
     "Seguir: períodos": {
       "main": [
+        [
+          {
+            "node": "Marcar: meta_insights",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marcar: meta_insights": {
+      "main": [
+        [
+          {
+            "node": "Já feito: meta_periodo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Já feito: meta_periodo": {
+      "main": [
+        [
+          {
+            "node": "Seguir: formulários",
+            "type": "main",
+            "index": 0
+          }
+        ],
         [
           {
             "node": "Períodos de alcance",
@@ -1477,6 +2775,35 @@
       "main": [
         [
           {
+            "node": "Marcar: meta_periodo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marcar: meta_periodo": {
+      "main": [
+        [
+          {
+            "node": "Já feito: meta_formularios",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Já feito: meta_formularios": {
+      "main": [
+        [
+          {
+            "node": "Seguir: RD",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
             "node": "Meta: token da página",
             "type": "main",
             "index": 0
@@ -1550,6 +2877,35 @@
       "main": [
         [
           {
+            "node": "Marcar: meta_formularios",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marcar: meta_formularios": {
+      "main": [
+        [
+          {
+            "node": "Já feito: rd_negociacoes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Já feito: rd_negociacoes": {
+      "main": [
+        [
+          {
+            "node": "Seguir: funil",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
             "node": "RD: negociações",
             "type": "main",
             "index": 0
@@ -1612,6 +2968,35 @@
       "main": [
         [
           {
+            "node": "Marcar: rd_negociacoes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marcar: rd_negociacoes": {
+      "main": [
+        [
+          {
+            "node": "Já feito: rd_funil_diario",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Já feito: rd_funil_diario": {
+      "main": [
+        [
+          {
+            "node": "Seguir: eventos",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
             "node": "Linhas: rd_funil_diario",
             "type": "main",
             "index": 0
@@ -1661,6 +3046,35 @@
     },
     "Seguir: eventos": {
       "main": [
+        [
+          {
+            "node": "Marcar: rd_funil_diario",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marcar: rd_funil_diario": {
+      "main": [
+        [
+          {
+            "node": "Já feito: eventos_enviados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Já feito: eventos_enviados": {
+      "main": [
+        [
+          {
+            "node": "Seguir: conciliação",
+            "type": "main",
+            "index": 0
+          }
+        ],
         [
           {
             "node": "Ler eventos enviados",
@@ -1725,6 +3139,35 @@
       "main": [
         [
           {
+            "node": "Marcar: eventos_enviados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marcar: eventos_enviados": {
+      "main": [
+        [
+          {
+            "node": "Já feito: conciliacao",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Já feito: conciliacao": {
+      "main": [
+        [
+          {
+            "node": "Seguir: fim",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
             "node": "Ler leads registrados",
             "type": "main",
             "index": 0
@@ -1748,6 +3191,39 @@
         [
           {
             "node": "Gravar conciliacao",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gravar conciliacao": {
+      "main": [
+        [
+          {
+            "node": "Seguir: fim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Seguir: fim": {
+      "main": [
+        [
+          {
+            "node": "Marcar: conciliacao",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marcar: conciliacao": {
+      "main": [
+        [
+          {
+            "node": "Liberar execução",
             "type": "main",
             "index": 0
           }
