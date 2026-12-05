@@ -143,7 +143,7 @@
       ],
       "parameters": {
         "operation": "executeQuery",
-        "query": "select message::text as m from n8n_chat_histories where session_id = $1 and message->>'type' = 'human'",
+        "query": "select coalesce(message->>'content', message->'data'->>'content', '') as m from n8n_chat_histories where session_id = $1 and message->>'type' = 'human'",
         "options": {
           "queryReplacement": "={{ \"wa:\" + $(\"Validar pedido\").first().json.telefone }}"
         }
@@ -167,7 +167,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const v = $('Validar pedido').first().json;\nconst textos = $input.all().map((i) => String(i.json.m || '').toLowerCase());\nif (!textos.some((t) => t.includes(v.email))) return [{ json: { ok: false, mensagem: 'Esse e-mail não apareceu nas mensagens do lead. Peça que o lead escreva o próprio e-mail na conversa.' } }];\nreturn [{ json: { ok: true } }];"
+        "jsCode": "const v = $('Validar pedido').first().json;\nconst marcador = 'Mensagem do lead (responda a ela): ';\nconst textos = $input.all().map((i) => {\n  const t = String(i.json.m || '');\n  const pos = t.lastIndexOf(marcador);\n  return (pos >= 0 ? t.slice(pos + marcador.length) : '').toLowerCase();\n});\nconst alvo = v.email.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');\nconst exato = new RegExp('(^|[^a-z0-9._%+-])' + alvo + '($|[^a-z0-9._%+-])');\nif (!textos.some((t) => exato.test(t))) return [{ json: { ok: false, mensagem: 'Esse e-mail não apareceu nas mensagens do lead. Peça que o lead escreva o próprio e-mail na conversa.' } }];\nreturn [{ json: { ok: true } }];"
       }
     },
     {
@@ -248,7 +248,8 @@
           "mode": "id",
           "value": "bQg29ZOopYVZzPN8"
         },
-        "operation": "get"
+        "operation": "get",
+        "returnAll": true
       },
       "alwaysOutputData": true
     },
