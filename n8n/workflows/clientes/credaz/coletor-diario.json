@@ -22,8 +22,8 @@
         "rule": {
           "interval": [
             {
-              "field": "days",
-              "triggerAtHour": 6
+              "field": "hours",
+              "hoursInterval": 3
             }
           ]
         }
@@ -302,7 +302,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const cfg = $('Config').first().json;\nconst linhas = ($input.first().json.values || []).slice(1);\nconst janela = `${cfg.ate}|${cfg.desde}|`;\nconst concluidas = linhas.filter((l) => String(l[0] || '').startsWith(janela) && l[3] === 'ok').map((l) => String(l[0]).split('|').pop());\nconst trava = linhas.find((l) => l[0] === 'lock');\nconst MAX_MIN = 30;\nconst emAndamento = Boolean(trava && trava[3] === 'rodando' && (Date.now() - new Date(trava[4]).getTime()) < MAX_MIN * 60000);\nreturn [{ json: { concluidas, emAndamento, travadoDesde: trava ? trava[4] : null } }];"
+        "jsCode": "const cfg = $('Config').first().json;\nconst linhas = ($input.first().json.values || []).slice(1);\nconst janela = `${cfg.ate}|${cfg.desde}|`;\nconst frescorMs = cfg.modo === 'diario' ? 120 * 60000 : Infinity;\nconst recente = (l) => Date.now() - new Date(l[4]).getTime() < frescorMs;\nconst concluidas = linhas.filter((l) => String(l[0] || '').startsWith(janela) && l[3] === 'ok' && recente(l)).map((l) => String(l[0]).split('|').pop());\nconst trava = linhas.find((l) => l[0] === 'lock');\nconst MAX_MIN = 30;\nconst emAndamento = Boolean(trava && trava[3] === 'rodando' && (Date.now() - new Date(trava[4]).getTime()) < MAX_MIN * 60000);\nreturn [{ json: { concluidas, emAndamento, travadoDesde: trava ? trava[4] : null } }];"
       }
     },
     {
