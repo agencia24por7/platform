@@ -6,8 +6,8 @@ VM="${VM:-tria-producao-vm}"
 ZONE="${ZONE:-us-central1-a}"
 
 case "$SERVICO" in
-  n8n) CONTAINER=orla-n8n; PORTA=5678; LOCAL=15678 ;;
-  postgres) CONTAINER=orla-postgres; PORTA=5432; LOCAL=15432 ;;
+  n8n) CONTAINER=n8n-app; PORTA=5678; LOCAL=15678 ;;
+  postgres) CONTAINER=n8n-postgres; PORTA=5432; LOCAL=15432 ;;
   *) echo "serviço desconhecido: $SERVICO (use n8n ou postgres)" >&2; exit 1 ;;
 esac
 

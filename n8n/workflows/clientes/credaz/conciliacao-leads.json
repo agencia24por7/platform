@@ -6,10 +6,19 @@
     "saveDataSuccessExecution": "none",
     "saveManualExecutions": false,
     "timezone": "America/Recife",
-    "errorWorkflow": "im3mfvd9pUI79e74"
+    "errorWorkflow": "NeXW93z3xE8D5NOG"
   },
   "nodes": [
     {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours"
+            }
+          ]
+        }
+      },
       "id": "a-cada-hora",
       "name": "A cada hora",
       "type": "n8n-nodes-base.scheduleTrigger",
@@ -17,43 +26,23 @@
       "position": [
         0,
         0
-      ],
-      "parameters": {
-        "rule": {
-          "interval": [
-            {
-              "field": "hours",
-              "hoursInterval": 1
-            }
-          ]
-        }
-      }
+      ]
     },
     {
+      "parameters": {
+        "jsCode": "return [\n  { json: { form_id: '2394588564644506' } },\n  { json: { form_id: '1100619493022566' } }\n];"
+      },
       "id": "formularios",
       "name": "Formulários de lead",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        120,
+        128,
         0
-      ],
-      "parameters": {
-        "mode": "runOnceForAllItems",
-        "jsCode": "return [\n  { json: { form_id: '2394588564644506' } },\n  { json: { form_id: '1100619493022566' } }\n];"
-      }
+      ]
     },
     {
-      "id": "listar-leads",
-      "name": "Listar leads do formulário",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        360,
-        0
-      ],
       "parameters": {
-        "method": "GET",
         "url": "=https://graph.facebook.com/v23.0/{{ $json.form_id }}/leads",
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "facebookGraphApi",
@@ -72,51 +61,66 @@
         },
         "options": {}
       },
-      "credentials": {
-        "facebookGraphApi": {
-          "id": "qF9CIITPc8hZd6IZ",
-          "name": "24/7 · Meta usuário de sistema (leads)"
-        }
-      },
+      "id": "listar-leads",
+      "name": "Listar leads do formulário",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        368,
+        0
+      ],
       "retryOnFail": true,
       "maxTries": 3,
-      "waitBetweenTries": 10000
+      "waitBetweenTries": 10000,
+      "credentials": {
+        "facebookGraphApi": {
+          "id": "JqbANxLeUNzvrHuh",
+          "name": "24/7 · Meta usuário de sistema (leads)"
+        }
+      }
     },
     {
+      "parameters": {
+        "jsCode": "return $input.all().flatMap((item) => (item.json.data || []).map((lead) => ({\n  json: {\n    leadgen_id: String(lead.id),\n    page_id: '1000117996519094',\n    form_id: String(lead.form_id || ''),\n    origem: 'conciliacao'\n  }\n})));"
+      },
       "id": "um-por-lead",
       "name": "Um item por lead",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        600,
+        608,
         0
-      ],
-      "parameters": {
-        "mode": "runOnceForAllItems",
-        "jsCode": "return $input.all().flatMap((item) => (item.json.data || []).map((lead) => ({\n  json: {\n    leadgen_id: String(lead.id),\n    page_id: '1000117996519094',\n    form_id: String(lead.form_id || ''),\n    origem: 'conciliacao'\n  }\n})));"
-      }
+      ]
     },
     {
-      "id": "processar",
-      "name": "Processar lead (ignora os já processados)",
-      "type": "n8n-nodes-base.executeWorkflow",
-      "typeVersion": 1.2,
-      "position": [
-        840,
-        0
-      ],
       "parameters": {
-        "source": "database",
         "workflowId": {
           "__rl": true,
+          "value": "SGuzMmyEi9r9GjJY",
           "mode": "id",
-          "value": "TkrchseIkpszaY1D"
+          "cachedResultUrl": "/workflow/SGuzMmyEi9r9GjJY"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
         },
         "mode": "each",
         "options": {
           "waitForSubWorkflow": true
         }
       },
+      "id": "processar",
+      "name": "Processar lead (ignora os já processados)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        848,
+        0
+      ],
       "onError": "continueRegularOutput"
     }
   ],

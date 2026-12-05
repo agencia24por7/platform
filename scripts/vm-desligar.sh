@@ -16,12 +16,12 @@ estado="$(gcloud compute instances describe "$VM" --zone "$ZONE" --format='value
 
 if [ "$estado" = "RUNNING" ] && [ "${SEM_BACKUP:-}" != "1" ]; then
   objeto="postgres/$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
-  echo "backup lógico do postgres em gs://${BUCKET}/${objeto} ..."
+  echo "backup lógico do postgres do n8n em gs://${BUCKET}/${objeto} ..."
   if gcloud compute ssh "$VM" --zone "$ZONE" --tunnel-through-iap --quiet --command "bash -s" <<REMOTO
 set -euo pipefail
 arquivo="\$(mktemp)"
 trap 'rm -f "\$arquivo"' EXIT
-sudo docker exec orla-postgres pg_dumpall -U postgres | gzip -9 > "\$arquivo"
+sudo docker exec n8n-postgres pg_dump -U n8n n8n | gzip -9 > "\$arquivo"
 token="\$(gcloud auth print-access-token)"
 curl -sSf -X POST \
   -H "Authorization: Bearer \$token" \
@@ -37,6 +37,6 @@ REMOTO
   fi
 fi
 
-echo "desligando $VM em $ZONE — app, n8n e postgres ficam fora do ar até religar."
+echo "desligando $VM em $ZONE — n8n e o endpoint de leads dos clientes ficam fora do ar até religar."
 gcloud compute instances stop "$VM" --zone "$ZONE"
 echo "desligada."

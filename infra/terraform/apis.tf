@@ -22,6 +22,7 @@ locals {
     "tagmanager.googleapis.com",
     "storage.googleapis.com",
     "cloudkms.googleapis.com",
+    "sheets.googleapis.com",
   ]
 }
 
