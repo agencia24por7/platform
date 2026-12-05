@@ -21,11 +21,11 @@ zero. Esta skill ataca essas duas causas.
 Não gaste `find`/`ls`/`grep` redescobrindo estrutura que uma sessão anterior
 já mapeou. Antes de qualquer exploração:
 
-1. Procure `CLAUDE.md`, `AGENTS.md`, `README.md`, `docs/adr/*`, `new_specs.md`
+1. Procure `CLAUDE.md`, `AGENTS.md`, `README.md`, `docs/adr/*`
    na raiz — eles já descrevem módulos, convenções e decisões.
-2. Se a tarefa toca `src/modules/<x>`, leia primeiro `rtk read -l aggressive`
-   nos arquivos de domínio daquele módulo (esqueleto, não corpo) antes de
-   fazer grep exploratório linha a linha.
+2. Se a tarefa toca um script de `scripts/` ou `infra/compose/`, leia primeiro
+   `rtk read -l aggressive` (esqueleto, não corpo) antes de fazer grep
+   exploratório linha a linha.
 3. Só rode `find`/`ls` amplo se os dois passos acima não derem o suficiente.
 
 ## Regra 2 — Um comando, vários padrões; uma mensagem, vários comandos
@@ -54,11 +54,10 @@ ter que escolher entre recriar tudo do zero ou perder o trabalho.
 Ao validar consistência de uma mudança, rode na ordem do mais barato/rápido
 para o mais caro, e pare cedo se algo já reprovar:
 
-1. `typecheck` (segundos, pega a maioria dos erros estruturais)
-2. `test:unit` (rápido, sem infraestrutura)
-3. `build` (só depois dos dois acima passarem)
-4. `test:integration` com infra local (só se a mudança tocar rota HTTP,
-   autorização ou banco — nem toda tarefa precisa subir Docker)
+1. `bash -n` nos scripts e validação dos JSON de `n8n/workflows` (segundos)
+2. `npm test` (rápido, sem infraestrutura)
+3. `docker compose -f infra/compose/docker-compose.n8n.yml config` com variáveis dummy
+4. `npm run ambiente:verificar` se mexeu em `.claude/`, `CLAUDE.md` ou `orca.yaml`
 
 Não rode a suíte pesada "para ter certeza" se a mudança não tocou a área que
 ela cobre.
