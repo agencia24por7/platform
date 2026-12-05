@@ -7,6 +7,10 @@
     "id": "85tkoHpEWoAQAJfq",
     "nome": "24/7 · Meta Lead Ads (entrada)"
   },
+  "clientes/credaz/coletor-diario.json": {
+    "id": "ColetorCredazD001",
+    "nome": "Credaz · Coletor diário (Meta + RD → Sheets)"
+  },
   "clientes/credaz/conciliacao-leads.json": {
     "id": "RODskblp5mqtIeXZ",
     "nome": "Credaz · Conciliação de leads (de hora em hora)"
