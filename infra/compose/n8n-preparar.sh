@@ -45,22 +45,13 @@ if [ "$APLICAR" != 1 ]; then
   exit 0
 fi
 
-criar_se_faltar() {
-  local nome="${PREFIXO}-n8n-novo-$1"
-  if gcloud secrets versions list "$nome" --project "$PROJETO" --limit 1 --format='value(name)' | grep -q .; then
-    echo "segredo $nome já tem versão; mantido."
-    return 0
-  fi
-  openssl rand -hex 32 | tr -d '\n' | gcloud secrets versions add "$nome" --project "$PROJETO" --data-file=- > /dev/null
-  echo "versão criada em $nome."
-}
-
 valor_de() {
   gcloud secrets versions access latest --secret "${PREFIXO}-n8n-novo-$1" --project "$PROJETO"
 }
 
-criar_se_faltar db-password
-criar_se_faltar encryption-key
+for nome in db-password encryption-key; do
+  valor_de "$nome" > /dev/null || { echo "segredo ${PREFIXO}-n8n-novo-$nome sem versão: crie-a fora da VM (a conta da VM só lê)." >&2; exit 1; }
+done
 
 sudo install -d -m 700 "$PASTA"
 umask 077
