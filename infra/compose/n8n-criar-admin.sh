@@ -3,29 +3,24 @@ set -euo pipefail
 
 uso() {
   cat <<'AJUDA'
-Cria o usuário admin do n8n novo (contêiner n8n-app) e grava a senha no Secret Manager.
+Cria o usuário admin do n8n novo (contêiner n8n-app).
 
-Uso (rode na VM):
-  n8n-criar-admin.sh --email EMAIL [--secret NOME] [--projeto ID] [--aplicar]
+A credencial chega por stdin, gerada e guardada no Secret Manager fora da VM (a conta da VM
+só lê segredos). Nada é impresso.
 
-Sem --aplicar só imprime o alvo e sai. A senha é gerada aqui, enviada por pipe ao
-Secret Manager e ao n8n, e nunca é impressa.
+Uso (rode na VM, com a credencial por pipe):
+  n8n-criar-admin.sh --email EMAIL [--aplicar]
 
-Para ler depois, no seu terminal:
-  gcloud secrets versions access latest --secret NOME --project ID
+Sem --aplicar só imprime o alvo e sai.
 AJUDA
 }
 
 EMAIL=""
-SECRET="tria-producao-n8n-novo-admin-senha"
-PROJETO="tria-platform"
 APLICAR=0
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --email) EMAIL="${2:?}"; shift 2 ;;
-    --secret) SECRET="${2:?}"; shift 2 ;;
-    --projeto) PROJETO="${2:?}"; shift 2 ;;
     --aplicar) APLICAR=1; shift ;;
     --help|-h) uso; exit 0 ;;
     *) echo "argumento desconhecido: $1" >&2; uso >&2; exit 2 ;;
@@ -34,8 +29,11 @@ done
 
 [ -n "$EMAIL" ] || { echo "falta --email" >&2; uso >&2; exit 2; }
 
-echo "alvo: contêiner n8n-app, projeto $PROJETO, segredo $SECRET, admin $EMAIL"
-[ "$APLICAR" = 1 ] || { echo "simulação: nada foi feito (use --aplicar)."; exit 0; }
+echo "alvo: contêiner n8n-app, admin $EMAIL, credencial por stdin"
+if [ "$APLICAR" != 1 ]; then
+  echo "simulação: nada foi feito (use --aplicar)."
+  exit 0
+fi
 
 docker inspect -f '{{.State.Running}}' n8n-app | grep -q true || { echo "n8n-app não está rodando" >&2; exit 1; }
 
@@ -44,12 +42,10 @@ if [ -n "$(docker ps -q --filter name=^n8n-proxy$)" ]; then
   exit 1
 fi
 
-SENHA="$(openssl rand -base64 24 | tr -d '/+=' | cut -c1-20)Aa1"
+IFS= read -r CREDENCIAL
+[ "${#CREDENCIAL}" -ge 12 ] || { echo "credencial ausente ou curta demais em stdin" >&2; exit 1; }
 
-printf '%s' "$SENHA" | gcloud secrets versions add "$SECRET" --project "$PROJETO" --data-file=- > /dev/null
-echo "senha gravada no Secret Manager ($SECRET)."
-
-printf '%s\n%s' "$EMAIL" "$SENHA" | docker exec -i n8n-app node -e '
+printf '%s\n%s' "$EMAIL" "$CREDENCIAL" | docker exec -i n8n-app node -e '
 const fs = require("fs");
 const [email, password] = fs.readFileSync(0, "utf8").split("\n");
 fetch("http://localhost:5678/rest/owner/setup", {
@@ -63,5 +59,5 @@ fetch("http://localhost:5678/rest/owner/setup", {
   process.exit(confere ? 0 : 1);
 }).catch((e) => { console.error(e.message); process.exit(1); });
 '
-unset SENHA
+unset CREDENCIAL
 echo "admin criado."
