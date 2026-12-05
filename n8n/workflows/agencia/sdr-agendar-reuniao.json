@@ -696,7 +696,14 @@
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({ recipient: { identifier: $(\"Validar pedido\").first().json.telefone }, content: { type: \"TEXT\", body: { message: \"Olá \" + $(\"Validar pedido\").first().json.nome + \"! Sua reunião com a Agência 24/7 está confirmada para \" + DateTime.fromISO($(\"Validar pedido\").first().json.inicio).setZone(\"America/Recife\").toFormat(\"dd/MM/yyyy HH:mm\") + \" (Recife). O link da videochamada foi enviado para o seu e-mail.\" } } }) }}",
-        "options": {}
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 1800
+            }
+          }
+        }
       },
       "credentials": {
         "httpHeaderAuth": {
