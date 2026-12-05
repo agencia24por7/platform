@@ -81,8 +81,8 @@
       },
       "credentials": {
         "googleSheetsOAuth2Api": {
-          "id": "a-definir-sheets",
-          "name": "Google Sheets (agência)"
+          "id": "llHI2oreL7Qcgqpu",
+          "name": "Google Sheets account"
         }
       },
       "retryOnFail": true,
@@ -124,8 +124,8 @@
       },
       "credentials": {
         "googleSheetsOAuth2Api": {
-          "id": "a-definir-sheets",
-          "name": "Google Sheets (agência)"
+          "id": "llHI2oreL7Qcgqpu",
+          "name": "Google Sheets account"
         }
       },
       "retryOnFail": true,
@@ -153,8 +153,8 @@
       },
       "credentials": {
         "googleSheetsOAuth2Api": {
-          "id": "a-definir-sheets",
-          "name": "Google Sheets (agência)"
+          "id": "llHI2oreL7Qcgqpu",
+          "name": "Google Sheets account"
         }
       },
       "retryOnFail": true,
@@ -188,8 +188,8 @@
       },
       "credentials": {
         "googleSheetsOAuth2Api": {
-          "id": "a-definir-sheets",
-          "name": "Google Sheets (agência)"
+          "id": "llHI2oreL7Qcgqpu",
+          "name": "Google Sheets account"
         }
       },
       "retryOnFail": true,
@@ -214,8 +214,8 @@
       },
       "credentials": {
         "googleSheetsOAuth2Api": {
-          "id": "a-definir-sheets",
-          "name": "Google Sheets (agência)"
+          "id": "llHI2oreL7Qcgqpu",
+          "name": "Google Sheets account"
         }
       },
       "retryOnFail": true,
@@ -257,8 +257,8 @@
       },
       "credentials": {
         "googleSheetsOAuth2Api": {
-          "id": "a-definir-sheets",
-          "name": "Google Sheets (agência)"
+          "id": "llHI2oreL7Qcgqpu",
+          "name": "Google Sheets account"
         }
       },
       "retryOnFail": true,
@@ -377,8 +377,8 @@
       },
       "credentials": {
         "googleSheetsOAuth2Api": {
-          "id": "a-definir-sheets",
-          "name": "Google Sheets (agência)"
+          "id": "llHI2oreL7Qcgqpu",
+          "name": "Google Sheets account"
         }
       },
       "alwaysOutputData": true
@@ -508,8 +508,8 @@
       },
       "credentials": {
         "googleSheetsOAuth2Api": {
-          "id": "a-definir-sheets",
-          "name": "Google Sheets (agência)"
+          "id": "llHI2oreL7Qcgqpu",
+          "name": "Google Sheets account"
         }
       },
       "alwaysOutputData": true
@@ -648,8 +648,8 @@
       },
       "credentials": {
         "googleSheetsOAuth2Api": {
-          "id": "a-definir-sheets",
-          "name": "Google Sheets (agência)"
+          "id": "llHI2oreL7Qcgqpu",
+          "name": "Google Sheets account"
         }
       },
       "alwaysOutputData": true
@@ -871,8 +871,8 @@
       },
       "credentials": {
         "googleSheetsOAuth2Api": {
-          "id": "a-definir-sheets",
-          "name": "Google Sheets (agência)"
+          "id": "llHI2oreL7Qcgqpu",
+          "name": "Google Sheets account"
         }
       },
       "alwaysOutputData": true
@@ -941,8 +941,8 @@
       },
       "credentials": {
         "googleSheetsOAuth2Api": {
-          "id": "a-definir-sheets",
-          "name": "Google Sheets (agência)"
+          "id": "llHI2oreL7Qcgqpu",
+          "name": "Google Sheets account"
         }
       },
       "alwaysOutputData": true
@@ -1097,8 +1097,8 @@
       },
       "credentials": {
         "googleSheetsOAuth2Api": {
-          "id": "a-definir-sheets",
-          "name": "Google Sheets (agência)"
+          "id": "llHI2oreL7Qcgqpu",
+          "name": "Google Sheets account"
         }
       },
       "alwaysOutputData": true
@@ -1187,8 +1187,8 @@
       },
       "credentials": {
         "googleSheetsOAuth2Api": {
-          "id": "a-definir-sheets",
-          "name": "Google Sheets (agência)"
+          "id": "llHI2oreL7Qcgqpu",
+          "name": "Google Sheets account"
         }
       },
       "alwaysOutputData": true
