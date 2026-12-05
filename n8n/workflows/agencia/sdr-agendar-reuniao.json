@@ -460,8 +460,8 @@
       },
       "credentials": {
         "googleCalendarOAuth2Api": {
-          "id": "a-definir-agenda",
-          "name": "24/7 · Google Calendar"
+          "id": "Yfk7hZsrVJ1NN9Z8",
+          "name": "Google Calendar account"
         }
       }
     },
@@ -564,8 +564,8 @@
       },
       "credentials": {
         "googleCalendarOAuth2Api": {
-          "id": "a-definir-agenda",
-          "name": "24/7 · Google Calendar"
+          "id": "Yfk7hZsrVJ1NN9Z8",
+          "name": "Google Calendar account"
         }
       }
     },
@@ -709,12 +709,102 @@
       "waitBetweenTries": 3000
     },
     {
-      "id": "24-reuniãomarcada",
+      "id": "24-rdcriarnegociação",
+      "name": "RD · criar negociação",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5760,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://crm.rdstation.com/api/v1/deals",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ deal: { name: \"SDR · \" + $(\"Validar pedido\").first().json.nome, deal_stage_id: \"6aab79e3731f130028c05cbe\" } }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpQueryAuth": {
+          "id": "cmhYT19a3Pk9teQi",
+          "name": "24/7 · RD Station CRM"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "25-rdcriarcontato",
+      "name": "RD · criar contato",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        6000,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://crm.rdstation.com/api/v1/contacts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contact: { name: $(\"Validar pedido\").first().json.nome, emails: [{ email: $(\"Validar pedido\").first().json.email }], phones: [{ phone: \"+\" + $(\"Validar pedido\").first().json.telefone, type: \"cellphone\" }], deal_ids: [$(\"RD · criar negociação\").first().json._id] } }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpQueryAuth": {
+          "id": "cmhYT19a3Pk9teQi",
+          "name": "24/7 · RD Station CRM"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "26-rddefinirfonte",
+      "name": "RD · definir fonte",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        6240,
+        0
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://crm.rdstation.com/api/v1/deals/{{ $(\"RD · criar negociação\").first().json._id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ deal: { deal_source_id: \"6aab79e3731f130028c05caf\" } }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpQueryAuth": {
+          "id": "cmhYT19a3Pk9teQi",
+          "name": "24/7 · RD Station CRM"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "27-reuniãomarcada",
       "name": "Reunião marcada",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        5760,
+        6480,
         0
       ],
       "parameters": {
@@ -974,6 +1064,39 @@
       ]
     },
     "WhatsApp de confirmação": {
+      "main": [
+        [
+          {
+            "node": "RD · criar negociação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RD · criar negociação": {
+      "main": [
+        [
+          {
+            "node": "RD · criar contato",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RD · criar contato": {
+      "main": [
+        [
+          {
+            "node": "RD · definir fonte",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RD · definir fonte": {
       "main": [
         [
           {
