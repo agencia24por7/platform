@@ -66,7 +66,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const e = $('Pedido do agente').first().json;\nconst recusa = (mensagem) => [{ json: { ok: false, mensagem } }];\nif (!/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(String(e.email || ''))) return recusa('E-mail inválido. Peça o e-mail correto ao lead.');\nconst inicio = new Date(e.inicio_iso);\nif (Number.isNaN(inicio.getTime())) return recusa('Data e hora inválidas. Peça ao lead um dia e horário específicos.');\nconst agora = Date.now();\nif (inicio.getTime() < agora + 60 * 60 * 1000) return recusa('O horário precisa ser daqui a pelo menos 1 hora. Ofereça outro horário.');\nif (inicio.getTime() > agora + 45 * 24 * 60 * 60 * 1000) return recusa('Só agendamos nos próximos 45 dias. Ofereça uma data mais próxima.');\nconst partes = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Recife', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(inicio);\nconst p = Object.fromEntries(partes.map((x) => [x.type, x.value]));\nconst hora = Number(p.hour) % 24;\nconst minuto = Number(p.minute);\nif (['Sat', 'Sun'].includes(p.weekday)) return recusa('Atendemos de segunda a sexta. Ofereça um dia útil.');\nif (hora < 9 || hora > 17 || (minuto !== 0 && minuto !== 30)) return recusa('Reuniões de 30 minutos entre 09:00 e 18:00, em horário cheio ou meia hora. Ofereça outro horário.');\nconst fim = new Date(inicio.getTime() + 30 * 60 * 1000);\nconst esc = (t) => String(t).replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nreturn [{ json: { ok: true, nome_html: esc(String(e.nome || '').slice(0, 80)), resumo_html: esc(String(e.resumo || '').slice(0, 200)), telefone: String(e.telefone), nome: String(e.nome || '').slice(0, 80), email: String(e.email).toLowerCase(), inicio: inicio.toISOString(), fim: fim.toISOString(), resumo: String(e.resumo || '').slice(0, 200) } }];"
+        "jsCode": "const e = $('Pedido do agente').first().json;\nconst recusa = (mensagem) => [{ json: { ok: false, mensagem } }];\nif (!/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(String(e.email || ''))) return recusa('E-mail inválido. Peça o e-mail correto ao lead.');\nconst inicio = new Date(e.inicio_iso);\nif (Number.isNaN(inicio.getTime())) return recusa('Data e hora inválidas. Peça ao lead um dia e horário específicos.');\nconst agora = Date.now();\nif (inicio.getTime() < agora + 60 * 60 * 1000) return recusa('O horário precisa ser daqui a pelo menos 1 hora. Ofereça outro horário.');\nif (inicio.getTime() > agora + 45 * 24 * 60 * 60 * 1000) return recusa('Só agendamos nos próximos 45 dias. Ofereça uma data mais próxima.');\nconst partes = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Recife', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(inicio);\nconst p = Object.fromEntries(partes.map((x) => [x.type, x.value]));\nconst hora = Number(p.hour) % 24;\nconst minuto = Number(p.minute);\nif (['Sat', 'Sun'].includes(p.weekday)) return recusa('Atendemos de segunda a sexta. Ofereça um dia útil.');\nif (hora < 9 || hora > 17 || (minuto !== 0 && minuto !== 30)) return recusa('Reuniões de 30 minutos entre 09:00 e 18:00, em horário cheio ou meia hora. Ofereça outro horário.');\nconst fim = new Date(inicio.getTime() + 30 * 60 * 1000);\nconst esc = (t) => String(t).replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst nome = String(e.nome || '').replace(/[^\\p{L}\\p{N} .'-]/gu, '').trim().slice(0, 60) || 'Olá';\nconst resumo = String(e.resumo || '').replace(/[^\\p{L}\\p{N} .,;:()/'-]/gu, '').trim().slice(0, 140);\nreturn [{ json: { ok: true, nome, resumo, nome_html: esc(nome), resumo_html: esc(resumo), telefone: String(e.telefone), email: String(e.email).toLowerCase(), inicio: inicio.toISOString(), fim: fim.toISOString() } }];"
       }
     },
     {
@@ -133,36 +133,32 @@
       }
     },
     {
-      "id": "05-reuniõesdolead",
-      "name": "Reuniões do lead",
-      "type": "n8n-nodes-base.dataTable",
-      "typeVersion": 1.1,
+      "id": "05-mensagensdolead",
+      "name": "Mensagens do lead",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
       "position": [
         1200,
         0
       ],
       "parameters": {
-        "dataTableId": {
-          "__rl": true,
-          "mode": "id",
-          "value": "bQg29ZOopYVZzPN8"
-        },
-        "operation": "get",
-        "matchType": "allConditions",
-        "filters": {
-          "conditions": [
-            {
-              "keyName": "telefone",
-              "keyValue": "={{ $(\"Validar pedido\").first().json.telefone }}"
-            }
-          ]
+        "operation": "executeQuery",
+        "query": "select message::text as m from n8n_chat_histories where session_id = $1 and message->>'type' = 'human'",
+        "options": {
+          "queryReplacement": "={{ \"wa:\" + $(\"Validar pedido\").first().json.telefone }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "SdrPgMemoria0001",
+          "name": "24/7 · Postgres n8n (memória)"
         }
       },
       "alwaysOutputData": true
     },
     {
-      "id": "06-játemreunião",
-      "name": "Já tem reunião?",
+      "id": "06-emailveiodolead",
+      "name": "E-mail veio do lead?",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
@@ -171,12 +167,12 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const v = $('Validar pedido').first().json;\nconst futuras = $input.all().map((i) => i.json).filter((r) => r.inicio && new Date(r.inicio).getTime() > Date.now());\nif (futuras.length) return [{ json: { ok: false, mensagem: 'O lead já tem uma reunião marcada. Confirme o horário combinado em vez de marcar outra.' } }];\nreturn [{ json: { ...v, ok: true } }];"
+        "jsCode": "const v = $('Validar pedido').first().json;\nconst textos = $input.all().map((i) => String(i.json.m || '').toLowerCase());\nif (!textos.some((t) => t.includes(v.email))) return [{ json: { ok: false, mensagem: 'Esse e-mail não apareceu nas mensagens do lead. Peça que o lead escreva o próprio e-mail na conversa.' } }];\nreturn [{ json: { ok: true } }];"
       }
     },
     {
-      "id": "07-semduplicidade",
-      "name": "Sem duplicidade?",
+      "id": "07-emailconfirmado",
+      "name": "E-mail confirmado?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
@@ -208,8 +204,8 @@
       }
     },
     {
-      "id": "08-recusarduplicada",
-      "name": "Recusar (duplicada)",
+      "id": "08-recusaremail",
+      "name": "Recusar (e-mail)",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
@@ -238,12 +234,213 @@
       }
     },
     {
-      "id": "09-agendalivre",
+      "id": "09-todasasreuniões",
+      "name": "Todas as reuniões",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2160,
+        0
+      ],
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "bQg29ZOopYVZzPN8"
+        },
+        "operation": "get"
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "10-limitediário",
+      "name": "Limite diário",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2400,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const desde = Date.now() - 24 * 60 * 60 * 1000;\nconst hoje = $input.all().filter((i) => i.json.criado_em && new Date(i.json.criado_em).getTime() > desde).length;\nif (hoje >= 15) return [{ json: { ok: false, mensagem: 'Limite diário de agendamentos atingido. Diga ao lead que a equipe entrará em contato.' } }];\nreturn [{ json: { ok: true } }];"
+      }
+    },
+    {
+      "id": "11-dentrodolimite",
+      "name": "Dentro do limite?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2640,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c11",
+              "leftValue": "={{ $json.ok === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "12-recusarlimite",
+      "name": "Recusar (limite)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2880,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a",
+              "name": "ok",
+              "value": "={{ false }}",
+              "type": "boolean"
+            },
+            {
+              "id": "b",
+              "name": "mensagem",
+              "value": "={{ $json.mensagem }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "13-reuniõesdolead",
+      "name": "Reuniões do lead",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        3120,
+        0
+      ],
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "bQg29ZOopYVZzPN8"
+        },
+        "operation": "get",
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "telefone",
+              "keyValue": "={{ $(\"Validar pedido\").first().json.telefone }}"
+            }
+          ]
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "14-játemreunião",
+      "name": "Já tem reunião?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3360,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const v = $('Validar pedido').first().json;\nconst futuras = $input.all().map((i) => i.json).filter((r) => r.inicio && new Date(r.inicio).getTime() > Date.now());\nif (futuras.length) return [{ json: { ok: false, mensagem: 'O lead já tem uma reunião marcada. Confirme o horário combinado em vez de marcar outra.' } }];\nreturn [{ json: { ...v, ok: true } }];"
+      }
+    },
+    {
+      "id": "15-semduplicidade",
+      "name": "Sem duplicidade?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3600,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c15",
+              "leftValue": "={{ $json.ok === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "16-recusarduplicada",
+      "name": "Recusar (duplicada)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3840,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a",
+              "name": "ok",
+              "value": "={{ false }}",
+              "type": "boolean"
+            },
+            {
+              "id": "b",
+              "name": "mensagem",
+              "value": "={{ $json.mensagem }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "17-agendalivre",
       "name": "Agenda livre?",
       "type": "n8n-nodes-base.googleCalendar",
       "typeVersion": 1.3,
       "position": [
-        2160,
+        4080,
         0
       ],
       "parameters": {
@@ -268,12 +465,12 @@
       }
     },
     {
-      "id": "10-horáriolivre",
+      "id": "18-horáriolivre",
       "name": "Horário livre?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        2400,
+        4320,
         0
       ],
       "parameters": {
@@ -286,7 +483,7 @@
           },
           "conditions": [
             {
-              "id": "c10",
+              "id": "c18",
               "leftValue": "={{ $json.available === true }}",
               "rightValue": true,
               "operator": {
@@ -301,12 +498,12 @@
       }
     },
     {
-      "id": "11-recusarocupado",
+      "id": "19-recusarocupado",
       "name": "Recusar (ocupado)",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        2640,
+        4560,
         0
       ],
       "parameters": {
@@ -331,12 +528,12 @@
       }
     },
     {
-      "id": "12-criareventocommeet",
+      "id": "20-criareventocommeet",
       "name": "Criar evento com Meet",
       "type": "n8n-nodes-base.googleCalendar",
       "typeVersion": 1.3,
       "position": [
-        2880,
+        4800,
         0
       ],
       "parameters": {
@@ -372,12 +569,12 @@
       }
     },
     {
-      "id": "13-guardarreunião",
+      "id": "21-guardarreunião",
       "name": "Guardar reunião",
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [
-        3120,
+        5040,
         0
       ],
       "parameters": {
@@ -457,12 +654,12 @@
       }
     },
     {
-      "id": "14-emaildeconfirmação",
+      "id": "22-emaildeconfirmação",
       "name": "E-mail de confirmação",
       "type": "n8n-nodes-base.gmail",
       "typeVersion": 2.1,
       "position": [
-        3360,
+        5280,
         0
       ],
       "parameters": {
@@ -482,12 +679,12 @@
       }
     },
     {
-      "id": "15-whatsappdeconfirmação",
+      "id": "23-whatsappdeconfirmação",
       "name": "WhatsApp de confirmação",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        3600,
+        5520,
         0
       ],
       "parameters": {
@@ -511,12 +708,12 @@
       "waitBetweenTries": 3000
     },
     {
-      "id": "16-reuniãomarcada",
+      "id": "24-reuniãomarcada",
       "name": "Reunião marcada",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        3840,
+        5760,
         0
       ],
       "parameters": {
@@ -579,7 +776,7 @@
       "main": [
         [
           {
-            "node": "Reuniões do lead",
+            "node": "Mensagens do lead",
             "type": "main",
             "index": 0
           }
@@ -587,6 +784,86 @@
         [
           {
             "node": "Recusar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mensagens do lead": {
+      "main": [
+        [
+          {
+            "node": "E-mail veio do lead?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "E-mail veio do lead?": {
+      "main": [
+        [
+          {
+            "node": "E-mail confirmado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "E-mail confirmado?": {
+      "main": [
+        [
+          {
+            "node": "Todas as reuniões",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Recusar (e-mail)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Todas as reuniões": {
+      "main": [
+        [
+          {
+            "node": "Limite diário",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Limite diário": {
+      "main": [
+        [
+          {
+            "node": "Dentro do limite?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dentro do limite?": {
+      "main": [
+        [
+          {
+            "node": "Reuniões do lead",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Recusar (limite)",
             "type": "main",
             "index": 0
           }
