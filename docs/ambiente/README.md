@@ -36,14 +36,14 @@ Rotina de contexto: `/clear` entre tarefas (grátis), `/handoff` antes, `/rewind
 O acesso amplo é compensado por conduta, não por bloqueio: tarefa só do humano na sessão, plano antes de agir em produção, revisão do diff antes de commitar, merge só com CI verde, confirmação nomeada para o que é irreversível e relato depois. O texto vive no `CLAUDE.md` e em `.claude/agents/arquiteto.md`. A `main` deve ter ruleset no GitHub exigindo PR e os checks `qualidade` e `integracao`.
 
 ## Verificação
-Os hooks do git e a varredura de segurança foram removidos (ADR 0069). O CI (`ci.yml`) roda typecheck, testes de unidade, build e integração; a integração é dividida em 6 fatias paralelas (`testes`) e um job `smoke`, e `integracao` agrega as duas.
+Os hooks do git e a varredura de segurança foram removidos (ADR 0069). O CI (`ci.yml`) tem dois jobs: `qualidade` (`npm test`, sintaxe dos scripts de shell, JSON dos fluxos do n8n válido e `docker compose config` do n8n com variáveis dummy) e `integracao` (ajuda dos scripts do n8n e do compose). Desde o ADR 0089 o repositório é só o n8n: não há app, banco do app nem BigQuery, e os testes rodam sem Postgres e sem Next.
 
 
 ## Regras de manutenção
 1. Mudou `.claude/`, `CLAUDE.md`, `orca.yaml` ou `scripts/start.sh`: rode `npm run ambiente:verificar` e atualize este documento no mesmo PR.
 2. `CLAUDE.md` tem teto de 120 linhas. O que cresce vai para uma rule de área; se não cabe em nenhuma, crie a rule com `paths:` que case arquivos reais.
 3. Regra nova ou superada em ADR: a rule da área muda no mesmo PR. Rule sem ADR ou doc que a sustente é removida na revisão.
-4. Pasta de topo nova, módulo novo em `src/modules/` ou script novo de operação: entra no mapa do `CLAUDE.md` e em uma rule.
+4. Pasta de topo nova ou script novo de operação: entra no mapa do `CLAUDE.md` e em uma rule.
 5. Hook novo precisa de teste em `tests/ambiente-agentes.test.mjs` e roda com `$CLAUDE_PROJECT_DIR`, nunca com caminho absoluto nem `$HOME`.
 6. Toda rule tem `paths:` e até 60 linhas; todo agente tem `name` igual ao arquivo, `description` e `model` explícito. `security-reviewer` é Opus; `explorer` é Haiku e sem ferramenta de escrita.
 7. Escopo: configuração só neste repositório. Ajuste global (rtk, hooks pessoais) fica fora e nunca é editado a partir daqui.
@@ -77,9 +77,10 @@ Rode a skill `revisar-ambiente` quando:
 - 2026-11-21: camada de economia de tokens, escolha de potência (modelo e esforço), gestão de contexto e segurança (ADR 0038), com base em pesquisa nas documentações da Anthropic.
 - 2026-11-21: hooks do git (pre-commit e pre-push) com varredura e verificação de segurança, espelhados no CI (ADR 0039).
 - 2026-11-26: ADR 0069 supera 0039, 0046, 0047 e 0048. Saem hooks do git, varredura de segredo, Stop e prompt; o agente opera produção sem confirmação por operação (24K-129).
-- 2026-11-28: `.claude/rules/n8n.md` passa a mandar sincronizar a produção por `scripts/n8n-sincronizar-producao.sh`, que lê a chave sem eco (adendo do ADR 0009; a guarda nega ler o segredo no comando).
-- 2026-11-27: `.claude/rules/frontend.md` ganha a exceção da Memória do plano à regra de que Comitê não aparece ao usuário (ADR 0073, que supera em parte o 0069 da Estratégia; 24K-134).
-- 2026-12-03: `.claude/rules/frontend.md` passa a descrever quatro abas no painel do cliente (sai a Estratégia, que vira ferramenta do agente em `/chat`; ADR 0082).
+- 2026-11-28: `.claude/rules/n8n.md` passa a mandar sincronizar a produção por scripts/n8n-sincronizar-producao.sh (removido no ADR 0089), que lê a chave sem eco (adendo do ADR 0009; a guarda nega ler o segredo no comando).
+- 2026-11-27: rule de frontend (removida no ADR 0089) ganha a exceção da Memória do plano à regra de que Comitê não aparece ao usuário (ADR 0073, que supera em parte o 0069 da Estratégia; 24K-134).
+- 2026-12-03: rule de frontend (removida no ADR 0089) passa a descrever quatro abas no painel do cliente (sai a Estratégia, que vira ferramenta do agente em `/chat`; ADR 0082).
+- 2026-12-04: ADR 0089. O repositório passa a conter só o n8n; saem as rules `banco`, `bigquery`, `frontend` e `testes`, o `CLAUDE.md` e o `AGENTS.md` são reescritos para o n8n, e o CI fica com os jobs `qualidade` e `integracao`. O código do app fica na branch arquivo/orla-app.
 
 ## Identidade visual
 `CLAUDE.md` aponta para `docs/marca/LEIA-ME.md` (cor, tipografia, azulejo, link do Figma e referência visual da azulejaria). Material visual novo parte dali.

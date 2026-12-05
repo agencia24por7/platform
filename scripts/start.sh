@@ -51,10 +51,6 @@ done
 [ "$simulado" -eq 1 ] || command -v claude > /dev/null || { echo "claude não encontrado no PATH" >&2; exit 1; }
 [ -f .claude/agents/arquiteto.md ] || { echo "falta .claude/agents/arquiteto.md" >&2; exit 1; }
 
-if [ ! -d node_modules ]; then
-  echo "aviso: node_modules ausente; rode 'npm ci' antes de testar ou compilar" >&2
-fi
-
 prompt="Início de sessão. Siga o protocolo 'Ao iniciar' do seu agente: use o índice e o HANDOFF já injetados e confirme o estado em uma linha."
 if [ -n "$tarefa" ]; then
   prompt="$prompt Tarefa desta sessão: $tarefa"
@@ -95,7 +91,7 @@ if [ -n "$worktree" ]; then
     comando+=(--model "$modelo_orca")
     [ -n "$esforco" ] && comando+=(--effort "$esforco")
   else
-    echo "Orca indisponível: usando claude -w (rode 'npm ci' no worktree novo)" >&2
+    echo "Orca indisponível: usando claude -w " >&2
     comando+=(--worktree "$worktree" "$prompt")
   fi
 else

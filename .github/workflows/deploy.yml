@@ -3,17 +3,12 @@ name: deploy
 on:
   push:
     branches: [main]
-    paths-ignore: ["infra/terraform/**", "**.md", "prototipo/**"]
+    paths:
+      - "infra/compose/**"
+      - "n8n/**"
+      - "scripts/n8n-aplicar-clientes.mjs"
+      - ".github/workflows/deploy.yml"
   workflow_dispatch:
-    inputs:
-      autorizar_corte:
-        description: "Autoriza as migrações do corte (db/corte-gate.txt). Só depois do runbook docs/release/2026-11-release-cofre-e-contexto.md"
-        type: boolean
-        default: false
-      bq_ddl_aplicado:
-        description: "Atestado da DDL do BigQuery (nome da release, ex.: 2026-11-cofre-e-contexto) quando a VM não consegue conferir"
-        type: string
-        default: ""
 
 permissions:
   contents: read
@@ -38,10 +33,9 @@ jobs:
     env:
       VM: tria-${{ vars.ENVIRONMENT }}-vm
       ZONE: ${{ vars.GCP_ZONE }}
-      IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ secrets.GCP_PROJECT_ID }}/orla/app
-      RELEASE_ID: ${{ github.sha }}
-      RELEASE_CORTE_AUTORIZADO: ${{ (inputs.autorizar_corte || vars.RELEASE_CORTE_AUTORIZADO == 'true') && '1' || '0' }}
-      BQ_DDL_APLICADO: ${{ inputs.bq_ddl_aplicado || vars.BQ_DDL_APLICADO }}
+      PROJETO: ${{ secrets.GCP_PROJECT_ID }}
+      N8N_VIRADA: ${{ vars.N8N_VIRADA }}
+      N8N_URL_SAUDE: https://${{ vars.N8N_HOSTNAME || 'n8n.agencia24por7.com' }}/healthz
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -67,78 +61,26 @@ jobs:
 
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
-      - name: Autenticar no Artifact Registry
-        run: gcloud auth configure-docker ${{ vars.GCP_REGION }}-docker.pkg.dev --quiet
-
-      - name: Construir e publicar a imagem
+      - name: Conferir o ambiente do n8n na VM
+        id: preparo
         run: |
-          docker build -t "$IMAGE:${{ github.sha }}" -t "$IMAGE:latest" .
-          docker push "$IMAGE:${{ github.sha }}"
-          docker push "$IMAGE:latest"
-
-      - name: Enviar configuração da pilha
-        run: |
-          tentar() {
-            for n in 1 2 3 4 5; do
-              "$@" && return 0
-              echo "tentativa $n falhou; o tunel IAP cai de vez em quando. repetindo em 15s"
-              sleep 15
-            done
-            return 1
-          }
-          mkdir -p /tmp/pilha && cp -a infra/compose/. /tmp/pilha/ && cp -a db/migrations /tmp/pilha/migrations && cp db/corte-gate.txt /tmp/pilha/corte-gate.txt
-          mkdir -p /tmp/pilha/n8n-clientes && cp -a n8n/workflows/clientes n8n/workflows/agencia /tmp/pilha/n8n-clientes/ && cp scripts/n8n-aplicar-clientes.mjs n8n/clientes-manifesto.json /tmp/pilha/n8n-clientes/
-          tentar gcloud compute scp --recurse /tmp/pilha/* "$VM:/tmp/compose" \
-            --zone "$ZONE" --tunnel-through-iap --quiet
-          tentar gcloud compute ssh "$VM" --zone "$ZONE" --tunnel-through-iap --quiet \
-            --command "sudo sh -c 'find /opt/tria -mindepth 1 -maxdepth 1 ! -name .env -exec rm -rf {} +' && sudo cp -a /tmp/compose/. /opt/tria/ && rm -rf /tmp/compose"
-
-      - name: Redes da pilha e bloqueio de metadados (ADR 0057)
-        run: |
-          tentar() {
-            for n in 1 2 3 4 5; do
-              "$@" && return 0
-              echo "tentativa $n falhou; o tunel IAP cai de vez em quando. repetindo em 15s"
-              sleep 15
-            done
-            return 1
-          }
-          tentar gcloud compute ssh "$VM" --zone "$ZONE" --tunnel-through-iap --quiet \
-            --command "sudo sh /opt/tria/rede-transicao.sh"
-
-      - name: Pre-flight da release (antes de qualquer migração)
-        env:
-          IMAGEM: ${{ env.IMAGE }}:${{ github.sha }}
-        run: sh scripts/preflight-release.sh
-
-      - name: Migrar volumes de tria para orla (uma vez)
-        run: |
-          tentar() {
-            for n in 1 2 3 4 5; do
-              "$@" && return 0
-              echo "tentativa $n falhou; o tunel IAP cai de vez em quando. repetindo em 15s"
-              sleep 15
-            done
-            return 1
-          }
-          tentar gcloud compute ssh "$VM" --zone "$ZONE" --tunnel-through-iap --quiet --command "
-            set -eu
-            if sudo docker volume inspect tria_postgres-data > /dev/null 2>&1 \
-               && ! sudo docker volume inspect orla_postgres-data > /dev/null 2>&1; then
-              echo 'copiando volumes de tria para orla (corte unico, containers antigos param durante a copia)'
-              sudo docker stop tria-proxy tria-app tria-n8n tria-postgres 2>/dev/null || true
-              for vol in postgres-data n8n-data caddy-data caddy-config; do
-                sudo docker volume create orla_\$vol > /dev/null
-                sudo docker run --rm -v tria_\$vol:/de -v orla_\$vol:/para alpine:3@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf sh -c 'cp -a /de/. /para/'
-              done
-              sudo docker rm tria-proxy tria-app tria-n8n tria-postgres 2>/dev/null || true
-              echo 'volumes copiados; os volumes tria_* antigos ficam intactos, sem remocao automatica.'
-            else
-              echo 'ja migrado ou nao ha volume tria_postgres-data — pulando.'
+          saida=""
+          for n in 1 2 3 4 5; do
+            if saida=$(gcloud compute ssh "$VM" --zone "$ZONE" --tunnel-through-iap --quiet \
+              --command "sudo test -f /opt/n8n/ambiente && echo ambiente-pronto || echo ambiente-ausente"); then
+              break
             fi
-          "
+            echo "tentativa $n falhou; o tunel IAP cai de vez em quando. repetindo em 15s"
+            sleep 15
+          done
+          if printf '%s\n' "$saida" | grep -qx ambiente-pronto; then
+            echo "pronto=sim" >> "$GITHUB_OUTPUT"
+          else
+            echo "pronto=nao" >> "$GITHUB_OUTPUT"
+            echo "::warning::/opt/n8n/ambiente não existe na VM: rode infra/compose/n8n-preparar.sh --aplicar antes (docs/release/2026-12-n8n-isolado-fase-1.md). Os arquivos do compose são enviados, mas o n8n não é subido."
+          fi
 
-      - name: Aplicar migrações pendentes
+      - name: Enviar os arquivos do compose do n8n
         run: |
           tentar() {
             for n in 1 2 3 4 5; do
@@ -148,19 +90,81 @@ jobs:
             done
             return 1
           }
-          tentar gcloud compute ssh "$VM" --zone "$ZONE" --tunnel-through-iap --quiet --command "
-            set -eu
-            sudo sh /opt/tria/completar-env.sh /opt/tria/.env
-            sudo sh /opt/tria/tokens-verificar-kms.sh /opt/tria/.env
-            sudo gcloud auth configure-docker ${{ vars.GCP_REGION }}-docker.pkg.dev --quiet
-            sudo docker pull '$IMAGE:${{ github.sha }}'
-            sudo env APP_IMAGE='$IMAGE:${{ github.sha }}' docker compose -f /opt/tria/docker-compose.prod.yml --project-directory /opt/tria up -d postgres
-            until sudo docker exec orla-postgres pg_isready -U postgres -d tria > /dev/null 2>&1; do sleep 2; done
-            sudo docker stop orla-app > /dev/null 2>&1 || true
-            sudo env RELEASE_ID='$RELEASE_ID' RELEASE_CORTE_AUTORIZADO='$RELEASE_CORTE_AUTORIZADO' CORTE_GATE_ARQUIVO=/opt/tria/corte-gate.txt sh /opt/tria/migrar.sh
-          "
+          tentar gcloud compute ssh "$VM" --zone "$ZONE" --tunnel-through-iap --quiet \
+            --command "rm -rf /tmp/envio-n8n && mkdir -p /tmp/envio-n8n"
+          tentar gcloud compute scp --zone "$ZONE" --tunnel-through-iap --quiet \
+            infra/compose/docker-compose.n8n.yml infra/compose/Caddyfile.n8n infra/compose/n8n-preparar.sh infra/compose/n8n-criar-admin.sh \
+            "$VM:/tmp/envio-n8n/"
+          tentar gcloud compute ssh "$VM" --zone "$ZONE" --tunnel-through-iap --quiet \
+            --command "sudo install -d -m 755 /opt/tria && cd /tmp/envio-n8n && sudo install -m 644 docker-compose.n8n.yml Caddyfile.n8n /opt/tria/ && sudo install -m 755 n8n-preparar.sh n8n-criar-admin.sh /opt/tria/ && rm -rf /tmp/envio-n8n"
 
-      - name: Subir a nova versão
+      - name: Subir o n8n (sem tocar no Postgres do n8n)
+        if: steps.preparo.outputs.pronto == 'sim'
+        run: |
+          remoto=$(mktemp)
+          cat > "$remoto" <<'EOS'
+          set -eu
+          compose() { docker compose -p n8n --env-file /opt/n8n/ambiente -f /opt/tria/docker-compose.n8n.yml "$@"; }
+          compose up -d --no-recreate postgres
+          saude=""
+          for n in $(seq 1 30); do
+            saude=$(docker inspect -f '{{.State.Health.Status}}' n8n-postgres 2> /dev/null || true)
+            [ "$saude" = healthy ] && break
+            sleep 2
+          done
+          [ "$saude" = healthy ] || { echo "n8n-postgres não ficou saudável"; exit 1; }
+          if [ "${N8N_VIRADA:-}" = true ]; then
+            compose --profile virada up -d --no-deps n8n proxy
+          else
+            compose up -d --no-deps n8n
+          fi
+          docker ps --filter name='^n8n-' --format '{{.Names}} {{.Status}}'
+          EOS
+          for n in 1 2 3 4 5; do
+            rc=0
+            gcloud compute ssh "$VM" --zone "$ZONE" --tunnel-through-iap --quiet \
+              --command "sudo env N8N_VIRADA='${N8N_VIRADA}' bash -s" < "$remoto" || rc=$?
+            if [ "$rc" -ne 255 ]; then exit "$rc"; fi
+            echo "tentativa $n: o tunel IAP caiu. repetindo em 15s"
+            sleep 15
+          done
+          exit 255
+
+      - name: Smoke do n8n (healthz)
+        if: steps.preparo.outputs.pronto == 'sim'
+        run: |
+          if [ "${N8N_VIRADA:-}" = true ]; then
+            for n in $(seq 1 12); do
+              curl -fsS --max-time 10 "$N8N_URL_SAUDE" && exit 0
+              echo "tentativa $n: sem resposta de $N8N_URL_SAUDE; repetindo em 10s"
+              sleep 10
+            done
+            exit 1
+          fi
+          remoto=$(mktemp)
+          cat > "$remoto" <<'EOS'
+          set -eu
+          for n in $(seq 1 12); do
+            if docker exec n8n-app node -e "fetch('http://127.0.0.1:5678/healthz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"; then
+              echo "n8n-app respondeu ao healthz"
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1
+          EOS
+          for n in 1 2 3 4 5; do
+            rc=0
+            gcloud compute ssh "$VM" --zone "$ZONE" --tunnel-through-iap --quiet --command "sudo bash -s" < "$remoto" || rc=$?
+            if [ "$rc" -ne 255 ]; then exit "$rc"; fi
+            echo "tentativa $n: o tunel IAP caiu. repetindo em 15s"
+            sleep 15
+          done
+          exit 255
+
+      - name: Enviar os fluxos de clientes e da agência
+        id: n8n_envio
+        if: ${{ vars.N8N_APLICAR_FLUXOS == 'true' && steps.preparo.outputs.pronto == 'sim' }}
         run: |
           tentar() {
             for n in 1 2 3 4 5; do
@@ -170,20 +174,16 @@ jobs:
             done
             return 1
           }
-          tentar gcloud compute ssh "$VM" --zone "$ZONE" --tunnel-through-iap --quiet --command "
-            set -euo pipefail
-            cd /opt/tria
-            sudo sed -i '/^APP_IMAGE=/d' .env
-            echo 'APP_IMAGE=$IMAGE:${{ github.sha }}' | sudo tee -a .env > /dev/null
-            sudo gcloud auth configure-docker ${{ vars.GCP_REGION }}-docker.pkg.dev --quiet
-            sudo docker compose -f docker-compose.prod.yml pull
-            sudo docker compose -f docker-compose.prod.yml up -d --remove-orphans
-            sudo docker compose -f docker-compose.prod.yml restart proxy
-            sudo docker image prune -af
-          "
+          mkdir -p /tmp/n8n-clientes && cp -a n8n/workflows/clientes n8n/workflows/agencia /tmp/n8n-clientes/ && cp scripts/n8n-aplicar-clientes.mjs n8n/clientes-manifesto.json /tmp/n8n-clientes/
+          tentar gcloud compute ssh "$VM" --zone "$ZONE" --tunnel-through-iap --quiet \
+            --command "rm -rf /tmp/envio-n8n-clientes && mkdir -p /tmp/envio-n8n-clientes"
+          tentar gcloud compute scp --recurse --zone "$ZONE" --tunnel-through-iap --quiet \
+            /tmp/n8n-clientes/* "$VM:/tmp/envio-n8n-clientes/"
+          tentar gcloud compute ssh "$VM" --zone "$ZONE" --tunnel-through-iap --quiet \
+            --command "sudo rm -rf /opt/tria/n8n-clientes && sudo cp -a /tmp/envio-n8n-clientes /opt/tria/n8n-clientes && rm -rf /tmp/envio-n8n-clientes"
 
       - name: Aplicar fluxos do n8n de clientes e da agência
-        id: n8n_clientes
+        if: ${{ vars.N8N_APLICAR_FLUXOS == 'true' && steps.preparo.outputs.pronto == 'sim' }}
         timeout-minutes: 15
         env:
           IMAGEM_N8N_CLIENTES: ${{ vars.N8N_CLIENTES_IMAGEM }}
@@ -197,8 +197,12 @@ jobs:
             echo "GITHUB_RUN_ID e GITHUB_RUN_ATTEMPT têm de ser numéricos."
             exit 1
           fi
+          if [[ ! "$PROJETO" =~ ^[a-z][a-z0-9-]{4,28}[a-z0-9]$ ]]; then
+            echo "GCP_PROJECT_ID com formato inesperado."
+            exit 1
+          fi
           remoto=$(mktemp)
-          { printf 'imagem=%q\nrun_id=%q\ntentativa_do_run=%q\n' "$imagem" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"; cat <<'EOS'
+          { printf 'imagem=%q\nrun_id=%q\ntentativa_do_run=%q\nprojeto=%q\n' "$imagem" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$PROJETO"; cat <<'EOS'
           set -eu
           dir=/var/backups/tria-n8n
           install -d -m 700 "$dir"
@@ -207,7 +211,7 @@ jobs:
             esperou=0
             while [ ! -s "$1.rc" ]; do
               esperou=$((esperou + 1))
-              if [ "$esperou" -gt 240 ]; then echo "A aplicação não terminou em 8 minutos; acompanhe $1 e docker logs orla-n8n-clientes."; exit 1; fi
+              if [ "$esperou" -gt 240 ]; then echo "A aplicação não terminou em 8 minutos; acompanhe $1 e docker logs n8n-clientes-aplicar."; exit 1; fi
               sleep 2
             done
             rc=$(cat "$1.rc")
@@ -229,26 +233,27 @@ jobs:
             exit 1
           fi
           ls -1 "$dir"/aplicacao-*.log 2>/dev/null | sort | awk -v manter=30 '{ linhas[NR] = $0 } END { for (i = 1; i <= NR - manter; i++) print linhas[i] }' | while read -r velho; do rm -f "$velho" "$velho.rc"; done
-          chave=$(sed -n 's/^N8N_API_KEY=//p' /opt/tria/.env | head -n 1)
-          if [ -z "$chave" ]; then echo 'N8N_API_KEY ausente no .env; fluxos de clientes não aplicados.'; exit 1; fi
+          docker network inspect n8n_interna > /dev/null 2>&1 || { echo 'Rede n8n_interna ausente: o n8n não está no ar (projeto n8n).'; exit 1; }
+          chave=$(gcloud secrets versions access latest --secret=tria-producao-n8n-novo-api-key --project "$projeto" 2> /dev/null || true)
+          if [ -z "$chave" ]; then echo 'Segredo tria-producao-n8n-novo-api-key sem versão ou ilegível; fluxos de clientes não aplicados.'; exit 1; fi
           arq=$(mktemp)
           trap 'rm -f "$arq"' EXIT
           trap 'exit 1' HUP INT TERM PIPE
-          printf 'N8N_API_URL=http://n8n:5678\nN8N_API_KEY=%s\n' "$chave" > "$arq"
+          printf 'N8N_API_URL=http://n8n-app:5678\nN8N_API_KEY=%s\n' "$chave" > "$arq"
           chown -R root:root /opt/tria/n8n-clientes && chmod -R u+rX,go-rwx /opt/tria/n8n-clientes
           for n in 1 2 3 4 5 6 7 8 9 10; do
-            if [ -n "$(docker ps -aq --filter name='^orla-n8n-clientes$')" ]; then
-              echo 'O contêiner orla-n8n-clientes já existe: há uma aplicação anterior em andamento ou interrompida. Confira docker logs orla-n8n-clientes e /var/backups/tria-n8n antes de repetir.'
+            if [ -n "$(docker ps -aq --filter name='^n8n-clientes-aplicar$')" ]; then
+              echo 'O contêiner n8n-clientes-aplicar já existe: há uma aplicação anterior em andamento ou interrompida. Confira docker logs n8n-clientes-aplicar e /var/backups/tria-n8n antes de repetir.'
               exit 1
             fi
             log="$dir/aplicacao-$(date -u +%Y%m%dT%H%M%SZ)-$run_id-$tentativa_do_run.log"
             : > "$log"
-            docker run -d --name orla-n8n-clientes --network orla_interna --env-file "$arq" \
+            docker run -d --name n8n-clientes-aplicar --network n8n_interna --env-file "$arq" \
               --cap-drop=ALL --security-opt no-new-privileges --read-only --tmpfs /tmp --pids-limit 64 --memory 256m \
               -v /opt/tria/n8n-clientes:/w:ro -v /var/backups/tria-n8n:/backup \
               "$imagem" node /w/n8n-aplicar-clientes.mjs /w --aplicar --backup-dir /backup --backup-dir-host /var/backups/tria-n8n > /dev/null
             echo "log no host: $log"
-            nohup bash -c 'rc=$(docker wait orla-n8n-clientes); { docker logs orla-n8n-clientes 2>&1; echo "desfecho: codigo $rc"; } >> "$1"; docker rm orla-n8n-clientes > /dev/null; echo "$rc" > "$1.rc"' _ "$log" > /dev/null 2>&1 &
+            nohup bash -c 'rc=$(docker wait n8n-clientes-aplicar); { docker logs n8n-clientes-aplicar 2>&1; echo "desfecho: codigo $rc"; } >> "$1"; docker rm n8n-clientes-aplicar > /dev/null; echo "$rc" > "$1.rc"' _ "$log" > /dev/null 2>&1 &
             esperar_desfecho "$log"
             if [ "$rc" -eq 0 ]; then exit 0; fi
             if [ "$rc" -ne 2 ]; then exit "$rc"; fi
@@ -266,24 +271,3 @@ jobs:
             sleep 15
           done
           exit 255
-
-      - name: Smoke pós-deploy (saúde, worker 401, cofre 404 pelo proxy)
-        if: ${{ !cancelled() && steps.n8n_clientes.conclusion != 'skipped' }}
-        env:
-          HOST: ${{ vars.APP_HOSTNAME }}
-          ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
-        run: sh scripts/release/smoke-pos-deploy.sh "https://$HOST"
-
-      - name: Smoke pós-deploy (metadados da VM só para o app)
-        run: |
-          tentar() {
-            for n in 1 2 3 4 5; do
-              if "$@"; then return 0; else status=$?; fi
-              [ "$status" -eq 255 ] || return "$status"
-              echo "tentativa $n: o tunel IAP caiu; repetindo em 15s"
-              sleep 15
-            done
-            return 1
-          }
-          tentar gcloud compute ssh "$VM" --zone "$ZONE" --tunnel-through-iap --quiet \
-            --command "sudo sh /opt/tria/metadados-verificar.sh"

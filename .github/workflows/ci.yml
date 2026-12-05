@@ -13,6 +13,9 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  N8N_COMPOSE: infra/compose/docker-compose.n8n.yml
+
 jobs:
   qualidade:
     runs-on: ubuntu-latest
@@ -28,145 +31,71 @@ jobs:
 
       - run: npm ci --ignore-scripts
 
-      - run: npm run typecheck
+      - name: Testes
+        run: npm test
 
-      - name: Testes de domínio
-        run: npm run test:unit
+      - name: Sintaxe dos scripts de shell
+        run: |
+          status=0
+          for arquivo in $(git ls-files '*.sh'); do
+            primeira=$(head -n 1 "$arquivo")
+            case "$primeira" in
+              *bash*) bash -n "$arquivo" || status=1 ;;
+              *) sh -n "$arquivo" || status=1 ;;
+            esac
+          done
+          exit "$status"
 
-      - run: npm run build
+      - name: JSON dos fluxos do n8n
+        run: |
+          status=0
+          for arquivo in n8n/clientes-manifesto.json $(git ls-files 'n8n/workflows/*.json'); do
+            node -e 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))' "$arquivo" || { echo "JSON inválido: $arquivo"; status=1; }
+          done
+          exit "$status"
+
+      - name: Compose do n8n com variáveis dummy
         env:
-          NODE_ENV: production
-
-  testes:
-    name: testes (${{ matrix.shard }}/6)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6]
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-          cache: npm
-
-      - run: npm ci --ignore-scripts
-
-      - name: Ambiente descartável
-        run: npm run bootstrap
-
-      - name: Postgres
-        run: |
-          docker compose -f infra/docker-compose.yml --project-directory . up -d postgres
-          for tentativa in $(seq 1 40); do
-            docker exec orla-postgres pg_isready -U postgres > /dev/null 2>&1 && exit 0
-            sleep 2
-          done
-          echo "postgres não ficou pronto" && exit 1
-
-      - name: Migrações
-        run: node scripts/migrate.mjs
-
-      - name: App
-        env:
-          PLATAFORMA_OPERADORES: operador@tria.local
-          IA_MCP_HABILITADO: 'true'
-        run: |
-          npx next dev --port 3000 > app.log 2>&1 &
-          for tentativa in $(seq 1 60); do
-            curl -sf http://localhost:3000/api/health > /dev/null && exit 0
-            sleep 2
-          done
-          cat app.log && exit 1
-
-      - name: Testes de integração (fatia ${{ matrix.shard }} de 6)
-        run: node --test --test-concurrency=1 --test-shard=${{ matrix.shard }}/6 tests/*.test.mjs
-
-      - name: Log do app
-        if: failure()
-        run: tail -n 200 app.log
-
-  smoke:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-          cache: npm
-
-      - run: npm ci --ignore-scripts
-
-      - name: Ambiente descartável
-        run: npm run bootstrap
-
-      - name: Postgres
-        run: |
-          docker compose -f infra/docker-compose.yml --project-directory . up -d postgres
-          for tentativa in $(seq 1 40); do
-            docker exec orla-postgres pg_isready -U postgres > /dev/null 2>&1 && exit 0
-            sleep 2
-          done
-          echo "postgres não ficou pronto" && exit 1
-
-      - name: Migrações
-        run: node scripts/migrate.mjs
-
-      - name: Migrações de novo (nada a aplicar)
-        run: |
-          node scripts/migrate.mjs | tee migrar-2.log
-          grep -q '^0 migração(ões) aplicada(s).$' migrar-2.log
-
-      - name: Imagem de produção constrói e traz o validador do ambiente (pre-flight da release)
-        run: |
-          docker build -t orla-ci .
-          docker run --rm orla-ci node --experimental-strip-types --no-warnings /app/release/validarAmbienteCli.ts --help > /dev/null
-          set +e
-          docker run --rm orla-ci node --experimental-strip-types --no-warnings /app/release/validarAmbienteCli.ts > validar.log 2>&1
-          codigo=$?
-          set -e
-          cat validar.log
-          test "$codigo" -eq 1
-          grep -q 'DATABASE_URL_WORKER:' validar.log
-
-      - name: Limites de corpo do proxy (Caddy da produção, imagem fixada)
-        run: sh scripts/smoke-limite-de-corpo.sh
-
-      - name: Smoke do build de produção (next start)
-        run: |
-          npm run build
-          npx next start --port 3100 > app-prod.log 2>&1 &
-          for tentativa in $(seq 1 30); do
-            curl -sf http://localhost:3100/api/health > /dev/null && break
-            sleep 2
-          done
-          curl -sf http://localhost:3100/api/health > /dev/null
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3100/entrar)" = 200
-          case "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3100/clientes)" in
-            200|302|303|307) ;;
-            *) exit 1 ;;
-          esac
-
-      - name: Log do app
-        if: failure()
-        run: test -f app-prod.log && tail -n 200 app-prod.log || true
+          N8N_DB_PASSWORD: dummy
+          N8N_ENCRYPTION_KEY: dummy
+          N8N_HOST: n8n.exemplo.test
+          PLATFORM_HOST: platform.exemplo.test
+          N8N_WEBHOOK_URL: https://n8n.exemplo.test/
+          ACME_EMAIL: ci@exemplo.test
+        run: docker compose -f "$N8N_COMPOSE" --profile virada config --quiet
 
   integracao:
-    needs: [testes, smoke]
-    if: always()
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 10
 
     steps:
-      - name: Todas as fatias e o smoke passaram
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Scripts do n8n respondem à ajuda sem efeito
+        run: |
+          node scripts/n8n-aplicar-clientes.mjs --help > /dev/null
+          bash infra/compose/n8n-preparar.sh --help > /dev/null
+          bash infra/compose/n8n-criar-admin.sh --help > /dev/null
+
+      - name: Compose do n8n não publica porta além do proxy
+        run: |
+          docker compose -f "$N8N_COMPOSE" --profile virada config --format json > compose.json
         env:
-          TESTES: ${{ needs.testes.result }}
-          SMOKE: ${{ needs.smoke.result }}
-        run: test "$TESTES" = success && test "$SMOKE" = success
+          N8N_DB_PASSWORD: dummy
+          N8N_ENCRYPTION_KEY: dummy
+          N8N_HOST: n8n.exemplo.test
+          PLATFORM_HOST: platform.exemplo.test
+          N8N_WEBHOOK_URL: https://n8n.exemplo.test/
+          ACME_EMAIL: ci@exemplo.test
+
+      - name: Só o proxy publica portas
+        run: |
+          node -e '
+            const c = JSON.parse(require("node:fs").readFileSync("compose.json", "utf8"));
+            const publicam = Object.entries(c.services).filter(([, s]) => (s.ports ?? []).length > 0).map(([n]) => n);
+            if (publicam.length !== 1 || publicam[0] !== "proxy") { console.error("serviços com porta publicada:", publicam); process.exit(1); }
+          '
