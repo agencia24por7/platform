@@ -1,0 +1,710 @@
+{
+  "name": "24/7 · SDR · Agendar reunião",
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "timezone": "America/Recife",
+    "errorWorkflow": "NeXW93z3xE8D5NOG"
+  },
+  "nodes": [
+    {
+      "id": "00-pedidodoagente",
+      "name": "Pedido do agente",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "telefone"
+            },
+            {
+              "name": "nome"
+            },
+            {
+              "name": "email"
+            },
+            {
+              "name": "inicio_iso"
+            },
+            {
+              "name": "resumo"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "01-config",
+      "name": "Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return [{ json: { canalId: 'CANAL_PENDENTE' } }];"
+      }
+    },
+    {
+      "id": "02-validarpedido",
+      "name": "Validar pedido",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const e = $('Pedido do agente').first().json;\nconst recusa = (mensagem) => [{ json: { ok: false, mensagem } }];\nif (!/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(String(e.email || ''))) return recusa('E-mail inválido. Peça o e-mail correto ao lead.');\nconst inicio = new Date(e.inicio_iso);\nif (Number.isNaN(inicio.getTime())) return recusa('Data e hora inválidas. Peça ao lead um dia e horário específicos.');\nconst agora = Date.now();\nif (inicio.getTime() < agora + 60 * 60 * 1000) return recusa('O horário precisa ser daqui a pelo menos 1 hora. Ofereça outro horário.');\nif (inicio.getTime() > agora + 45 * 24 * 60 * 60 * 1000) return recusa('Só agendamos nos próximos 45 dias. Ofereça uma data mais próxima.');\nconst partes = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Recife', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(inicio);\nconst p = Object.fromEntries(partes.map((x) => [x.type, x.value]));\nconst hora = Number(p.hour) % 24;\nconst minuto = Number(p.minute);\nif (['Sat', 'Sun'].includes(p.weekday)) return recusa('Atendemos de segunda a sexta. Ofereça um dia útil.');\nif (hora < 9 || hora > 17 || (minuto !== 0 && minuto !== 30)) return recusa('Reuniões de 30 minutos entre 09:00 e 18:00, em horário cheio ou meia hora. Ofereça outro horário.');\nconst fim = new Date(inicio.getTime() + 30 * 60 * 1000);\nconst esc = (t) => String(t).replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nreturn [{ json: { ok: true, nome_html: esc(String(e.nome || '').slice(0, 80)), resumo_html: esc(String(e.resumo || '').slice(0, 200)), telefone: String(e.telefone), nome: String(e.nome || '').slice(0, 80), email: String(e.email).toLowerCase(), inicio: inicio.toISOString(), fim: fim.toISOString(), resumo: String(e.resumo || '').slice(0, 200) } }];"
+      }
+    },
+    {
+      "id": "03-pedidoválido",
+      "name": "Pedido válido?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c3",
+              "leftValue": "={{ $json.ok === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "04-recusar",
+      "name": "Recusar",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a",
+              "name": "ok",
+              "value": "={{ false }}",
+              "type": "boolean"
+            },
+            {
+              "id": "b",
+              "name": "mensagem",
+              "value": "={{ $json.mensagem }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "05-reuniõesdolead",
+      "name": "Reuniões do lead",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "bQg29ZOopYVZzPN8"
+        },
+        "operation": "get",
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "telefone",
+              "keyValue": "={{ $(\"Validar pedido\").first().json.telefone }}"
+            }
+          ]
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "06-játemreunião",
+      "name": "Já tem reunião?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const v = $('Validar pedido').first().json;\nconst futuras = $input.all().map((i) => i.json).filter((r) => r.inicio && new Date(r.inicio).getTime() > Date.now());\nif (futuras.length) return [{ json: { ok: false, mensagem: 'O lead já tem uma reunião marcada. Confirme o horário combinado em vez de marcar outra.' } }];\nreturn [{ json: { ...v, ok: true } }];"
+      }
+    },
+    {
+      "id": "07-semduplicidade",
+      "name": "Sem duplicidade?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1680,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c7",
+              "leftValue": "={{ $json.ok === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "08-recusarduplicada",
+      "name": "Recusar (duplicada)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1920,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a",
+              "name": "ok",
+              "value": "={{ false }}",
+              "type": "boolean"
+            },
+            {
+              "id": "b",
+              "name": "mensagem",
+              "value": "={{ $json.mensagem }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "09-agendalivre",
+      "name": "Agenda livre?",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        2160,
+        0
+      ],
+      "parameters": {
+        "resource": "calendar",
+        "operation": "availability",
+        "calendar": {
+          "__rl": true,
+          "mode": "id",
+          "value": "bruno.abreu@agencia24por7.com"
+        },
+        "timeMin": "={{ $(\"Validar pedido\").first().json.inicio }}",
+        "timeMax": "={{ $(\"Validar pedido\").first().json.fim }}",
+        "options": {
+          "outputFormat": "availability"
+        }
+      },
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "a-definir-agenda",
+          "name": "24/7 · Google Calendar"
+        }
+      }
+    },
+    {
+      "id": "10-horáriolivre",
+      "name": "Horário livre?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2400,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c10",
+              "leftValue": "={{ $json.available === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "11-recusarocupado",
+      "name": "Recusar (ocupado)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2640,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a",
+              "name": "ok",
+              "value": "={{ false }}",
+              "type": "boolean"
+            },
+            {
+              "id": "b",
+              "name": "mensagem",
+              "value": "Esse horário já está ocupado na agenda. Ofereça outro horário ao lead.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "12-criareventocommeet",
+      "name": "Criar evento com Meet",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        2880,
+        0
+      ],
+      "parameters": {
+        "resource": "event",
+        "operation": "create",
+        "calendar": {
+          "__rl": true,
+          "mode": "id",
+          "value": "bruno.abreu@agencia24por7.com"
+        },
+        "start": "={{ $(\"Validar pedido\").first().json.inicio }}",
+        "end": "={{ $(\"Validar pedido\").first().json.fim }}",
+        "additionalFields": {
+          "summary": "=Reunião SDR - {{ $(\"Validar pedido\").first().json.nome }}",
+          "attendees": [
+            "={{ $(\"Validar pedido\").first().json.email }}"
+          ],
+          "conferenceDataUi": {
+            "conferenceDataValues": {
+              "conferenceSolution": "hangoutsMeet"
+            }
+          },
+          "description": "=Lead: {{ $(\"Validar pedido\").first().json.nome }} | WhatsApp: {{ $(\"Validar pedido\").first().json.telefone }}\nResumo: {{ $(\"Validar pedido\").first().json.resumo }}",
+          "sendUpdates": "all",
+          "showMeAs": "opaque"
+        }
+      },
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "a-definir-agenda",
+          "name": "24/7 · Google Calendar"
+        }
+      }
+    },
+    {
+      "id": "13-guardarreunião",
+      "name": "Guardar reunião",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        3120,
+        0
+      ],
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "bQg29ZOopYVZzPN8"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "telefone": "={{ $(\"Validar pedido\").first().json.telefone }}",
+            "email": "={{ $(\"Validar pedido\").first().json.email }}",
+            "inicio": "={{ $(\"Validar pedido\").first().json.inicio }}",
+            "evento_id": "={{ $json.id }}",
+            "meet_link": "={{ $json.hangoutLink || \"\" }}",
+            "criado_em": "={{ new Date().toISOString() }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "telefone",
+              "displayName": "telefone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "inicio",
+              "displayName": "inicio",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "evento_id",
+              "displayName": "evento_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "meet_link",
+              "displayName": "meet_link",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "criado_em",
+              "displayName": "criado_em",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "14-emaildeconfirmação",
+      "name": "E-mail de confirmação",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        3360,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $(\"Validar pedido\").first().json.email }}",
+        "subject": "Reunião confirmada com a Agência 24/7",
+        "emailType": "html",
+        "message": "=<p>Olá {{ $(\"Validar pedido\").first().json.nome_html }},</p><p>Sua reunião com a Agência 24/7 está confirmada.</p><p><b>Quando:</b> {{ DateTime.fromISO($(\"Validar pedido\").first().json.inicio).setZone(\"America/Recife\").toFormat(\"dd/MM/yyyy HH:mm\") }} (Recife)<br><b>Assunto:</b> {{ $(\"Validar pedido\").first().json.resumo_html }}</p><p><b>Videochamada:</b> {{ String($(\"Criar evento com Meet\").first().json.hangoutLink || \"\").startsWith(\"https://meet.google.com/\") ? '<a href=\"' + $(\"Criar evento com Meet\").first().json.hangoutLink + '\">Entrar na reunião</a>' : \"O link da videochamada está no convite do Google Agenda.\" }}</p><p>Qualquer dúvida, é só responder este e-mail ou chamar no WhatsApp.</p><p>Equipe Agência 24/7</p>",
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "5bPooyuzO3j5MTVS",
+          "name": "24/7 · Gmail Account"
+        }
+      }
+    },
+    {
+      "id": "15-whatsappdeconfirmação",
+      "name": "WhatsApp de confirmação",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3600,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.omni.z-api.io/v1/channels/{{ $(\"Config\").first().json.canalId }}/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ recipient: { identifier: $(\"Validar pedido\").first().json.telefone }, content: { type: \"TEXT\", body: { message: \"Olá \" + $(\"Validar pedido\").first().json.nome + \"! Sua reunião com a Agência 24/7 está confirmada para \" + DateTime.fromISO($(\"Validar pedido\").first().json.inicio).setZone(\"America/Recife\").toFormat(\"dd/MM/yyyy HH:mm\") + \" (Recife). O link da videochamada foi enviado para o seu e-mail.\" } } }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "3DXiwmqVhs45M0rx",
+          "name": "24/7 · Z-API Omni"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "16-reuniãomarcada",
+      "name": "Reunião marcada",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3840,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a",
+              "name": "ok",
+              "value": "={{ true }}",
+              "type": "boolean"
+            },
+            {
+              "id": "b",
+              "name": "mensagem",
+              "value": "Reunião marcada. O convite e o link foram enviados ao lead por e-mail e WhatsApp.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Pedido do agente": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Validar pedido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar pedido": {
+      "main": [
+        [
+          {
+            "node": "Pedido válido?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pedido válido?": {
+      "main": [
+        [
+          {
+            "node": "Reuniões do lead",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Recusar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reuniões do lead": {
+      "main": [
+        [
+          {
+            "node": "Já tem reunião?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Já tem reunião?": {
+      "main": [
+        [
+          {
+            "node": "Sem duplicidade?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sem duplicidade?": {
+      "main": [
+        [
+          {
+            "node": "Agenda livre?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Recusar (duplicada)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agenda livre?": {
+      "main": [
+        [
+          {
+            "node": "Horário livre?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Horário livre?": {
+      "main": [
+        [
+          {
+            "node": "Criar evento com Meet",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Recusar (ocupado)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Criar evento com Meet": {
+      "main": [
+        [
+          {
+            "node": "Guardar reunião",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar reunião": {
+      "main": [
+        [
+          {
+            "node": "E-mail de confirmação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "E-mail de confirmação": {
+      "main": [
+        [
+          {
+            "node": "WhatsApp de confirmação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WhatsApp de confirmação": {
+      "main": [
+        [
+          {
+            "node": "Reunião marcada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
