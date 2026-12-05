@@ -23,6 +23,7 @@ locals {
     "storage.googleapis.com",
     "cloudkms.googleapis.com",
     "sheets.googleapis.com",
+    "calendar-json.googleapis.com",
   ]
 }
 

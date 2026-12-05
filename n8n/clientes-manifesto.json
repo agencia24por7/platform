@@ -7,6 +7,14 @@
     "id": "85tkoHpEWoAQAJfq",
     "nome": "24/7 · Meta Lead Ads (entrada)"
   },
+  "agencia/sdr-agendar-reuniao.json": {
+    "id": "SdrAgendarReun001",
+    "nome": "24/7 · SDR · Agendar reunião"
+  },
+  "agencia/sdr-atendimento.json": {
+    "id": "SdrAtendimento0001",
+    "nome": "24/7 · SDR · Atendimento (WhatsApp)"
+  },
   "clientes/credaz/coletor-diario.json": {
     "id": "ColetorCredazD001",
     "nome": "Credaz · Coletor diário (Meta + RD → Sheets)"
