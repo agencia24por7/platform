@@ -119,3 +119,13 @@ test('o agendamento confere o e-mail só na sessão exata e não manda WhatsApp 
   assert.equal(entradas.canal, 'site')
   assert.ok(entradas.sessao.includes('sessao'))
 })
+
+test('o formato de resposta não usa lista em type, que o Gemini recusa nas declarações de função', () => {
+  const { atendimento, chat } = gerar()
+  for (const fluxo of [atendimento, chat]) {
+    const esquema = no(fluxo, 'Formato da resposta').parameters.inputSchema
+    const achados = []
+    JSON.parse(esquema, (chave, valor) => { if (chave === 'type' && Array.isArray(valor)) achados.push(valor) ; return valor })
+    assert.deepEqual(achados, [])
+  }
+})
