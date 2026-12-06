@@ -93,7 +93,7 @@ class Fluxo:
 RD_ETAPAS = {'novo': '6aab79e3731f130028c05cbb', 'qualificando': '6aab79e3731f130028c05cbc', 'interessado': '6aab79e3731f130028c05cbc',
              'aguardando_email': '6aab79e3731f130028c05cbc', 'reuniao_marcada': '6aab79e3731f130028c05cbe'}
 RD_ORDEM = [RD_ETAPAS[k] for k in ('novo', 'qualificando', 'reuniao_marcada')]
-RD_FONTES = {'wa': '6b15d8f35e782f001d2d8688', 'site': '6b15d8f35e782f001d2d8688'}
+RD_FONTES = {'site': '6b15d8f35e782f001d2d8688'}
 RD_URL = 'https://crm.rdstation.com/api/v1/'
 
 JS_RD_VARIANTES = r"""@@DADOS@@
@@ -133,7 +133,8 @@ if (!c.falhou) {
 }
 const contato = { name: d.nome, phones: [{ phone: '+' + d.telefone, type: 'cellphone' }] };
 if (d.email) contato.emails = [{ email: d.email }];
-const corpoCriar = { deal: { name: 'SDR · ' + d.nome, deal_stage_id: alvo || ETAPAS.novo }, contacts: [contato], deal_source: { _id: FONTES[d.canal] || FONTES.wa } };
+const corpoCriar = { deal: { name: 'SDR · ' + d.nome, deal_stage_id: alvo || ETAPAS.novo }, contacts: [contato] };
+if (FONTES[d.canal]) corpoCriar.deal_source = { _id: FONTES[d.canal] };
 return [{ json: { acao, alvo, dealId: c.dealId, estagio: d.estagio, anterior: d.anterior || '', corpoCriar } }];"""
 
 JS_RD_DECIDIR = r"""const plano = $('RD · plano').first().json;
