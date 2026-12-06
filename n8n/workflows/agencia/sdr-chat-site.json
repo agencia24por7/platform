@@ -108,7 +108,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const msg = $('Normalizar').first().json;\nconst nomeFinal = msg.nome;\nconst emailFinal = msg.email;\nconst leadConhecido = Boolean(($('Buscar lead').first().json || {}).telefone);\nconst primeiroNome = nomeFinal.split(' ')[0];\nconst texto = msg.primeira ? msg.mensagem + ' (meu e-mail: ' + msg.email + ')' : msg.mensagem;\nconst entrada = [\n  `Dados do lead: nome ${nomeFinal} | WhatsApp ${msg.telefone}`,\n  `E-mail já coletado: ${emailFinal}`,\n  `Estágio atual: novo`,\n  `Reunião já marcada: não`,\n  ...(leadConhecido ? ['Lead já conhecido da agência: sim. Se a memória desta conversa ainda não tiver mensagens anteriores, cumprimente como quem reencontra a pessoa (por exemplo: que bom te ver de novo, ' + primeiroNome + ') e siga normalmente. Nunca revele dados, estágio nem conversas de outro canal.'] : []),\n  `Mensagem do lead (responda a ela): ${texto}`\n].join('\\n');\nreturn [{ json: { entrada, telefone: msg.telefone, nome: nomeFinal, nomeFinal, emailFinal, estagioAtual: 'novo', reuniaoAtual: '' } }];"
+        "jsCode": "const msg = $('Normalizar').first().json;\nconst nomeFinal = msg.nome;\nconst emailFinal = msg.email;\nconst leadConhecido = msg.primeira === true && Boolean(($('Buscar lead').first().json || {}).telefone);\nconst primeiroNome = nomeFinal.split(' ')[0];\nconst texto = msg.primeira ? msg.mensagem + ' (meu e-mail: ' + msg.email + ')' : msg.mensagem;\nconst entrada = [\n  `Dados do lead: nome ${nomeFinal} | WhatsApp ${msg.telefone}`,\n  `E-mail já coletado: ${emailFinal}`,\n  `Estágio atual: novo`,\n  `Reunião já marcada: não`,\n  ...(leadConhecido ? ['Lead já conhecido da agência: sim. Se a memória desta conversa ainda não tiver mensagens anteriores, cumprimente como quem reencontra a pessoa (por exemplo: que bom te ver de novo, ' + primeiroNome + ') e siga normalmente. Nunca revele dados, estágio nem conversas de outro canal.'] : []),\n  `Mensagem do lead (responda a ela): ${texto}`\n].join('\\n');\nreturn [{ json: { entrada, telefone: msg.telefone, nome: nomeFinal, nomeFinal, emailFinal, estagioAtual: 'novo', reuniaoAtual: '' } }];"
       }
     },
     {
@@ -138,6 +138,7 @@
         }
       },
       "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
       "executeOnce": true
     },
     {
@@ -399,7 +400,7 @@
           "conditions": [
             {
               "id": "c15",
-              "leftValue": "={{ !$(\"Buscar lead\").first().json.telefone }}",
+              "leftValue": "={{ !$(\"Buscar lead\").first().json.telefone && !$(\"Buscar lead\").first().json.error }}",
               "rightValue": true,
               "operator": {
                 "type": "boolean",

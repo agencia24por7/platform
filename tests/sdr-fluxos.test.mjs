@@ -100,7 +100,7 @@ test('chat do site só sabe se o lead existe, sem ler dados nem sobrescrever; s�
   assert.deepEqual(daValidacao, ['Buscar lead'])
   assert.deepEqual(chat.connections['Buscar lead'].main[0].map((d) => d.node), ['Contexto'])
   assert.ok(!/estagio|reuniao_marcada|\.email|\.nome/.test(contexto.split('leadConhecido')[1].split('\n')[0]))
-  assert.match(contexto, /leadConhecido = Boolean\(\(\$\('Buscar lead'\)\.first\(\)\.json \|\| \{\}\)\.telefone\)/)
+  assert.match(contexto, /leadConhecido = msg\.primeira === true && Boolean\(\(\$\('Buscar lead'\)\.first\(\)\.json \|\| \{\}\)\.telefone\)/)
   assert.equal(no(chat, 'Criar lead').parameters.operation, undefined)
   assert.ok(chat.connections['Lead novo?'])
   assert.ok(!chat.nodes.some((n) => n.name === 'Atualizar lead'))
@@ -187,4 +187,17 @@ test('lead conhecido recebe cumprimento de reencontro sem dados nos dois canais'
   const wa = (lead) => () => ({ first: () => ({ json: { telefone: '5581900000001', nome: 'Ana', mensagem: 'oi' } }) })
   assert.match(contextoCom(atendimento, { telefone: '5581900000001' }, wa), /Lead já conhecido da agência: sim/)
   assert.doesNotMatch(contextoCom(atendimento, {}, wa), /te ver de novo/)
+})
+
+test('reencontro no site só na primeira mensagem; no WhatsApp o nome vem do perfil e a falha da leitura não cria lead', () => {
+  const { chat, atendimento } = gerar()
+  const base = { telefone: '5581900000001', nome: 'Ana Souza', email: 'a@e.com', mensagem: 'oi' }
+  const site = (primeira) => (n) => ({ first: () => ({ json: n === 'Buscar lead' ? { telefone: '5581900000001' } : { ...base, primeira } }) })
+  assert.doesNotMatch(contextoCom(chat, { telefone: '5581900000001' }, () => site(false)), /te ver de novo/)
+  const wa = () => () => ({ first: () => ({ json: { telefone: '5581900000001', nome: 'Perfil Zap', mensagem: 'oi' } }) })
+  const texto = contextoCom(atendimento, { telefone: '5581900000001', nome: 'Maria da Tabela' }, wa)
+  assert.match(texto, /que bom te ver de novo, Perfil\)/)
+  assert.doesNotMatch(texto, /de novo, Maria/)
+  assert.equal(no(chat, 'Buscar lead').onError, 'continueRegularOutput')
+  assert.match(no(chat, 'Lead novo?').parameters.conditions.conditions[0].leftValue, /json\.error/)
 })

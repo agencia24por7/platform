@@ -7,7 +7,7 @@ Acompanha o merge `dev` → `main`. Sem Terraform, sem migração e sem corte de
 - O agente do chat do site devolve os horários de reunião em um campo próprio (`opcoes_de_horario`, no máximo 4), e a resposta do webhook passa a levar `opcoes`. O site mostra cada horário como botão; o clique envia o horário como mensagem.
 - O agente, no chat do site e no WhatsApp, não informa valores, verba mínima, taxa de gestão nem prazo de contrato: valores e estratégia ficam com o especialista na reunião de 30 minutos.
 - O agente, nos dois canais, responde de forma curta, direta e elegante (até 2 frases por mensagem), mantendo o tom cordial.
-- Lead que já existe na tabela (mesmo telefone, vindo do site ou do WhatsApp) é recebido com um cumprimento de reencontro ("que bom te ver de novo, <nome digitado>"). O agente só sabe que o lead existe: nenhum dado, estágio ou conversa de outro canal chega a ele. No site, o `Buscar lead` passou a rodar antes do agente.
+- Lead que já existe na tabela (mesmo telefone) é recebido com um cumprimento de reencontro, só na primeira mensagem da conversa. No site, o agente só sabe que o lead existe: nenhum dado, estágio ou conversa de outro canal chega a ele, e o nome vem do que a pessoa digitou. No WhatsApp o contexto já levava e-mail, estágio e reunião gravados (inclusive pelo site); o cumprimento usa o nome do perfil do WhatsApp, não o da tabela. No site, o `Buscar lead` passou a rodar antes do agente; se a leitura falhar, o chat segue e não cria lead duplicado.
 - Corrige a quebra de linha: a sequência barra e `n` vinda do modelo vira quebra real nos dois fluxos (`SdrAtendimento0001` e `SdrChatSite00001`).
 
 ## Ordem
