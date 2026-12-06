@@ -36,6 +36,12 @@
             },
             {
               "name": "resumo"
+            },
+            {
+              "name": "canal"
+            },
+            {
+              "name": "sessao"
             }
           ]
         }
@@ -66,7 +72,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const e = $('Pedido do agente').first().json;\nconst recusa = (mensagem) => [{ json: { ok: false, mensagem } }];\nif (!/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(String(e.email || ''))) return recusa('E-mail inválido. Peça o e-mail correto ao lead.');\nconst inicio = new Date(e.inicio_iso);\nif (Number.isNaN(inicio.getTime())) return recusa('Data e hora inválidas. Peça ao lead um dia e horário específicos.');\nconst agora = Date.now();\nif (inicio.getTime() < agora + 60 * 60 * 1000) return recusa('O horário precisa ser daqui a pelo menos 1 hora. Ofereça outro horário.');\nif (inicio.getTime() > agora + 45 * 24 * 60 * 60 * 1000) return recusa('Só agendamos nos próximos 45 dias. Ofereça uma data mais próxima.');\nconst partes = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Recife', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(inicio);\nconst p = Object.fromEntries(partes.map((x) => [x.type, x.value]));\nconst hora = Number(p.hour) % 24;\nconst minuto = Number(p.minute);\nif (['Sat', 'Sun'].includes(p.weekday)) return recusa('Atendemos de segunda a sexta. Ofereça um dia útil.');\nif (hora < 9 || hora > 17 || (minuto !== 0 && minuto !== 30)) return recusa('Reuniões de 30 minutos entre 09:00 e 18:00, em horário cheio ou meia hora. Ofereça outro horário.');\nconst fim = new Date(inicio.getTime() + 30 * 60 * 1000);\nconst esc = (t) => String(t).replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst nome = String(e.nome || '').replace(/[^\\p{L}\\p{N} .'-]/gu, '').trim().slice(0, 60) || 'Olá';\nconst resumo = String(e.resumo || '').replace(/[^\\p{L}\\p{N} .,;:()/'-]/gu, '').trim().slice(0, 140);\nreturn [{ json: { ok: true, nome, resumo, nome_html: esc(nome), resumo_html: esc(resumo), telefone: String(e.telefone), email: String(e.email).toLowerCase(), inicio: inicio.toISOString(), fim: fim.toISOString() } }];"
+        "jsCode": "const e = $('Pedido do agente').first().json;\nconst recusa = (mensagem) => [{ json: { ok: false, mensagem } }];\nif (!/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(String(e.email || ''))) return recusa('E-mail inválido. Peça o e-mail correto ao lead.');\nconst inicio = new Date(e.inicio_iso);\nif (Number.isNaN(inicio.getTime())) return recusa('Data e hora inválidas. Peça ao lead um dia e horário específicos.');\nconst agora = Date.now();\nif (inicio.getTime() < agora + 60 * 60 * 1000) return recusa('O horário precisa ser daqui a pelo menos 1 hora. Ofereça outro horário.');\nif (inicio.getTime() > agora + 45 * 24 * 60 * 60 * 1000) return recusa('Só agendamos nos próximos 45 dias. Ofereça uma data mais próxima.');\nconst partes = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Recife', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(inicio);\nconst p = Object.fromEntries(partes.map((x) => [x.type, x.value]));\nconst hora = Number(p.hour) % 24;\nconst minuto = Number(p.minute);\nif (['Sat', 'Sun'].includes(p.weekday)) return recusa('Atendemos de segunda a sexta. Ofereça um dia útil.');\nif (hora < 9 || hora > 17 || (minuto !== 0 && minuto !== 30)) return recusa('Reuniões de 30 minutos entre 09:00 e 18:00, em horário cheio ou meia hora. Ofereça outro horário.');\nconst fim = new Date(inicio.getTime() + 30 * 60 * 1000);\nconst esc = (t) => String(t).replace(/[&<>\"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst nome = String(e.nome || '').replace(/[^\\p{L}\\p{N} .'-]/gu, '').trim().slice(0, 60) || 'Olá';\nconst resumo = String(e.resumo || '').replace(/[^\\p{L}\\p{N} .,;:()/'-]/gu, '').trim().slice(0, 140);\nreturn [{ json: { ok: true, canal: e.canal === 'site' ? 'site' : 'wa', sessao: String(e.sessao || ''), nome, resumo, nome_html: esc(nome), resumo_html: esc(resumo), telefone: String(e.telefone), email: String(e.email).toLowerCase(), inicio: inicio.toISOString(), fim: fim.toISOString() } }];"
       }
     },
     {
@@ -143,9 +149,9 @@
       ],
       "parameters": {
         "operation": "executeQuery",
-        "query": "select coalesce(message->>'content', message->'data'->>'content', '') as m from n8n_chat_histories where (session_id = $1 or session_id like $2) and message->>'type' = 'human'",
+        "query": "select coalesce(message->>'content', message->'data'->>'content', '') as m from n8n_chat_histories where session_id = $1 and message->>'type' = 'human'",
         "options": {
-          "queryReplacement": "={{ \"wa:\" + $(\"Validar pedido\").first().json.telefone + \",site:\" + $(\"Validar pedido\").first().json.telefone + \":%\" }}"
+          "queryReplacement": "={{ $(\"Validar pedido\").first().json.canal === \"site\" ? \"site:\" + $(\"Validar pedido\").first().json.telefone + \":\" + $(\"Validar pedido\").first().json.sessao : \"wa:\" + $(\"Validar pedido\").first().json.telefone }}"
         }
       },
       "credentials": {
@@ -834,6 +840,39 @@
         },
         "options": {}
       }
+    },
+    {
+      "id": "28-pedidoveiodowhatsapp",
+      "name": "Pedido veio do WhatsApp?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        6720,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c28",
+              "leftValue": "={{ $(\"Validar pedido\").first().json.canal === \"wa\" }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
     }
   ],
   "connections": {
@@ -1063,7 +1102,25 @@
       "main": [
         [
           {
+            "node": "Pedido veio do WhatsApp?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pedido veio do WhatsApp?": {
+      "main": [
+        [
+          {
             "node": "WhatsApp de confirmação",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "RD · criar negociação",
             "type": "main",
             "index": 0
           }

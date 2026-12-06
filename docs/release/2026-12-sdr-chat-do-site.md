@@ -5,10 +5,9 @@ Acompanha o merge `dev` → `main`. Sem Terraform, sem migração e sem corte de
 ## O que entra
 
 - Fluxo novo `24/7 · SDR · Chat do site` (`SdrChatSite00001`): webhook `POST /webhook/sdr-chat-site-sdrcha-4d2e8b6a91` com autenticação por cabeçalho `X-API-Key` (credencial `SdrChatSite0001`), mesmo agente, prompt e ferramenta de agendar reunião do atendimento por WhatsApp. Responde ao site de forma síncrona com até 3 mensagens.
-- Memória própria por sessão do navegador (`site:<telefone>:<sessão>`), sem ler o histórico do WhatsApp: quem digitar o número de outra pessoa não vê a conversa dela.
-- O lead é gravado na mesma tabela de leads pelo telefone no formato do Omni (55 + DDD + número). Quando a pessoa escreve depois pelo WhatsApp, o atendimento já a reconhece (nome, e-mail, estágio e reunião). No chat, um lead que já existe nunca tem nome ou e-mail sobrescritos.
-- `24/7 · SDR · Agendar reunião`: a checagem de que o e-mail veio do próprio lead passa a olhar também as sessões do chat do site.
-- Testes novos em `tests/sdr-fluxos.test.mjs` (81 no total).
+- O telefone digitado no site não é verificado. Por isso o chat tem memória própria por sessão do navegador (`site:<telefone>:<sessão>`), não lê o histórico do WhatsApp nem os dados de um lead existente, e nunca altera um lead existente: só cria o lead (pelo telefone no formato do Omni: 55 + DDD + número) quando ele ainda não existe. Quando a pessoa escreve depois pelo WhatsApp, o atendimento a reconhece pelo lead criado (nome, e-mail, estágio).
+- `24/7 · SDR · Agendar reunião` ganha as entradas `canal` e `sessao`: a checagem de que o e-mail veio do próprio lead olha só a sessão exata (chat ou WhatsApp), e a confirmação por WhatsApp só sai quando o pedido veio do WhatsApp (para o chat, o convite vai por e-mail).
+- Testes novos em `tests/sdr-fluxos.test.mjs` (82 no total).
 
 ## Alvo e precondição
 

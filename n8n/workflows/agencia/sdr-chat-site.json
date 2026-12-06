@@ -98,54 +98,26 @@
       }
     },
     {
-      "id": "04-buscarlead",
-      "name": "Buscar lead",
-      "type": "n8n-nodes-base.dataTable",
-      "typeVersion": 1.1,
+      "id": "04-contexto",
+      "name": "Contexto",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
       "position": [
         960,
         0
       ],
       "parameters": {
-        "dataTableId": {
-          "__rl": true,
-          "mode": "id",
-          "value": "YK61hq0UANOvTJGt"
-        },
-        "operation": "get",
-        "matchType": "allConditions",
-        "filters": {
-          "conditions": [
-            {
-              "keyName": "telefone",
-              "keyValue": "={{ $(\"Normalizar\").first().json.telefone }}"
-            }
-          ]
-        }
-      },
-      "alwaysOutputData": true
-    },
-    {
-      "id": "05-contexto",
-      "name": "Contexto",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        1200,
-        0
-      ],
-      "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const msg = $('Normalizar').first().json;\nconst lead = $input.first().json || {};\nconst existe = Boolean(lead.telefone);\nconst estagio = existe ? (lead.estagio || 'novo') : 'novo';\nconst reuniao = existe && lead.reuniao_marcada === 'sim';\nconst nomeFinal = (existe && lead.nome) || msg.nome;\nconst emailFinal = (existe && lead.email) || msg.email;\nconst texto = msg.primeira ? msg.mensagem + ' (meu e-mail: ' + msg.email + ')' : msg.mensagem;\nconst entrada = [\n  `Dados do lead: nome ${nomeFinal} | WhatsApp ${msg.telefone}`,\n  `E-mail já coletado: ${emailFinal}`,\n  `Estágio atual: ${estagio}`,\n  `Reunião já marcada: ${reuniao ? 'sim' : 'não'}`,\n  `Mensagem do lead (responda a ela): ${texto}`\n].join('\\n');\nreturn [{ json: { entrada, telefone: msg.telefone, nome: nomeFinal, nomeFinal, emailFinal, estagioAtual: estagio, reuniaoAtual: reuniao ? 'sim' : '' } }];"
+        "jsCode": "const msg = $('Normalizar').first().json;\nconst nomeFinal = msg.nome;\nconst emailFinal = msg.email;\nconst texto = msg.primeira ? msg.mensagem + ' (meu e-mail: ' + msg.email + ')' : msg.mensagem;\nconst entrada = [\n  `Dados do lead: nome ${nomeFinal} | WhatsApp ${msg.telefone}`,\n  `E-mail já coletado: ${emailFinal}`,\n  `Estágio atual: novo`,\n  `Reunião já marcada: não`,\n  `Mensagem do lead (responda a ela): ${texto}`\n].join('\\n');\nreturn [{ json: { entrada, telefone: msg.telefone, nome: nomeFinal, nomeFinal, emailFinal, estagioAtual: 'novo', reuniaoAtual: '' } }];"
       }
     },
     {
-      "id": "06-agentesdr",
+      "id": "05-agentesdr",
       "name": "Agente SDR",
       "type": "@n8n/n8n-nodes-langchain.agent",
       "typeVersion": 3.1,
       "position": [
-        1440,
+        1200,
         0
       ],
       "parameters": {
@@ -160,12 +132,12 @@
       "onError": "continueErrorOutput"
     },
     {
-      "id": "07-gemini31flashlite",
+      "id": "06-gemini31flashlite",
       "name": "Gemini 3.1 Flash Lite",
       "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
       "typeVersion": 1,
       "position": [
-        1680,
+        1440,
         300
       ],
       "parameters": {
@@ -182,12 +154,12 @@
       }
     },
     {
-      "id": "08-memóriadaconversa",
+      "id": "07-memóriadaconversa",
       "name": "Memória da conversa",
       "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
       "typeVersion": 1.4,
       "position": [
-        1920,
+        1680,
         300
       ],
       "parameters": {
@@ -204,12 +176,12 @@
       }
     },
     {
-      "id": "09-formatodaresposta",
+      "id": "08-formatodaresposta",
       "name": "Formato da resposta",
       "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
       "typeVersion": 1.3,
       "position": [
-        2160,
+        1920,
         300
       ],
       "parameters": {
@@ -219,12 +191,12 @@
       }
     },
     {
-      "id": "10-agendarreuniao",
+      "id": "09-agendarreuniao",
       "name": "agendar_reuniao",
       "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
       "typeVersion": 2.2,
       "position": [
-        2400,
+        2160,
         300
       ],
       "parameters": {
@@ -243,7 +215,9 @@
             "nome": "={{ $(\"Contexto\").first().json.nome }}",
             "email": "={{ $fromAI('email', 'E-mail do lead', 'string') }}",
             "inicio_iso": "={{ $fromAI('inicio_iso', 'Data e hora de início em ISO 8601 com fuso -03:00, ex. 2026-12-10T14:00:00-03:00', 'string') }}",
-            "resumo": "={{ $fromAI('resumo', 'Resumo de uma linha do que será conversado', 'string') }}"
+            "resumo": "={{ $fromAI('resumo', 'Resumo de uma linha do que será conversado', 'string') }}",
+            "canal": "site",
+            "sessao": "={{ $(\"Normalizar\").first().json.sessao }}"
           },
           "matchingColumns": [],
           "schema": [
@@ -291,6 +265,24 @@
               "display": true,
               "type": "string",
               "canBeUsedToMatch": true
+            },
+            {
+              "id": "canal",
+              "displayName": "canal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "sessao",
+              "displayName": "sessao",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
             }
           ],
           "attemptToConvertTypes": false,
@@ -299,12 +291,12 @@
       }
     },
     {
-      "id": "11-prepararresposta",
+      "id": "10-prepararresposta",
       "name": "Preparar resposta",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2640,
+        2400,
         0
       ],
       "parameters": {
@@ -313,12 +305,12 @@
       }
     },
     {
-      "id": "12-respostadecontingência",
+      "id": "11-respostadecontingência",
       "name": "Resposta de contingência",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2880,
+        2640,
         0
       ],
       "parameters": {
@@ -327,12 +319,12 @@
       }
     },
     {
-      "id": "13-resultado",
+      "id": "12-resultado",
       "name": "Resultado",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        3120,
+        2880,
         0
       ],
       "parameters": {
@@ -342,12 +334,12 @@
       "executeOnce": true
     },
     {
-      "id": "14-responderaosite",
+      "id": "13-responderaosite",
       "name": "Responder ao site",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.4,
       "position": [
-        3360,
+        3120,
         0
       ],
       "parameters": {
@@ -359,12 +351,12 @@
       }
     },
     {
-      "id": "15-atualizarlead",
-      "name": "Atualizar lead",
+      "id": "14-buscarlead",
+      "name": "Buscar lead",
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [
-        3600,
+        3360,
         0
       ],
       "parameters": {
@@ -373,7 +365,7 @@
           "mode": "id",
           "value": "YK61hq0UANOvTJGt"
         },
-        "operation": "upsert",
+        "operation": "get",
         "matchType": "allConditions",
         "filters": {
           "conditions": [
@@ -382,6 +374,58 @@
               "keyValue": "={{ $(\"Resultado\").first().json.telefone }}"
             }
           ]
+        }
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "id": "15-leadnovo",
+      "name": "Lead novo?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3600,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c15",
+              "leftValue": "={{ !$json.telefone }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "16-criarlead",
+      "name": "Criar lead",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        3840,
+        0
+      ],
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YK61hq0UANOvTJGt"
         },
         "columns": {
           "mappingMode": "defineBelow",
@@ -455,12 +499,12 @@
       "executeOnce": true
     },
     {
-      "id": "16-chamarhumano",
+      "id": "17-chamarhumano",
       "name": "Chamar humano?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        3840,
+        4080,
         0
       ],
       "parameters": {
@@ -473,7 +517,7 @@
           },
           "conditions": [
             {
-              "id": "c16",
+              "id": "c17",
               "leftValue": "={{ $(\"Resultado\").first().json.humano === true }}",
               "rightValue": true,
               "operator": {
@@ -489,12 +533,12 @@
       "executeOnce": true
     },
     {
-      "id": "17-avisarotime",
+      "id": "18-avisarotime",
       "name": "Avisar o time",
       "type": "n8n-nodes-base.gmail",
       "typeVersion": 2.1,
       "position": [
-        4080,
+        4320,
         0
       ],
       "parameters": {
@@ -542,7 +586,7 @@
       "main": [
         [
           {
-            "node": "Buscar lead",
+            "node": "Contexto",
             "type": "main",
             "index": 0
           }
@@ -550,17 +594,6 @@
         [
           {
             "node": "Recusar pedido",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Buscar lead": {
-      "main": [
-        [
-          {
-            "node": "Contexto",
             "type": "main",
             "index": 0
           }
@@ -682,14 +715,43 @@
       "main": [
         [
           {
-            "node": "Atualizar lead",
+            "node": "Buscar lead",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Atualizar lead": {
+    "Buscar lead": {
+      "main": [
+        [
+          {
+            "node": "Lead novo?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lead novo?": {
+      "main": [
+        [
+          {
+            "node": "Criar lead",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Chamar humano?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Criar lead": {
       "main": [
         [
           {

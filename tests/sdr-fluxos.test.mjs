@@ -87,14 +87,35 @@ test('chat do site exige segredo no webhook, tem memória própria por sessão e
   assert.ok(memoria.includes('"site:"') && memoria.includes('.sessao'))
   assert.ok(no(chat, 'agendar_reuniao'))
   assert.ok(!no(chat, 'Responder ao site').parameters.options.batching)
-  for (const nome of ['Atualizar lead', 'Chamar humano?', 'Avisar o time', 'Resultado']) {
+  for (const nome of ['Buscar lead', 'Criar lead', 'Chamar humano?', 'Avisar o time', 'Resultado']) {
     assert.equal(no(chat, nome).executeOnce, true, nome)
   }
 })
 
-test('o agendamento aceita o e-mail dito no chat do site e no WhatsApp', () => {
-  const { agendar } = gerar()
+test('chat do site não lê lead existente nem sobrescreve; só cria quando o telefone é novo', () => {
+  const { chat } = gerar()
+  const contexto = no(chat, 'Contexto').parameters.jsCode
+  assert.ok(!contexto.includes('lead.'))
+  const daValidacao = chat.connections['Pedido válido?'].main[0].map((d) => d.node)
+  assert.deepEqual(daValidacao, ['Contexto'])
+  assert.equal(no(chat, 'Criar lead').parameters.operation, undefined)
+  assert.ok(chat.connections['Lead novo?'])
+  assert.ok(!chat.nodes.some((n) => n.name === 'Atualizar lead'))
+})
+
+test('o agendamento confere o e-mail só na sessão exata e não manda WhatsApp a número do site', () => {
+  const { agendar, chat } = gerar()
   const consulta = no(agendar, 'Mensagens do lead').parameters
-  assert.ok(consulta.query.includes('session_id like $2'))
-  assert.ok(consulta.options.queryReplacement.includes(',site:'))
+  assert.ok(consulta.query.includes('session_id = $1'))
+  assert.ok(!consulta.query.includes('like'))
+  assert.ok(consulta.options.queryReplacement.includes('"site:"'))
+  const canal = no(agendar, 'Pedido veio do WhatsApp?')
+  assert.ok(canal)
+  const sim = agendar.connections['Pedido veio do WhatsApp?'].main[0].map((d) => d.node)
+  const nao = agendar.connections['Pedido veio do WhatsApp?'].main[1].map((d) => d.node)
+  assert.deepEqual(sim, ['WhatsApp de confirmação'])
+  assert.deepEqual(nao, ['RD · criar negociação'])
+  const entradas = no(chat, 'agendar_reuniao').parameters.workflowInputs.value
+  assert.equal(entradas.canal, 'site')
+  assert.ok(entradas.sessao.includes('sessao'))
 })

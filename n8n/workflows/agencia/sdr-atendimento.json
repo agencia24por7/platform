@@ -339,7 +339,9 @@
             "nome": "={{ $(\"Contexto\").first().json.nome }}",
             "email": "={{ $fromAI('email', 'E-mail do lead', 'string') }}",
             "inicio_iso": "={{ $fromAI('inicio_iso', 'Data e hora de início em ISO 8601 com fuso -03:00, ex. 2026-12-10T14:00:00-03:00', 'string') }}",
-            "resumo": "={{ $fromAI('resumo', 'Resumo de uma linha do que será conversado', 'string') }}"
+            "resumo": "={{ $fromAI('resumo', 'Resumo de uma linha do que será conversado', 'string') }}",
+            "canal": "wa",
+            "sessao": ""
           },
           "matchingColumns": [],
           "schema": [
@@ -382,6 +384,24 @@
             {
               "id": "resumo",
               "displayName": "resumo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "canal",
+              "displayName": "canal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "sessao",
+              "displayName": "sessao",
               "required": false,
               "defaultMatch": false,
               "display": true,

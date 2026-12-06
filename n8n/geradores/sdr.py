@@ -233,7 +233,8 @@ campos_tool = [('telefone', '={{ $("Normalizar").first().json.telefone }}', 'str
                ('nome', '={{ $("Contexto").first().json.nome }}', 'string'),
                ('email', "={{ $fromAI('email', 'E-mail do lead', 'string') }}", 'string'),
                ('inicio_iso', "={{ $fromAI('inicio_iso', 'Data e hora de início em ISO 8601 com fuso -03:00, ex. 2026-12-10T14:00:00-03:00', 'string') }}", 'string'),
-               ('resumo', "={{ $fromAI('resumo', 'Resumo de uma linha do que será conversado', 'string') }}", 'string')]
+               ('resumo', "={{ $fromAI('resumo', 'Resumo de uma linha do que será conversado', 'string') }}", 'string'),
+               ('canal', 'wa', 'string'), ('sessao', '', 'string')]
 ferramenta = A.no('agendar_reuniao', '@n8n/n8n-nodes-langchain.toolWorkflow', 2.2, {
     'name': 'agendar_reuniao',
     'description': 'Marca a reunião de 30 minutos com o time. Use só quando o lead confirmou dia e horário e o e-mail já é conhecido. Devolve ok e uma mensagem. Se ok for falso, explique ao lead e ofereça outro horário.',
@@ -301,21 +302,17 @@ else if (!mensagem) invalido = 'mensagem';
 return [{ json: { invalido, telefone: d, nome, email, sessao, mensagem, primeira: b.primeira === true } }];"""
 
 JS_CONTEXTO_SITE = r"""const msg = $('Normalizar').first().json;
-const lead = $input.first().json || {};
-const existe = Boolean(lead.telefone);
-const estagio = existe ? (lead.estagio || 'novo') : 'novo';
-const reuniao = existe && lead.reuniao_marcada === 'sim';
-const nomeFinal = (existe && lead.nome) || msg.nome;
-const emailFinal = (existe && lead.email) || msg.email;
+const nomeFinal = msg.nome;
+const emailFinal = msg.email;
 const texto = msg.primeira ? msg.mensagem + ' (meu e-mail: ' + msg.email + ')' : msg.mensagem;
 const entrada = [
   `Dados do lead: nome ${nomeFinal} | WhatsApp ${msg.telefone}`,
   `E-mail já coletado: ${emailFinal}`,
-  `Estágio atual: ${estagio}`,
-  `Reunião já marcada: ${reuniao ? 'sim' : 'não'}`,
+  `Estágio atual: novo`,
+  `Reunião já marcada: não`,
   `Mensagem do lead (responda a ela): ${texto}`
 ].join('\n');
-return [{ json: { entrada, telefone: msg.telefone, nome: nomeFinal, nomeFinal, emailFinal, estagioAtual: estagio, reuniaoAtual: reuniao ? 'sim' : '' } }];"""
+return [{ json: { entrada, telefone: msg.telefone, nome: nomeFinal, nomeFinal, emailFinal, estagioAtual: 'novo', reuniaoAtual: '' } }];"""
 
 JS_RESPOSTA_SITE = r"""const ctx = $('Contexto').first().json;
 const saida = $json.output || {};
@@ -335,6 +332,8 @@ return [{ json: {
 } }];"""
 
 ferramenta_params = copy.deepcopy(next(n for n in A.nos if n['name'] == 'agendar_reuniao')['parameters'])
+ferramenta_params['workflowInputs']['value']['canal'] = 'site'
+ferramenta_params['workflowInputs']['value']['sessao'] = '={{ $("Normalizar").first().json.sessao }}'
 C = Fluxo()
 caminho_chat = 'sdr-chat-site-' + CRED['chatsite']['httpHeaderAuth']['id'][:6].lower() + '-4d2e8b6a91'
 c_gatilho = C.no('Chat do site', 'n8n-nodes-base.webhook', 2, {
@@ -344,12 +343,10 @@ c_norm = C.codigo('Normalizar', JS_NORMALIZAR_SITE)
 c_valida = C.se('Pedido válido?', '$json.invalido === ""')
 c_recusa = C.no('Recusar pedido', 'n8n-nodes-base.respondToWebhook', 1.4, {
     'respondWith': 'json', 'responseBody': '={{ { ok: false, erro: $json.invalido } }}', 'options': {'responseCode': 400}})
-c_lead = C.tabela('Buscar lead', T_LEADS, 'get', [('telefone', '={{ $("Normalizar").first().json.telefone }}')], alwaysOutputData=True)
 c_ctx = C.codigo('Contexto', JS_CONTEXTO_SITE)
 C.cadeia(c_gatilho, c_norm, c_valida)
-C.ligar(c_valida, c_lead, 0)
+C.ligar(c_valida, c_ctx, 0)
 C.ligar(c_valida, c_recusa, 1)
-C.cadeia(c_lead, c_ctx)
 
 c_agente = C.no('Agente SDR', '@n8n/n8n-nodes-langchain.agent', 3.1, {
     'promptType': 'define', 'text': '={{ $json.entrada }}', 'hasOutputParser': True,
@@ -376,15 +373,12 @@ c_resultado = C.codigo('Resultado', 'return $input.all();')
 c_responder = C.no('Responder ao site', 'n8n-nodes-base.respondToWebhook', 1.4, {
     'respondWith': 'json', 'responseBody': '={{ { ok: true, respostas: $json.respostas, estagio: $json.estagio } }}',
     'options': {'responseCode': 200}})
-c_salvar = C.tabela('Atualizar lead', T_LEADS, 'upsert', [('telefone', '={{ $("Resultado").first().json.telefone }}')])
-c_salvar_p = C.nos[-1]['parameters']
-c_salvar_p['columns'] = {'mappingMode': 'defineBelow', 'value': {
-    'telefone': '={{ $("Resultado").first().json.telefone }}', 'nome': '={{ $("Resultado").first().json.nome }}',
-    'email': '={{ $("Resultado").first().json.email }}', 'estagio': '={{ $("Resultado").first().json.estagio }}',
-    'reuniao_marcada': '={{ $("Resultado").first().json.reuniao }}', 'atualizado_em': '={{ new Date().toISOString() }}'},
-    'matchingColumns': [], 'schema': [{'id': c, 'displayName': c, 'required': False, 'defaultMatch': False, 'display': True,
-                                       'type': 'string', 'canBeUsedToMatch': True}
-                                      for c in ('telefone', 'nome', 'email', 'estagio', 'reuniao_marcada', 'atualizado_em')]}
+c_busca = C.tabela('Buscar lead', T_LEADS, 'get', [('telefone', '={{ $("Resultado").first().json.telefone }}')], alwaysOutputData=True)
+c_novo = C.se('Lead novo?', '!$json.telefone')
+c_criar = C.tabela('Criar lead', T_LEADS, 'insert', colunas=[
+    ('telefone', '={{ $("Resultado").first().json.telefone }}'), ('nome', '={{ $("Resultado").first().json.nome }}'),
+    ('email', '={{ $("Resultado").first().json.email }}'), ('estagio', '={{ $("Resultado").first().json.estagio }}'),
+    ('reuniao_marcada', '={{ $("Resultado").first().json.reuniao }}'), ('atualizado_em', '={{ new Date().toISOString() }}')])
 c_humano = C.se('Chamar humano?', '$("Resultado").first().json.humano === true')
 c_aviso = C.no('Avisar o time', 'n8n-nodes-base.gmail', 2.1, {
     'resource': 'message', 'operation': 'send', 'sendTo': EQUIPE_EMAIL,
@@ -397,9 +391,12 @@ C.ligar(c_agente, c_conting, 1)
 C.ligar(c_preparar, c_resultado)
 C.ligar(c_conting, c_resultado)
 for _n in C.nos:
-    if _n['name'] in (c_resultado, c_salvar, c_humano, c_aviso):
+    if _n['name'] in (c_resultado, c_busca, c_criar, c_humano, c_aviso):
         _n['executeOnce'] = True
-C.cadeia(c_resultado, c_responder, c_salvar, c_humano)
+C.cadeia(c_resultado, c_responder, c_busca, c_novo)
+C.ligar(c_novo, c_criar, 0)
+C.ligar(c_novo, c_humano, 1)
+C.ligar(c_criar, c_humano)
 C.ligar(c_humano, c_aviso, 0)
 C.salvar(PASTA + '/sdr-chat-site.json', '24/7 · SDR · Chat do site', 'SdrChatSite00001')
 
@@ -407,7 +404,7 @@ C.salvar(PASTA + '/sdr-chat-site.json', '24/7 · SDR · Chat do site', 'SdrChatS
 B = Fluxo()
 entrada = B.no('Pedido do agente', 'n8n-nodes-base.executeWorkflowTrigger', 1.1, {
     'inputSource': 'workflowInputs',
-    'workflowInputs': {'values': [{'name': n} for n in ('telefone', 'nome', 'email', 'inicio_iso', 'resumo')]}})
+    'workflowInputs': {'values': [{'name': n} for n in ('telefone', 'nome', 'email', 'inicio_iso', 'resumo', 'canal', 'sessao')]}})
 cfgb = B.codigo('Config', JS_CONFIG)
 JS_VALIDAR = """const e = $('Pedido do agente').first().json;
 const recusa = (mensagem) => [{ json: { ok: false, mensagem } }];
@@ -427,7 +424,7 @@ const fim = new Date(inicio.getTime() + 30 * 60 * 1000);
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const nome = String(e.nome || '').replace(/[^\\p{L}\\p{N} .'-]/gu, '').trim().slice(0, 60) || 'Olá';
 const resumo = String(e.resumo || '').replace(/[^\\p{L}\\p{N} .,;:()/'-]/gu, '').trim().slice(0, 140);
-return [{ json: { ok: true, nome, resumo, nome_html: esc(nome), resumo_html: esc(resumo), telefone: String(e.telefone), email: String(e.email).toLowerCase(), inicio: inicio.toISOString(), fim: fim.toISOString() } }];"""
+return [{ json: { ok: true, canal: e.canal === 'site' ? 'site' : 'wa', sessao: String(e.sessao || ''), nome, resumo, nome_html: esc(nome), resumo_html: esc(resumo), telefone: String(e.telefone), email: String(e.email).toLowerCase(), inicio: inicio.toISOString(), fim: fim.toISOString() } }];"""
 validar = B.codigo('Validar pedido', JS_VALIDAR)
 okv = B.se('Pedido válido?', '$json.ok === true')
 recusar = B.no('Recusar', 'n8n-nodes-base.set', 3.4, {'mode': 'manual', 'assignments': {'assignments': [
@@ -435,8 +432,8 @@ recusar = B.no('Recusar', 'n8n-nodes-base.set', 3.4, {'mode': 'manual', 'assignm
     {'id': 'b', 'name': 'mensagem', 'value': '={{ $json.mensagem }}', 'type': 'string'}]}, 'options': {}})
 msgs = B.no('Mensagens do lead', 'n8n-nodes-base.postgres', 2.6, {
     'operation': 'executeQuery',
-    'query': "select coalesce(message->>'content', message->'data'->>'content', '') as m from n8n_chat_histories where (session_id = $1 or session_id like $2) and message->>'type' = 'human'",
-    'options': {'queryReplacement': '={{ "wa:" + $("Validar pedido").first().json.telefone + ",site:" + $("Validar pedido").first().json.telefone + ":%" }}'}},
+    'query': "select coalesce(message->>'content', message->'data'->>'content', '') as m from n8n_chat_histories where session_id = $1 and message->>'type' = 'human'",
+    'options': {'queryReplacement': '={{ $("Validar pedido").first().json.canal === "site" ? "site:" + $("Validar pedido").first().json.telefone + ":" + $("Validar pedido").first().json.sessao : "wa:" + $("Validar pedido").first().json.telefone }}'}},
     cred=CRED['pg'], alwaysOutputData=True)
 JS_EMAIL = """const v = $('Validar pedido').first().json;
 const marcador = 'Mensagem do lead (responda a ela): ';
@@ -537,5 +534,9 @@ B.ligar(okd, recusar2, 1)
 B.cadeia(livre, okl)
 B.ligar(okl, evento, 0)
 B.ligar(okl, recusar3, 1)
-B.cadeia(evento, guardar, mail, zap, rd_deal, rd_contato, rd_fonte, final)
+canal_wa = B.se('Pedido veio do WhatsApp?', '$("Validar pedido").first().json.canal === "wa"')
+B.cadeia(evento, guardar, mail, canal_wa)
+B.ligar(canal_wa, zap, 0)
+B.ligar(canal_wa, rd_deal, 1)
+B.cadeia(zap, rd_deal, rd_contato, rd_fonte, final)
 B.salvar(PASTA + '/sdr-agendar-reuniao.json', '24/7 · SDR · Agendar reunião', ID_AGENDAR)
