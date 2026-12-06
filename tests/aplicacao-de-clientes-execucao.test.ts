@@ -583,3 +583,57 @@ test('deploy.yml: o contêiner de aplicação é endurecido, nomeado e travado; 
   assert.doesNotMatch(yml, /orla_interna|orla-n8n|\.env/);
   assert.doesNotMatch(yml, /compose [^\n]* down|volume rm|rm -rf \/opt\/n8n|--force-recreate/);
 });
+
+const MANIFESTO_ATIVAR = { 'clientes/a.json': { id: 'w1', nome: 'Credaz · Teste', ativar: true } };
+
+test('manifesto com ativar: fluxo igual e inativo é ativado e conferido', async () => {
+  const r = await rodar({ implantados: [fluxoImplantado({ active: false })] }, MANIFESTO_ATIVAR, aplicar);
+  assert.equal(r.codigo, 0, r.saida);
+  assert.match(r.saida, /^ativado .* \(w1\) porque o manifesto manda ficar ativo/m);
+  assert.equal(r.fluxos.get('w1')?.active, true);
+  assert.equal(escritas(r).filter((x) => x.caminho.endsWith('/activate')).length, 1);
+});
+
+test('manifesto com ativar: fluxo atualizado e inativo termina ativo', async () => {
+  const r = await rodar({ implantados: [fluxoImplantado({ active: false })] }, MANIFESTO_ATIVAR, aplicar, comMudanca);
+  assert.equal(r.codigo, 0, r.saida);
+  assert.equal(r.fluxos.get('w1')?.active, true);
+  assert.match(r.saida, /ativado/);
+});
+
+test('manifesto com ativar: fluxo já ativo não recebe ativação extra', async () => {
+  const r = await rodar({ implantados: [fluxoImplantado()] }, MANIFESTO_ATIVAR, aplicar);
+  assert.equal(r.codigo, 0, r.saida);
+  assert.equal(r.registros.filter((x) => x.caminho.endsWith('/activate')).length, 0);
+});
+
+test('manifesto com ativar: ativação sem efeito ou recusada falha o deploy', async () => {
+  const semEfeito = await rodar({ implantados: [fluxoImplantado({ active: false })], ativacaoSemEfeito: true }, MANIFESTO_ATIVAR, aplicar);
+  assert.equal(semEfeito.codigo, 1);
+  assert.match(semEfeito.saida, /continua com o fluxo inativo/);
+  const recusada = await rodar({ implantados: [fluxoImplantado({ active: false })], ativacoesQueFalham: 1 }, MANIFESTO_ATIVAR, aplicar);
+  assert.equal(recusada.codigo, 1);
+  assert.match(recusada.saida, /ativação foi recusada/);
+});
+
+test('manifesto com ativar: simulação só avisa e não ativa; sem ativar nada muda', async () => {
+  const simulacao = await rodar({ implantados: [fluxoImplantado({ active: false })] }, MANIFESTO_ATIVAR, (p) => [p.raiz]);
+  assert.equal(simulacao.codigo, 0, simulacao.saida);
+  assert.match(simulacao.saida, /^ativaria /m);
+  assert.equal(escritas(simulacao).length, 0);
+  const semCampo = await rodar({ implantados: [fluxoImplantado({ active: false })] }, MANIFESTO, aplicar);
+  assert.equal(semCampo.fluxos.get('w1')?.active, false);
+});
+
+test('manifesto com ativar não ativa fluxo recusado por tag da plataforma', async () => {
+  const r = await rodar({ implantados: [fluxoImplantado({ active: false, tags: [{ name: 'platform' }] })] }, MANIFESTO_ATIVAR, aplicar);
+  assert.equal(r.codigo, 1);
+  assert.equal(r.registros.filter((x) => x.caminho.endsWith('/activate')).length, 0);
+});
+
+test('validarManifesto preserva ativar só quando verdadeiro', () => {
+  const mapa = validarManifesto({ 'a.json': { id: 'x', nome: 'A', ativar: true }, 'b.json': { id: 'y', nome: 'B', ativar: 'sim' }, 'c.json': { id: 'z', nome: 'C' } });
+  assert.deepEqual(mapa.get('a.json'), { id: 'x', nome: 'A', ativar: true });
+  assert.deepEqual(mapa.get('b.json'), { id: 'y', nome: 'B' });
+  assert.deepEqual(mapa.get('c.json'), { id: 'z', nome: 'C' });
+});

@@ -145,7 +145,7 @@ export function validarManifesto(bruto) {
     if (!id || !nome.trim()) throw new Error(`manifesto inválido: "${arquivo}" precisa de id e nome em texto não vazio`);
     if (ids.has(id)) throw new Error(`manifesto inválido: o id ${id} aparece em mais de um arquivo`);
     ids.add(id);
-    manifesto.set(arquivo.split(sep).join('/'), { id, nome });
+    manifesto.set(arquivo.split(sep).join('/'), { id, nome, ...(entrada.ativar === true ? { ativar: true } : {}) });
   }
   return manifesto;
 }
@@ -339,6 +339,25 @@ async function ciclarAtivacao(api, caminho, rotulo, saida) {
   }
 }
 
+async function garantirAtivo(api, id, rotulo, saida) {
+  const caminho = `/workflows/${encodeURIComponent(id)}`;
+  const antes = await api('GET', caminho);
+  if (antes.active) return true;
+  try {
+    await api('POST', `${caminho}/activate`);
+  } catch (erro) {
+    saida.error(`ERRO ${rotulo}: o manifesto manda ficar ativo, mas a ativação foi recusada (${erro.message})`);
+    return false;
+  }
+  const depois = await api('GET', caminho);
+  if (!depois.active) {
+    saida.error(`ERRO ${rotulo}: o manifesto manda ficar ativo, mas o n8n continua com o fluxo inativo`);
+    return false;
+  }
+  saida.log(`ativado ${rotulo} (${id}) porque o manifesto manda ficar ativo`);
+  return true;
+}
+
 async function aplicarArquivo({ api, plano, modelo, rotulo, backupDir, backupDirHost, saida }) {
   const atual = await api('GET', `/workflows/${plano.id}`);
   let backup;
@@ -490,15 +509,25 @@ export async function executar(argumentos, ambiente = process.env, saida = conso
     try {
       const implantado = entrada ? await api('GET', `/workflows/${encodeURIComponent(entrada.id)}`, undefined, { aceitar404: true }) : undefined;
       const plano = planejar(modelo, entrada, implantado ?? undefined, entrada ? copiaMaisRecente(opcoes.backupDir, entrada.id) : undefined);
+      let seguiu = true;
       if (MENSAGENS_DE_RECUSA[plano.acao]) {
         saida.error(`ERRO ${rotulo}: ${MENSAGENS_DE_RECUSA[plano.acao](plano)}`);
         definitivas += 1;
+        seguiu = false;
       } else if (plano.acao === 'igual') {
         saida.log(`igual ${rotulo} (${plano.id})`);
       } else if (!opcoes.aplicar) {
         saida.log(`atualizaria ${rotulo} (${plano.id})`);
       } else if ((await aplicarArquivo({ api, plano, modelo, rotulo, backupDir: opcoes.backupDir, backupDirHost: opcoes.backupDirHost ?? opcoes.backupDir, saida })) !== SAIDA_OK) {
         definitivas += 1;
+        seguiu = false;
+      }
+      if (seguiu && entrada?.ativar === true && implantado) {
+        if (!opcoes.aplicar) {
+          if (!implantado.active) saida.log(`ativaria ${rotulo} (${plano.id}) porque o manifesto manda ficar ativo`);
+        } else if (!(await garantirAtivo(api, entrada.id, rotulo, saida))) {
+          definitivas += 1;
+        }
       }
     } catch (erro) {
       saida.error(`ERRO ${rotulo}: ${erro.message}`);

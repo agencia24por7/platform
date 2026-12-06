@@ -23,6 +23,7 @@ deploy falha. O arquivo versionado começa vazio (`{}`): os ids reais só o huma
 - Aplica só no workflow do id do manifesto. O nome implantado e o nome do arquivo têm de ser iguais ao `nome` do manifesto.
 - Recusa (erro, arquivo não aplicado) alvo com tag `platform` ou nome começando por `ORLA ·`. A comparação normaliza nome e
   tag (NFKC, minúsculas, espaços colapsados) e recusa se o GET por id não devolver o array de tags.
+- Entrada com `"ativar": true` (por exemplo, o fluxo `SdrAgendarReun001`, que só roda quando outro fluxo o chama como ferramenta e por isso nunca tem gatilho próprio): depois de aplicar, o script garante que o fluxo está ativo, ativa se estiver inativo, confere e falha o deploy se o n8n não ativar. Sem o campo, o script continua preservando o estado ativo que o fluxo já tinha. Na simulação (sem `--aplicar`) só avisa que ativaria.
 - Id inexistente, nome divergente, credencial de exemplo (`a-definir…`) e arquivo fora do manifesto são erro definitivo.
   O manifesto não aceita o mesmo id em dois arquivos.
 - `--aplicar` exige `--backup-dir <dir>`. Antes de cada `PUT`, grava `<id>-<timestamp>.json` (arquivo 0600, diretório 0700)
