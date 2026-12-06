@@ -433,8 +433,8 @@
             "telefone": "={{ $(\"Resultado\").first().json.telefone }}",
             "nome": "={{ $(\"Resultado\").first().json.nome }}",
             "email": "={{ $(\"Resultado\").first().json.email }}",
-            "estagio": "={{ $(\"Resultado\").first().json.estagio }}",
-            "reuniao_marcada": "={{ $(\"Resultado\").first().json.reuniao }}",
+            "estagio": "novo",
+            "reuniao_marcada": "",
             "atualizado_em": "={{ new Date().toISOString() }}"
           },
           "matchingColumns": [],

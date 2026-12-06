@@ -378,8 +378,8 @@ c_busca = C.tabela('Buscar lead', T_LEADS, 'get', [('telefone', '={{ $("Resultad
 c_novo = C.se('Lead novo?', '!$json.telefone')
 c_criar = C.tabela('Criar lead', T_LEADS, 'insert', colunas=[
     ('telefone', '={{ $("Resultado").first().json.telefone }}'), ('nome', '={{ $("Resultado").first().json.nome }}'),
-    ('email', '={{ $("Resultado").first().json.email }}'), ('estagio', '={{ $("Resultado").first().json.estagio }}'),
-    ('reuniao_marcada', '={{ $("Resultado").first().json.reuniao }}'), ('atualizado_em', '={{ new Date().toISOString() }}')])
+    ('email', '={{ $("Resultado").first().json.email }}'), ('estagio', 'novo'),
+    ('reuniao_marcada', ''), ('atualizado_em', '={{ new Date().toISOString() }}')])
 c_humano = C.se('Chamar humano?', '$("Resultado").first().json.humano === true')
 c_aviso = C.no('Avisar o time', 'n8n-nodes-base.gmail', 2.1, {
     'resource': 'message', 'operation': 'send', 'sendTo': EQUIPE_EMAIL,
