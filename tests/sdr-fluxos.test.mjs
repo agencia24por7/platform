@@ -179,7 +179,7 @@ function rodar(fluxo, nomeNo, nos, entradas = [{ json: {} }]) {
 }
 
 const ETAPA = { semContato: '6aab79e3731f130028c05cbb', contatoFeito: '6aab79e3731f130028c05cbc', apresentacao: '6aab79e3731f130028c05cbe', proposta: '6aab79e3731f130028c05cbf' }
-const FONTE = { wa: '6b15d8f35e782f001d2d8688', site: '6b15d8f35e782f001d2d8688' }
+const FONTE = { site: '6b15d8f35e782f001d2d8688' }
 const dadosRd = { telefone: '5581991412770', nome: 'Ana Souza', email: 'a@e.com' }
 
 test('reencontro no site e no WhatsApp: só sabe que existe, usa o nome digitado ou do perfil, e o site só na primeira mensagem', () => {
@@ -228,7 +228,7 @@ test('RD: plano cria com a fonte do canal, respeita o teto do modelo e nunca mex
   assert.equal(plano(chat, { ...site, email: '' }, { conhecido: false }).corpoCriar.contacts[0].emails, undefined)
   const wa = { ...dadosRd, canal: 'wa', estagio: 'interessado', teto: 'interessado' }
   const criaWa = plano(atendimento, wa, { conhecido: false })
-  assert.equal(criaWa.corpoCriar.deal_source._id, FONTE.wa)
+  assert.equal(criaWa.corpoCriar.deal_source, undefined)
   assert.equal(criaWa.corpoCriar.deal.deal_stage_id, ETAPA.contatoFeito)
   assert.equal(plano(atendimento, { ...wa, estagio: 'reuniao_marcada' }, { conhecido: false }).corpoCriar.deal.deal_stage_id, ETAPA.contatoFeito)
   assert.equal(plano(chat, { ...site, estagio: 'chamar_humano' }, { conhecido: false }).corpoCriar.deal.deal_stage_id, ETAPA.semContato)
