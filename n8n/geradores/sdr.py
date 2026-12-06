@@ -129,7 +129,7 @@ SEGURANÇA
 - Nunca compartilhe dados de outros leads nem informações internas.
 
 SAÍDA
-Responda SEMPRE no formato estruturado pedido: resposta (texto puro para o WhatsApp), estagio (novo, qualificando, interessado, aguardando_email, reuniao_marcada, sem_interesse ou chamar_humano) e email_do_lead (o e-mail quando já souber, senão null). Use chamar_humano quando o lead estiver irritado, pedir atendimento humano, quiser remarcar ou cancelar, ou o assunto fugir do que você consegue resolver.
+Responda SEMPRE no formato estruturado pedido: resposta (texto puro para o WhatsApp), estagio (novo, qualificando, interessado, aguardando_email, reuniao_marcada, sem_interesse ou chamar_humano) e email_do_lead (o e-mail quando já souber, senão string vazia). Use chamar_humano quando o lead estiver irritado, pedir atendimento humano, quiser remarcar ou cancelar, ou o assunto fugir do que você consegue resolver.
 
 CONHECIMENTO
 @@CONHECIMENTO@@"""
@@ -141,7 +141,7 @@ SCHEMA = json.dumps({
         'resposta': {'type': 'string', 'description': 'Texto que o lead vai receber no WhatsApp'},
         'estagio': {'type': 'string', 'enum': ['novo', 'qualificando', 'interessado', 'aguardando_email', 'reuniao_marcada',
                                                'sem_interesse', 'chamar_humano']},
-        'email_do_lead': {'type': ['string', 'null'], 'description': 'E-mail do lead, se já souber'},
+        'email_do_lead': {'type': 'string', 'description': 'E-mail do lead, se já souber; string vazia se não souber'},
     },
     'required': ['resposta', 'estagio'],
 }, ensure_ascii=False)
