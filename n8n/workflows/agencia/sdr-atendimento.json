@@ -61,7 +61,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "return [{ json: { canalId: 'CANAL_PENDENTE' } }];"
+        "jsCode": "return [{ json: { canalId: '01A2470B078E754AA4C8208356B931D3' } }];"
       }
     },
     {
