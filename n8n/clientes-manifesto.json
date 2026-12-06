@@ -15,6 +15,10 @@
     "id": "SdrAtendimento0001",
     "nome": "24/7 · SDR · Atendimento (WhatsApp)"
   },
+  "agencia/sdr-chat-site.json": {
+    "id": "SdrChatSite00001",
+    "nome": "24/7 · SDR · Chat do site"
+  },
   "clientes/credaz/coletor-diario.json": {
     "id": "ColetorCredazD001",
     "nome": "Credaz · Coletor diário (Meta + RD → Sheets)"
