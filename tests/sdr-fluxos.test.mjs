@@ -156,3 +156,11 @@ test('chat do site responde com opcoes e o prompt do site proíbe citar valores'
   assert.match(prompt, /Nunca informe valores/)
   assert.match(prompt, /opcoes_de_horario/)
 })
+
+test('prompt do chat do site pede respostas curtas e mantém o tom cordial', () => {
+  const { chat, atendimento } = gerar()
+  const prompt = no(chat, 'Agente SDR').parameters.options.systemMessage
+  assert.match(prompt, /Seja breve e direto/)
+  assert.match(prompt, /cordial/)
+  assert.doesNotMatch(no(atendimento, 'Agente SDR').parameters.options.systemMessage, /Seja breve e direto/)
+})
