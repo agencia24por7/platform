@@ -1,3 +1,4 @@
+import copy
 import json
 import os
 import sys
@@ -14,6 +15,7 @@ CRED = {
     'pg': {'postgres': {'id': sys.argv[4], 'name': '24/7 · Postgres n8n (memória)'}},
     'rd': {'httpQueryAuth': {'id': 'cmhYT19a3Pk9teQi', 'name': '24/7 · RD Station CRM'}},
     'agenda': {'googleCalendarOAuth2Api': {'id': sys.argv[5], 'name': '24/7 · Google Calendar account'}},
+    'chatsite': {'httpHeaderAuth': {'id': sys.argv[6] if len(sys.argv) > 6 else 'SdrChatSite0001', 'name': '24/7 · SDR · entrada do chat do site'}},
 }
 ID_AGENDAR = 'SdrAgendarReun001'
 ERRO_FLUXO = 'NeXW93z3xE8D5NOG'
@@ -276,6 +278,131 @@ A.ligar(conting, enviar)
 A.ligar(humano, aviso, 0)
 A.salvar(PASTA + '/sdr-atendimento.json', '24/7 · SDR · Atendimento (WhatsApp)', 'SdrAtendimento0001')
 
+PROMPT_SITE = PROMPT.replace(
+    'assistente de atendimento da Agência 24por7 no WhatsApp.',
+    'assistente de atendimento da Agência 24por7 no chat do site (o lead também pode continuar depois pelo WhatsApp com o mesmo número, e o time reconhece).')
+assert PROMPT_SITE != PROMPT
+
+JS_NORMALIZAR_SITE = r"""const b = $input.first().json.body || $input.first().json;
+const limpo = (v, max) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+let d = String(b.whatsapp || '').replace(/\D/g, '').replace(/^0+/, '');
+if (d.length === 10 || d.length === 11) d = '55' + d;
+if (d.length === 12 && d.startsWith('55') && /^[6-9]/.test(d.slice(4))) d = d.slice(0, 4) + '9' + d.slice(4);
+const sessao = String(b.sessao || '');
+const email = limpo(b.email, 120).toLowerCase();
+const mensagem = limpo(b.mensagem, 1000);
+const nome = limpo(b.nome, 80);
+let invalido = '';
+if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(sessao)) invalido = 'sessao';
+else if (!/^55\d{10,11}$/.test(d)) invalido = 'whatsapp';
+else if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) invalido = 'email';
+else if (nome.length < 2) invalido = 'nome';
+else if (!mensagem) invalido = 'mensagem';
+return [{ json: { invalido, telefone: d, nome, email, sessao, mensagem, primeira: b.primeira === true } }];"""
+
+JS_CONTEXTO_SITE = r"""const msg = $('Normalizar').first().json;
+const lead = $input.first().json || {};
+const existe = Boolean(lead.telefone);
+const estagio = existe ? (lead.estagio || 'novo') : 'novo';
+const reuniao = existe && lead.reuniao_marcada === 'sim';
+const nomeFinal = (existe && lead.nome) || msg.nome;
+const emailFinal = (existe && lead.email) || msg.email;
+const texto = msg.primeira ? msg.mensagem + ' (meu e-mail: ' + msg.email + ')' : msg.mensagem;
+const entrada = [
+  `Dados do lead: nome ${nomeFinal} | WhatsApp ${msg.telefone}`,
+  `E-mail já coletado: ${emailFinal}`,
+  `Estágio atual: ${estagio}`,
+  `Reunião já marcada: ${reuniao ? 'sim' : 'não'}`,
+  `Mensagem do lead (responda a ela): ${texto}`
+].join('\n');
+return [{ json: { entrada, telefone: msg.telefone, nome: nomeFinal, nomeFinal, emailFinal, estagioAtual: estagio, reuniaoAtual: reuniao ? 'sim' : '' } }];"""
+
+JS_RESPOSTA_SITE = r"""const ctx = $('Contexto').first().json;
+const saida = $json.output || {};
+const resposta = String(saida.resposta || '').trim();
+const estagio = saida.estagio || ctx.estagioAtual || 'qualificando';
+let partes = (resposta || 'Só um instante, já te respondo.').split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+if (partes.length > 3) partes = [partes[0], partes[1], partes.slice(2).join('\n\n')];
+return [{ json: {
+  telefone: ctx.telefone, nome: ctx.nomeFinal, email: ctx.emailFinal, estagio,
+  reuniao: estagio === 'reuniao_marcada' ? 'sim' : ctx.reuniaoAtual, humano: estagio === 'chamar_humano', respostas: partes
+} }];"""
+
+JS_CONTINGENCIA_SITE = r"""const ctx = $('Contexto').first().json;
+return [{ json: {
+  telefone: ctx.telefone, nome: ctx.nomeFinal, email: ctx.emailFinal, estagio: 'chamar_humano', reuniao: ctx.reuniaoAtual, humano: true,
+  respostas: ['Tive um probleminha aqui para te responder agora. Já avisei o time e alguém fala com você em instantes.']
+} }];"""
+
+ferramenta_params = copy.deepcopy(next(n for n in A.nos if n['name'] == 'agendar_reuniao')['parameters'])
+C = Fluxo()
+caminho_chat = 'sdr-chat-site-' + CRED['chatsite']['httpHeaderAuth']['id'][:6].lower() + '-4d2e8b6a91'
+c_gatilho = C.no('Chat do site', 'n8n-nodes-base.webhook', 2, {
+    'httpMethod': 'POST', 'path': caminho_chat, 'authentication': 'headerAuth', 'responseMode': 'responseNode', 'options': {}},
+    cred=CRED['chatsite'], webhookId=caminho_chat)
+c_norm = C.codigo('Normalizar', JS_NORMALIZAR_SITE)
+c_valida = C.se('Pedido válido?', '$json.invalido === ""')
+c_recusa = C.no('Recusar pedido', 'n8n-nodes-base.respondToWebhook', 1.4, {
+    'respondWith': 'json', 'responseBody': '={{ { ok: false, erro: $json.invalido } }}', 'options': {'responseCode': 400}})
+c_lead = C.tabela('Buscar lead', T_LEADS, 'get', [('telefone', '={{ $("Normalizar").first().json.telefone }}')], alwaysOutputData=True)
+c_ctx = C.codigo('Contexto', JS_CONTEXTO_SITE)
+C.cadeia(c_gatilho, c_norm, c_valida)
+C.ligar(c_valida, c_lead, 0)
+C.ligar(c_valida, c_recusa, 1)
+C.cadeia(c_lead, c_ctx)
+
+c_agente = C.no('Agente SDR', '@n8n/n8n-nodes-langchain.agent', 3.1, {
+    'promptType': 'define', 'text': '={{ $json.entrada }}', 'hasOutputParser': True,
+    'options': {'systemMessage': '=' + PROMPT_SITE, 'maxIterations': 6}}, onError='continueErrorOutput')
+c_modelo = C.no('Gemini 3.1 Flash Lite', '@n8n/n8n-nodes-langchain.lmChatGoogleGemini', 1, {
+    'modelName': 'models/gemini-3.1-flash-lite', 'options': {'temperature': 0.4}}, cred=CRED['gemini'], linha=300)
+c_memoria = C.no('Memória da conversa', '@n8n/n8n-nodes-langchain.memoryPostgresChat', 1.4, {
+    'sessionIdType': 'customKey',
+    'sessionKey': '={{ "site:" + $("Normalizar").first().json.telefone + ":" + $("Normalizar").first().json.sessao }}',
+    'tableName': 'n8n_chat_histories', 'contextWindowLength': 20}, cred=CRED['pg'], linha=300)
+c_parser = C.no('Formato da resposta', '@n8n/n8n-nodes-langchain.outputParserStructured', 1.3, {
+    'schemaType': 'manual', 'inputSchema': SCHEMA, 'autoFix': True}, linha=300)
+c_ferramenta = C.no('agendar_reuniao', '@n8n/n8n-nodes-langchain.toolWorkflow', 2.2, ferramenta_params, linha=300)
+C.ligar(c_ctx, c_agente)
+C.ligar(c_modelo, c_agente, 0, 'ai_languageModel')
+C.ligar(c_memoria, c_agente, 0, 'ai_memory')
+C.ligar(c_parser, c_agente, 0, 'ai_outputParser')
+C.ligar(c_modelo, c_parser, 0, 'ai_languageModel')
+C.ligar(c_ferramenta, c_agente, 0, 'ai_tool')
+
+c_preparar = C.codigo('Preparar resposta', JS_RESPOSTA_SITE)
+c_conting = C.codigo('Resposta de contingência', JS_CONTINGENCIA_SITE)
+c_resultado = C.codigo('Resultado', 'return $input.all();')
+c_responder = C.no('Responder ao site', 'n8n-nodes-base.respondToWebhook', 1.4, {
+    'respondWith': 'json', 'responseBody': '={{ { ok: true, respostas: $json.respostas, estagio: $json.estagio } }}',
+    'options': {'responseCode': 200}})
+c_salvar = C.tabela('Atualizar lead', T_LEADS, 'upsert', [('telefone', '={{ $("Resultado").first().json.telefone }}')])
+c_salvar_p = C.nos[-1]['parameters']
+c_salvar_p['columns'] = {'mappingMode': 'defineBelow', 'value': {
+    'telefone': '={{ $("Resultado").first().json.telefone }}', 'nome': '={{ $("Resultado").first().json.nome }}',
+    'email': '={{ $("Resultado").first().json.email }}', 'estagio': '={{ $("Resultado").first().json.estagio }}',
+    'reuniao_marcada': '={{ $("Resultado").first().json.reuniao }}', 'atualizado_em': '={{ new Date().toISOString() }}'},
+    'matchingColumns': [], 'schema': [{'id': c, 'displayName': c, 'required': False, 'defaultMatch': False, 'display': True,
+                                       'type': 'string', 'canBeUsedToMatch': True}
+                                      for c in ('telefone', 'nome', 'email', 'estagio', 'reuniao_marcada', 'atualizado_em')]}
+c_humano = C.se('Chamar humano?', '$("Resultado").first().json.humano === true')
+c_aviso = C.no('Avisar o time', 'n8n-nodes-base.gmail', 2.1, {
+    'resource': 'message', 'operation': 'send', 'sendTo': EQUIPE_EMAIL,
+    'subject': '=[SDR] Chat do site: lead pede atendimento humano: {{ $("Resultado").first().json.nome }}',
+    'emailType': 'text',
+    'message': '=Lead: {{ $("Resultado").first().json.nome }}\nWhatsApp: {{ $("Resultado").first().json.telefone }}\nE-mail: {{ $("Resultado").first().json.email }}\nEstágio: {{ $("Resultado").first().json.estagio }}\nCanal: chat do site',
+    'options': {}}, cred=CRED['gmail'])
+C.ligar(c_agente, c_preparar, 0)
+C.ligar(c_agente, c_conting, 1)
+C.ligar(c_preparar, c_resultado)
+C.ligar(c_conting, c_resultado)
+for _n in C.nos:
+    if _n['name'] in (c_resultado, c_salvar, c_humano, c_aviso):
+        _n['executeOnce'] = True
+C.cadeia(c_resultado, c_responder, c_salvar, c_humano)
+C.ligar(c_humano, c_aviso, 0)
+C.salvar(PASTA + '/sdr-chat-site.json', '24/7 · SDR · Chat do site', 'SdrChatSite00001')
+
 # ---------------- Fluxo B: agendar reunião ----------------
 B = Fluxo()
 entrada = B.no('Pedido do agente', 'n8n-nodes-base.executeWorkflowTrigger', 1.1, {
@@ -308,8 +435,8 @@ recusar = B.no('Recusar', 'n8n-nodes-base.set', 3.4, {'mode': 'manual', 'assignm
     {'id': 'b', 'name': 'mensagem', 'value': '={{ $json.mensagem }}', 'type': 'string'}]}, 'options': {}})
 msgs = B.no('Mensagens do lead', 'n8n-nodes-base.postgres', 2.6, {
     'operation': 'executeQuery',
-    'query': "select coalesce(message->>'content', message->'data'->>'content', '') as m from n8n_chat_histories where session_id = $1 and message->>'type' = 'human'",
-    'options': {'queryReplacement': '={{ "wa:" + $("Validar pedido").first().json.telefone }}'}},
+    'query': "select coalesce(message->>'content', message->'data'->>'content', '') as m from n8n_chat_histories where (session_id = $1 or session_id like $2) and message->>'type' = 'human'",
+    'options': {'queryReplacement': '={{ "wa:" + $("Validar pedido").first().json.telefone + ",site:" + $("Validar pedido").first().json.telefone + ":%" }}'}},
     cred=CRED['pg'], alwaysOutputData=True)
 JS_EMAIL = """const v = $('Validar pedido').first().json;
 const marcador = 'Mensagem do lead (responda a ela): ';

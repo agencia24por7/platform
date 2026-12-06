@@ -143,9 +143,9 @@
       ],
       "parameters": {
         "operation": "executeQuery",
-        "query": "select coalesce(message->>'content', message->'data'->>'content', '') as m from n8n_chat_histories where session_id = $1 and message->>'type' = 'human'",
+        "query": "select coalesce(message->>'content', message->'data'->>'content', '') as m from n8n_chat_histories where (session_id = $1 or session_id like $2) and message->>'type' = 'human'",
         "options": {
-          "queryReplacement": "={{ \"wa:\" + $(\"Validar pedido\").first().json.telefone }}"
+          "queryReplacement": "={{ \"wa:\" + $(\"Validar pedido\").first().json.telefone + \",site:\" + $(\"Validar pedido\").first().json.telefone + \":%\" }}"
         }
       },
       "credentials": {

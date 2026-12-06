@@ -12,7 +12,7 @@ function gerar() {
   const pasta = mkdtempSync(join(tmpdir(), 'sdr-'))
   execFileSync('python3', ['-I', join(raiz, 'n8n/geradores/sdr.py'), pasta, 'CANAL', 'EntradaHook', 'PgMemoria', 'AgendaCred'], { cwd: raiz })
   const ler = (nome) => JSON.parse(readFileSync(join(pasta, nome), 'utf8'))
-  const fluxos = { atendimento: ler('sdr-atendimento.json'), agendar: ler('sdr-agendar-reuniao.json') }
+  const fluxos = { atendimento: ler('sdr-atendimento.json'), agendar: ler('sdr-agendar-reuniao.json'), chat: ler('sdr-chat-site.json') }
   rmSync(pasta, { recursive: true })
   return fluxos
 }
@@ -54,4 +54,47 @@ test('o parser de saída com correção automática tem o modelo de linguagem li
     .filter(([, saidas]) => (saidas.ai_languageModel ?? []).flat().some((destino) => destino.node === 'Formato da resposta'))
     .map(([origem]) => origem)
   assert.equal(modelos.length, 1)
+})
+
+function normalizarChat(corpo) {
+  const { chat } = gerar()
+  const codigo = no(chat, 'Normalizar').parameters.jsCode
+  const executar = new Function('$input', codigo)
+  return executar({ first: () => ({ json: { body: corpo } }) })[0].json
+}
+
+const pedidoBase = { sessao: '123e4567-e89b-42d3-a456-426614174000', nome: 'Ana Souza', whatsapp: '(81) 99141-2770', email: 'Ana@Exemplo.com', mensagem: 'Quero saber mais', primeira: true }
+
+test('chat do site normaliza o WhatsApp para o formato do Omni e valida o pedido', () => {
+  const ok = normalizarChat(pedidoBase)
+  assert.equal(ok.invalido, '')
+  assert.equal(ok.telefone, '5581991412770')
+  assert.equal(ok.email, 'ana@exemplo.com')
+  assert.equal(normalizarChat({ ...pedidoBase, whatsapp: '8191412770' }).telefone, '5581991412770')
+  assert.equal(normalizarChat({ ...pedidoBase, whatsapp: '123' }).invalido, 'whatsapp')
+  assert.equal(normalizarChat({ ...pedidoBase, email: 'sem-arroba' }).invalido, 'email')
+  assert.equal(normalizarChat({ ...pedidoBase, sessao: 'abc' }).invalido, 'sessao')
+  assert.equal(normalizarChat({ ...pedidoBase, mensagem: '   ' }).invalido, 'mensagem')
+  assert.equal(normalizarChat({ ...pedidoBase, mensagem: 'x'.repeat(5000) }).mensagem.length, 1000)
+})
+
+test('chat do site exige segredo no webhook, tem memória própria por sessão e usa o mesmo agendamento', () => {
+  const { chat } = gerar()
+  const gatilho = no(chat, 'Chat do site')
+  assert.equal(gatilho.parameters.authentication, 'headerAuth')
+  assert.ok(gatilho.credentials.httpHeaderAuth.id)
+  const memoria = no(chat, 'Memória da conversa').parameters.sessionKey
+  assert.ok(memoria.includes('"site:"') && memoria.includes('.sessao'))
+  assert.ok(no(chat, 'agendar_reuniao'))
+  assert.ok(!no(chat, 'Responder ao site').parameters.options.batching)
+  for (const nome of ['Atualizar lead', 'Chamar humano?', 'Avisar o time', 'Resultado']) {
+    assert.equal(no(chat, nome).executeOnce, true, nome)
+  }
+})
+
+test('o agendamento aceita o e-mail dito no chat do site e no WhatsApp', () => {
+  const { agendar } = gerar()
+  const consulta = no(agendar, 'Mensagens do lead').parameters
+  assert.ok(consulta.query.includes('session_id like $2'))
+  assert.ok(consulta.options.queryReplacement.includes(',site:'))
 })
