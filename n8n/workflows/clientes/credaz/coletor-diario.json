@@ -52,7 +52,6 @@
         0
       ],
       "parameters": {
-        "mode": "runOnceForAllItems",
         "jsCode": "const diario = Boolean($input.first().json.timestamp);\nconst fuso = 'America/Recife';\nconst fusoReal = fuso;\nconst hojeIso = new Date().toLocaleDateString('en-CA', { timeZone: fuso });\nconst desdeData = new Date(hojeIso + 'T12:00:00Z');\ndesdeData.setUTCDate(desdeData.getUTCDate() - 7);\nreturn [{ json: {\n  planilhaId: '1FjkLhK_boFtYiGsNUkcd-dQk-hOjMJizDXWXiHC67gQ',\n  contaMeta: 'act_1570143728470693',\n  paginaMeta: '1000117996519094',\n  datasetMeta: '2507447436450170',\n  desde: diario ? desdeData.toISOString().slice(0, 10) : '2026-08-01',\n  ate: hojeIso,\n  hoje: hojeIso,\n  modo: diario ? 'diario' : 'backfill',\n  agora: new Date().toISOString()\n} }];"
       }
     },
@@ -66,9 +65,7 @@
         0
       ],
       "parameters": {
-        "method": "GET",
         "url": "=https://sheets.googleapis.com/v4/spreadsheets/{{ $('Config').first().json.planilhaId }}",
-        "options": {},
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "googleSheetsOAuth2Api",
         "sendQuery": true,
@@ -79,12 +76,13 @@
               "value": "sheets.properties"
             }
           ]
-        }
+        },
+        "options": {}
       },
       "credentials": {
         "googleSheetsOAuth2Api": {
           "id": "llHI2oreL7Qcgqpu",
-          "name": "Google Sheets account"
+          "name": "24/7 · Google Sheets account"
         }
       },
       "retryOnFail": true,
@@ -101,7 +99,6 @@
         0
       ],
       "parameters": {
-        "mode": "runOnceForAllItems",
         "jsCode": "const ABAS = {\"meta_insights\": [\"chave\", \"data\", \"campanha_id\", \"campanha\", \"conjunto_id\", \"conjunto\", \"anuncio_id\", \"anuncio\", \"investimento\", \"impressoes\", \"alcance_dia_nao_somar\", \"frequencia_dia_nao_somar\", \"cliques\", \"cliques_link\", \"cpm\", \"ctr\", \"leads\", \"conversas_iniciadas\", \"visualizacoes_pagina\", \"acoes_json\", \"atualizado_em\"], \"meta_periodo\": [\"chave\", \"periodo\", \"campanha_id\", \"campanha\", \"investimento\", \"impressoes\", \"alcance\", \"frequencia\", \"cliques_link\", \"atualizado_em\"], \"meta_formularios\": [\"chave\", \"data\", \"form_id\", \"formulario\", \"status\", \"leads_total\"], \"meta_eventos_recebidos\": [\"chave\", \"hora_utc\", \"data_local\", \"dimensao\", \"valor\", \"contagem\", \"atualizado_em\"], \"rd_negociacoes\": [\"deal_id\", \"criada\", \"atualizada\", \"fechada\", \"situacao\", \"etapa\", \"fonte\", \"canal\", \"atribuicao\", \"campanha_meta\", \"anuncio_meta\", \"produto\", \"valor_total\", \"valor_liberado\", \"motivo_perda\", \"comissao_indicacao\", \"atualizado_em\"], \"rd_funil_diario\": [\"chave\", \"data\", \"etapa\", \"situacao\", \"quantidade\"], \"eventos_enviados\": [\"event_id\", \"deal_id\", \"evento\", \"canal\", \"enviado_em\", \"status_http\"], \"coletor_controle\": [\"chave\", \"data\", \"etapa\", \"status\", \"atualizado_em\"], \"conciliacao\": [\"data\", \"leads_meta\", \"leads_registrados_n8n\", \"negociacoes_rd_formulario\", \"conversas_whatsapp_meta\", \"negociacoes_rd_whatsapp\", \"negociacoes_rd_indicacao\", \"negociacoes_rd_fora_de_anuncio\", \"aprovadas_sem_valor_liberado\", \"atualizado_em\"]};\nconst existentes = new Set(($json.sheets || []).map((s) => s.properties.title));\nconst requests = [{ updateSpreadsheetProperties: { properties: { title: 'Credaz · Painel (coletor)' }, fields: 'title' } }];\nfor (const [nome, colunas] of Object.entries(ABAS)) {\n  if (!existentes.has(nome)) {\n    requests.push({ addSheet: { properties: { title: nome, gridProperties: { rowCount: 5000, columnCount: colunas.length + 1, frozenRowCount: 1 } } } });\n  }\n}\nconst cabecalhos = Object.entries(ABAS).map(([nome, colunas]) => ({ range: `${nome}!A1`, values: [colunas] }));\nreturn [{ json: { criar: { requests }, cabecalhos: { valueInputOption: 'RAW', data: cabecalhos } } }];"
       }
     },
@@ -117,17 +114,17 @@
       "parameters": {
         "method": "POST",
         "url": "=https://sheets.googleapis.com/v4/spreadsheets/{{ $('Config').first().json.planilhaId }}:batchUpdate",
-        "options": {},
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "googleSheetsOAuth2Api",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($json.criar) }}"
+        "jsonBody": "={{ JSON.stringify($json.criar) }}",
+        "options": {}
       },
       "credentials": {
         "googleSheetsOAuth2Api": {
           "id": "llHI2oreL7Qcgqpu",
-          "name": "Google Sheets account"
+          "name": "24/7 · Google Sheets account"
         }
       },
       "retryOnFail": true,
@@ -146,17 +143,17 @@
       "parameters": {
         "method": "POST",
         "url": "=https://sheets.googleapis.com/v4/spreadsheets/{{ $('Config').first().json.planilhaId }}/values:batchUpdate",
-        "options": {},
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "googleSheetsOAuth2Api",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($('Plano de abas').first().json.cabecalhos) }}"
+        "jsonBody": "={{ JSON.stringify($('Plano de abas').first().json.cabecalhos) }}",
+        "options": {}
       },
       "credentials": {
         "googleSheetsOAuth2Api": {
           "id": "llHI2oreL7Qcgqpu",
-          "name": "Google Sheets account"
+          "name": "24/7 · Google Sheets account"
         }
       },
       "retryOnFail": true,
@@ -173,9 +170,7 @@
         0
       ],
       "parameters": {
-        "method": "GET",
         "url": "=https://sheets.googleapis.com/v4/spreadsheets/{{ $('Config').first().json.planilhaId }}",
-        "options": {},
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "googleSheetsOAuth2Api",
         "sendQuery": true,
@@ -186,12 +181,13 @@
               "value": "sheets.properties"
             }
           ]
-        }
+        },
+        "options": {}
       },
       "credentials": {
         "googleSheetsOAuth2Api": {
           "id": "llHI2oreL7Qcgqpu",
-          "name": "Google Sheets account"
+          "name": "24/7 · Google Sheets account"
         }
       },
       "retryOnFail": true,
@@ -208,16 +204,15 @@
         0
       ],
       "parameters": {
-        "method": "GET",
         "url": "=https://sheets.googleapis.com/v4/spreadsheets/{{ $('Config').first().json.planilhaId }}/values:batchGet?ranges=meta_insights!A:A&ranges=meta_periodo!A:A&ranges=meta_formularios!A:A&ranges=meta_eventos_recebidos!A:A&ranges=rd_negociacoes!A:A&ranges=rd_funil_diario!A:A&ranges=eventos_enviados!A:A&ranges=coletor_controle!A:A&ranges=conciliacao!A:A",
-        "options": {},
         "authentication": "predefinedCredentialType",
-        "nodeCredentialType": "googleSheetsOAuth2Api"
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "options": {}
       },
       "credentials": {
         "googleSheetsOAuth2Api": {
           "id": "llHI2oreL7Qcgqpu",
-          "name": "Google Sheets account"
+          "name": "24/7 · Google Sheets account"
         }
       },
       "retryOnFail": true,
@@ -234,7 +229,6 @@
         0
       ],
       "parameters": {
-        "mode": "runOnceForAllItems",
         "jsCode": "const ABAS = {\"meta_insights\": [\"chave\", \"data\", \"campanha_id\", \"campanha\", \"conjunto_id\", \"conjunto\", \"anuncio_id\", \"anuncio\", \"investimento\", \"impressoes\", \"alcance_dia_nao_somar\", \"frequencia_dia_nao_somar\", \"cliques\", \"cliques_link\", \"cpm\", \"ctr\", \"leads\", \"conversas_iniciadas\", \"visualizacoes_pagina\", \"acoes_json\", \"atualizado_em\"], \"meta_periodo\": [\"chave\", \"periodo\", \"campanha_id\", \"campanha\", \"investimento\", \"impressoes\", \"alcance\", \"frequencia\", \"cliques_link\", \"atualizado_em\"], \"meta_formularios\": [\"chave\", \"data\", \"form_id\", \"formulario\", \"status\", \"leads_total\"], \"meta_eventos_recebidos\": [\"chave\", \"hora_utc\", \"data_local\", \"dimensao\", \"valor\", \"contagem\", \"atualizado_em\"], \"rd_negociacoes\": [\"deal_id\", \"criada\", \"atualizada\", \"fechada\", \"situacao\", \"etapa\", \"fonte\", \"canal\", \"atribuicao\", \"campanha_meta\", \"anuncio_meta\", \"produto\", \"valor_total\", \"valor_liberado\", \"motivo_perda\", \"comissao_indicacao\", \"atualizado_em\"], \"rd_funil_diario\": [\"chave\", \"data\", \"etapa\", \"situacao\", \"quantidade\"], \"eventos_enviados\": [\"event_id\", \"deal_id\", \"evento\", \"canal\", \"enviado_em\", \"status_http\"], \"coletor_controle\": [\"chave\", \"data\", \"etapa\", \"status\", \"atualizado_em\"], \"conciliacao\": [\"data\", \"leads_meta\", \"leads_registrados_n8n\", \"negociacoes_rd_formulario\", \"conversas_whatsapp_meta\", \"negociacoes_rd_whatsapp\", \"negociacoes_rd_indicacao\", \"negociacoes_rd_fora_de_anuncio\", \"aprovadas_sem_valor_liberado\", \"atualizado_em\"]};\nconst meta = $('Planilha: metadados depois').first().json.sheets || [];\nconst usadas = $input.first().json.valueRanges || [];\nconst requests = [{ updateSpreadsheetProperties: { properties: { title: 'Credaz · Painel (coletor)' }, fields: 'title' } }];\nconst nomes = Object.keys(ABAS);\nlet celulas = 0;\nfor (const s of meta) {\n  const p = s.properties;\n  celulas += (p.gridProperties.rowCount || 0) * (p.gridProperties.columnCount || 0);\n  const i = nomes.indexOf(p.title);\n  if (i < 0) continue;\n  const linhasUsadas = ((usadas[i] || {}).values || []).length;\n  const livres = p.gridProperties.rowCount - linhasUsadas;\n  if (livres < 5000) {\n    requests.push({ appendDimension: { sheetId: p.sheetId, dimension: 'ROWS', length: 10000 } });\n  }\n}\nif (celulas > 8000000) {\n  throw new Error(`Planilha com ${celulas} células, perto do limite de 10 milhões do Google Sheets. Arquive abas antigas.`);\n}\nreturn [{ json: { requests } }];"
       }
     },
@@ -250,17 +244,17 @@
       "parameters": {
         "method": "POST",
         "url": "=https://sheets.googleapis.com/v4/spreadsheets/{{ $('Config').first().json.planilhaId }}:batchUpdate",
-        "options": {},
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "googleSheetsOAuth2Api",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($json) }}"
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
       },
       "credentials": {
         "googleSheetsOAuth2Api": {
           "id": "llHI2oreL7Qcgqpu",
-          "name": "Google Sheets account"
+          "name": "24/7 · Google Sheets account"
         }
       },
       "retryOnFail": true,
@@ -277,16 +271,15 @@
         0
       ],
       "parameters": {
-        "method": "GET",
         "url": "=https://sheets.googleapis.com/v4/spreadsheets/{{ $('Config').first().json.planilhaId }}/values/coletor_controle!A:E",
-        "options": {},
         "authentication": "predefinedCredentialType",
-        "nodeCredentialType": "googleSheetsOAuth2Api"
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "options": {}
       },
       "credentials": {
         "googleSheetsOAuth2Api": {
           "id": "llHI2oreL7Qcgqpu",
-          "name": "Google Sheets account"
+          "name": "24/7 · Google Sheets account"
         }
       },
       "retryOnFail": true,
@@ -303,7 +296,6 @@
         0
       ],
       "parameters": {
-        "mode": "runOnceForAllItems",
         "jsCode": "const cfg = $('Config').first().json;\nconst linhas = ($input.first().json.values || []).slice(1);\nconst janela = `${cfg.ate}|${cfg.desde}|`;\nconst frescorMs = cfg.modo === 'diario' ? 120 * 60000 : Infinity;\nconst recente = (l) => frescorMs === Infinity || Date.now() - new Date(l[4]).getTime() < frescorMs;\nconst concluidas = linhas.filter((l) => String(l[0] || '').startsWith(janela) && l[3] === 'ok' && recente(l)).map((l) => String(l[0]).split('|').pop());\nconst trava = linhas.find((l) => l[0] === 'lock');\nconst MAX_MIN = 150;\nconst emAndamento = Boolean(trava && trava[3] === 'rodando' && (Date.now() - new Date(trava[4]).getTime()) < MAX_MIN * 60000);\nreturn [{ json: { concluidas, emAndamento, travadoDesde: trava ? trava[4] : null } }];"
       }
     },
@@ -361,7 +353,6 @@
         0
       ],
       "parameters": {
-        "resource": "sheet",
         "operation": "appendOrUpdate",
         "documentId": {
           "__rl": true,
@@ -440,7 +431,7 @@
       "credentials": {
         "googleSheetsOAuth2Api": {
           "id": "llHI2oreL7Qcgqpu",
-          "name": "Google Sheets account"
+          "name": "24/7 · Google Sheets account"
         }
       },
       "alwaysOutputData": true
@@ -455,7 +446,6 @@
         0
       ],
       "parameters": {
-        "mode": "runOnceForAllItems",
         "jsCode": "return [{ json: { ok: true } }];"
       }
     },
@@ -469,20 +459,7 @@
         0
       ],
       "parameters": {
-        "method": "GET",
         "url": "=https://graph.facebook.com/v23.0/{{ $('Config').first().json.contaMeta }}/insights",
-        "options": {
-          "pagination": {
-            "pagination": {
-              "paginationMode": "responseContainsNextURL",
-              "nextURL": "={{ $response.body.paging?.next }}",
-              "paginationCompleteWhen": "other",
-              "completeExpression": "={{ !$response.body.paging || !$response.body.paging.next }}",
-              "limitPagesFetched": true,
-              "maxRequests": 100
-            }
-          }
-        },
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "facebookGraphApi",
         "sendQuery": true,
@@ -509,6 +486,17 @@
               "value": "500"
             }
           ]
+        },
+        "options": {
+          "pagination": {
+            "pagination": {
+              "paginationMode": "responseContainsNextURL",
+              "nextURL": "={{ $response.body.paging?.next }}",
+              "paginationCompleteWhen": "other",
+              "completeExpression": "={{ !$response.body.paging || !$response.body.paging.next }}",
+              "limitPagesFetched": true
+            }
+          }
         }
       },
       "credentials": {
@@ -531,7 +519,6 @@
         0
       ],
       "parameters": {
-        "mode": "runOnceForAllItems",
         "jsCode": "const __linhas = (() => {\nconst agora = $('Config').first().json.agora;\nconst paginas = $input.all();\nif (paginas.length && paginas[paginas.length - 1].json.paging && paginas[paginas.length - 1].json.paging.next) {\n  throw new Error('Insights da Meta truncados: ainda há páginas além do limite de paginação.');\n}\nconst linhas = [];\nfor (const pagina of paginas) {\n  for (const x of pagina.json.data || []) {\n    const acoes = {};\n    for (const a of x.actions || []) acoes[a.action_type] = Number(a.value);\n    linhas.push({ json: {\n      chave: `${x.date_start}|${x.ad_id}`,\n      data: x.date_start,\n      campanha_id: x.campaign_id, campanha: x.campaign_name,\n      conjunto_id: x.adset_id, conjunto: x.adset_name,\n      anuncio_id: x.ad_id, anuncio: x.ad_name,\n      investimento: Number(x.spend || 0), impressoes: Number(x.impressions || 0),\n      alcance_dia_nao_somar: Number(x.reach || 0), frequencia_dia_nao_somar: Number(x.frequency || 0),\n      cliques: Number(x.clicks || 0), cliques_link: Number(x.inline_link_clicks || 0),\n      cpm: Number(x.cpm || 0), ctr: Number(x.ctr || 0),\n      leads: acoes['lead'] || 0,\n      conversas_iniciadas: acoes['onsite_conversion.total_messaging_connection'] || 0,\n      visualizacoes_pagina: acoes['landing_page_view'] || 0,\n      acoes_json: JSON.stringify(acoes),\n      atualizado_em: agora\n    } });\n  }\n}\nreturn linhas;\n})();\nreturn __linhas.length ? __linhas : [{ json: { _vazio: true } }];"
       }
     },
@@ -545,7 +532,6 @@
         0
       ],
       "parameters": {
-        "resource": "sheet",
         "operation": "appendOrUpdate",
         "documentId": {
           "__rl": true,
@@ -572,7 +558,7 @@
       "credentials": {
         "googleSheetsOAuth2Api": {
           "id": "llHI2oreL7Qcgqpu",
-          "name": "Google Sheets account"
+          "name": "24/7 · Google Sheets account"
         }
       },
       "alwaysOutputData": true
@@ -587,7 +573,6 @@
         0
       ],
       "parameters": {
-        "mode": "runOnceForAllItems",
         "jsCode": "return [{ json: { ok: true } }];"
       }
     },
@@ -601,7 +586,6 @@
         0
       ],
       "parameters": {
-        "mode": "runOnceForAllItems",
         "jsCode": "return [\n  { json: { periodo: '7d', preset: 'last_7d' } },\n  { json: { periodo: '30d', preset: 'last_30d' } },\n  { json: { periodo: 'total', preset: 'maximum' } }\n];"
       }
     },
@@ -615,9 +599,7 @@
         0
       ],
       "parameters": {
-        "method": "GET",
         "url": "=https://graph.facebook.com/v23.0/{{ $('Config').first().json.contaMeta }}/insights",
-        "options": {},
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "facebookGraphApi",
         "sendQuery": true,
@@ -640,7 +622,8 @@
               "value": "200"
             }
           ]
-        }
+        },
+        "options": {}
       },
       "credentials": {
         "facebookGraphApi": {
@@ -662,7 +645,6 @@
         0
       ],
       "parameters": {
-        "mode": "runOnceForAllItems",
         "jsCode": "const __linhas = (() => {\nconst agora = $('Config').first().json.agora;\nconst periodos = $('Períodos de alcance').all();\nconst linhas = [];\n$input.all().forEach((item, i) => {\n  const periodo = periodos[i].json.periodo;\n  for (const x of item.json.data || []) {\n    linhas.push({ json: {\n      chave: `${periodo}|${x.campaign_id}`, periodo,\n      campanha_id: x.campaign_id, campanha: x.campaign_name,\n      investimento: Number(x.spend || 0), impressoes: Number(x.impressions || 0),\n      alcance: Number(x.reach || 0), frequencia: Number(x.frequency || 0),\n      cliques_link: Number(x.inline_link_clicks || 0), atualizado_em: agora\n    } });\n  }\n});\nreturn linhas;\n})();\nreturn __linhas.length ? __linhas : [{ json: { _vazio: true } }];"
       }
     },
@@ -676,7 +658,6 @@
         0
       ],
       "parameters": {
-        "resource": "sheet",
         "operation": "appendOrUpdate",
         "documentId": {
           "__rl": true,
@@ -703,7 +684,7 @@
       "credentials": {
         "googleSheetsOAuth2Api": {
           "id": "llHI2oreL7Qcgqpu",
-          "name": "Google Sheets account"
+          "name": "24/7 · Google Sheets account"
         }
       },
       "alwaysOutputData": true
@@ -718,7 +699,6 @@
         0
       ],
       "parameters": {
-        "mode": "runOnceForAllItems",
         "jsCode": "return [{ json: { ok: true } }];"
       }
     },
@@ -732,9 +712,7 @@
         0
       ],
       "parameters": {
-        "method": "GET",
         "url": "=https://graph.facebook.com/v23.0/{{ $('Config').first().json.paginaMeta }}",
-        "options": {},
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "facebookGraphApi",
         "sendQuery": true,
@@ -745,7 +723,8 @@
               "value": "access_token"
             }
           ]
-        }
+        },
+        "options": {}
       },
       "credentials": {
         "facebookGraphApi": {
@@ -767,9 +746,7 @@
         0
       ],
       "parameters": {
-        "method": "GET",
         "url": "=https://graph.facebook.com/v23.0/{{ $('Config').first().json.paginaMeta }}/leadgen_forms",
-        "options": {},
         "sendQuery": true,
         "queryParameters": {
           "parameters": [
@@ -786,7 +763,8 @@
               "value": "={{ $('Meta: token da página').first().json.access_token }}"
             }
           ]
-        }
+        },
+        "options": {}
       },
       "retryOnFail": true,
       "maxTries": 3,
@@ -802,7 +780,6 @@
         0
       ],
       "parameters": {
-        "mode": "runOnceForAllItems",
         "jsCode": "const __linhas = (() => {\nconst hoje = $('Config').first().json.hoje;\nconst linhas = [];\nfor (const pagina of $input.all()) {\n  for (const f of pagina.json.data || []) {\n    linhas.push({ json: {\n      chave: `${hoje}|${f.id}`, data: hoje, form_id: f.id, formulario: f.name,\n      status: f.status, leads_total: Number(f.leads_count || 0)\n    } });\n  }\n}\nreturn linhas;\n})();\nreturn __linhas.length ? __linhas : [{ json: { _vazio: true } }];"
       }
     },
@@ -816,7 +793,6 @@
         0
       ],
       "parameters": {
-        "resource": "sheet",
         "operation": "appendOrUpdate",
         "documentId": {
           "__rl": true,
@@ -843,7 +819,7 @@
       "credentials": {
         "googleSheetsOAuth2Api": {
           "id": "llHI2oreL7Qcgqpu",
-          "name": "Google Sheets account"
+          "name": "24/7 · Google Sheets account"
         }
       },
       "alwaysOutputData": true
@@ -858,7 +834,6 @@
         0
       ],
       "parameters": {
-        "mode": "runOnceForAllItems",
         "jsCode": "return [{ json: { ok: true } }];"
       }
     },
@@ -872,7 +847,6 @@
         0
       ],
       "parameters": {
-        "mode": "runOnceForAllItems",
         "jsCode": "return [\n  { json: { dimensao: 'evento', agg: 'event' } },\n  { json: { dimensao: 'origem', agg: 'event_source' } },\n  { json: { dimensao: 'resultado', agg: 'event_processing_results' } }\n];"
       }
     },
@@ -886,20 +860,7 @@
         0
       ],
       "parameters": {
-        "method": "GET",
         "url": "=https://graph.facebook.com/v23.0/{{ $('Config').first().json.datasetMeta }}/stats",
-        "options": {
-          "pagination": {
-            "pagination": {
-              "paginationMode": "responseContainsNextURL",
-              "nextURL": "={{ $response.body.paging?.next }}",
-              "paginationCompleteWhen": "other",
-              "completeExpression": "={{ !$response.body.paging || !$response.body.paging.next }}",
-              "limitPagesFetched": true,
-              "maxRequests": 100
-            }
-          }
-        },
         "authentication": "predefinedCredentialType",
         "nodeCredentialType": "facebookGraphApi",
         "sendQuery": true,
@@ -914,6 +875,17 @@
               "value": "={{ Math.floor(new Date($('Config').first().json.desde + 'T00:00:00-03:00').getTime() / 1000) }}"
             }
           ]
+        },
+        "options": {
+          "pagination": {
+            "pagination": {
+              "paginationMode": "responseContainsNextURL",
+              "nextURL": "={{ $response.body.paging?.next }}",
+              "paginationCompleteWhen": "other",
+              "completeExpression": "={{ !$response.body.paging || !$response.body.paging.next }}",
+              "limitPagesFetched": true
+            }
+          }
         }
       },
       "credentials": {
@@ -936,7 +908,6 @@
         0
       ],
       "parameters": {
-        "mode": "runOnceForAllItems",
         "jsCode": "const __linhas = (() => {\nconst dimensoes = $('Dimensões de eventos').all().map((i) => i.json.agg);\nconst nomeDe = { event: 'evento', event_source: 'origem', event_processing_results: 'resultado' };\nconst linhas = [];\nfor (const pagina of $input.all()) {\n  const prox = pagina.json.paging && pagina.json.paging.next;\n  for (const bloco of pagina.json.data || []) {\n    const agg = bloco.aggregation || '';\n    const dimensao = nomeDe[agg] || agg || 'desconhecida';\n    const hora = String(bloco.start_time || '');\n    const dataLocal = hora ? new Date(hora).toLocaleDateString('en-CA', { timeZone: 'America/Recife' }) : '';\n    for (const x of bloco.data || []) {\n      linhas.push({ json: {\n        chave: `${hora}|${dimensao}|${x.value}`, hora_utc: hora, data_local: dataLocal,\n        dimensao, valor: String(x.value), contagem: Number(x.count || 0),\n        atualizado_em: $('Config').first().json.agora\n      } });\n    }\n  }\n}\nreturn linhas;\n})();\nreturn __linhas.length ? __linhas : [{ json: { _vazio: true } }];"
       }
     },
@@ -950,7 +921,6 @@
         0
       ],
       "parameters": {
-        "resource": "sheet",
         "operation": "appendOrUpdate",
         "documentId": {
           "__rl": true,
@@ -977,7 +947,7 @@
       "credentials": {
         "googleSheetsOAuth2Api": {
           "id": "llHI2oreL7Qcgqpu",
-          "name": "Google Sheets account"
+          "name": "24/7 · Google Sheets account"
         }
       },
       "alwaysOutputData": true
@@ -992,7 +962,6 @@
         0
       ],
       "parameters": {
-        "mode": "runOnceForAllItems",
         "jsCode": "return [{ json: { ok: true } }];"
       }
     },
@@ -1072,7 +1041,6 @@
         0
       ],
       "parameters": {
-        "resource": "sheet",
         "operation": "appendOrUpdate",
         "documentId": {
           "__rl": true,
@@ -1151,7 +1119,7 @@
       "credentials": {
         "googleSheetsOAuth2Api": {
           "id": "llHI2oreL7Qcgqpu",
-          "name": "Google Sheets account"
+          "name": "24/7 · Google Sheets account"
         }
       },
       "alwaysOutputData": true
@@ -1232,7 +1200,6 @@
         0
       ],
       "parameters": {
-        "resource": "sheet",
         "operation": "appendOrUpdate",
         "documentId": {
           "__rl": true,
@@ -1311,7 +1278,7 @@
       "credentials": {
         "googleSheetsOAuth2Api": {
           "id": "llHI2oreL7Qcgqpu",
-          "name": "Google Sheets account"
+          "name": "24/7 · Google Sheets account"
         }
       },
       "alwaysOutputData": true
@@ -1392,7 +1359,6 @@
         0
       ],
       "parameters": {
-        "resource": "sheet",
         "operation": "appendOrUpdate",
         "documentId": {
           "__rl": true,
@@ -1471,7 +1437,7 @@
       "credentials": {
         "googleSheetsOAuth2Api": {
           "id": "llHI2oreL7Qcgqpu",
-          "name": "Google Sheets account"
+          "name": "24/7 · Google Sheets account"
         }
       },
       "alwaysOutputData": true
@@ -1552,7 +1518,6 @@
         0
       ],
       "parameters": {
-        "resource": "sheet",
         "operation": "appendOrUpdate",
         "documentId": {
           "__rl": true,
@@ -1631,7 +1596,7 @@
       "credentials": {
         "googleSheetsOAuth2Api": {
           "id": "llHI2oreL7Qcgqpu",
-          "name": "Google Sheets account"
+          "name": "24/7 · Google Sheets account"
         }
       },
       "alwaysOutputData": true
@@ -1646,16 +1611,24 @@
         0
       ],
       "parameters": {
-        "method": "GET",
         "url": "https://crm.rdstation.com/api/v1/deals",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "limit",
+              "value": "200"
+            }
+          ]
+        },
         "options": {
           "pagination": {
             "pagination": {
-              "paginationMode": "updateAParameterInEachRequest",
               "parameters": {
                 "parameters": [
                   {
-                    "type": "qs",
                     "name": "page",
                     "value": "={{ $pageCount + 1 }}"
                   }
@@ -1667,18 +1640,7 @@
               "maxRequests": 50
             }
           }
-        },
-        "authentication": "genericCredentialType",
-        "sendQuery": true,
-        "queryParameters": {
-          "parameters": [
-            {
-              "name": "limit",
-              "value": "200"
-            }
-          ]
-        },
-        "genericAuthType": "httpQueryAuth"
+        }
       },
       "credentials": {
         "httpQueryAuth": {
@@ -1700,7 +1662,6 @@
         0
       ],
       "parameters": {
-        "mode": "runOnceForAllItems",
         "jsCode": "const __linhas = (() => {\nconst PERMITIDOS = ['Meta - ID do lead', 'Meta - Campanha', 'Meta - Anúncio', 'Valor liberado (R$)', 'Produto'];\nconst numero = (valor) => {\n  if (typeof valor === 'number') return valor;\n  const texto = String(valor || '').replace(/[^0-9.,-]/g, '');\n  if (!texto) return 0;\n  const soMilhar = /^-?\\d{1,3}(\\.\\d{3})+$/.test(texto);\n  const convertido = texto.includes(',') || soMilhar ? Number(texto.replace(/\\./g, '').replace(',', '.')) : Number(texto);\n  return Number.isFinite(convertido) ? convertido : 0;\n};\nconst paginasRd = $('RD: negociações').all();\nif (paginasRd.length && paginasRd[paginasRd.length - 1].json.has_more) {\n  throw new Error('Negociações do RD truncadas: ainda há páginas além do limite de paginação.');\n}\nconst deals = paginasRd.flatMap((p) => p.json.deals || []);\nconst mapear = (x) => {\n  const campos = {};\n  for (const f of x.deal_custom_fields || []) {\n    const rotulo = (f.custom_field || {}).label || f.label;\n    if (PERMITIDOS.includes(rotulo)) campos[rotulo] = f.value;\n  }\n  const leadId = campos['Meta - ID do lead'] ? String(campos['Meta - ID do lead']) : '';\n  const fonte = (x.deal_source || {}).name || '';\n  const canal = leadId ? 'formulario' : fonte === 'Digital' ? 'whatsapp' : fonte === 'Indicação' ? 'indicacao' : 'fora_de_anuncio';\n  const atribuicao = canal === 'formulario' ? (campos['Meta - Campanha'] || '(formulário sem campanha)')\n    : canal === 'whatsapp' ? '(sem atribuição - leads whatsapp)'\n    : canal === 'indicacao' ? 'indicação' : 'fora de anúncio';\n  const situacao = x.win === true ? 'ganha' : x.win === false ? 'perdida' : 'aberta';\n  const produtos = (x.deal_products || []).map((p) => p.name || (p.product || {}).name).filter(Boolean);\n  return {\n    deal_id: String(x.id || x._id), criada: x.created_at || '', atualizada: x.updated_at || '', fechada: x.closed_at || '',\n    situacao, etapa: (x.deal_stage || {}).name || '', fonte, canal, atribuicao,\n    campanha_meta: campos['Meta - Campanha'] || '', anuncio_meta: campos['Meta - Anúncio'] || '',\n    produto: produtos.join(' + ') || campos['Produto'] || '',\n    valor_total: Number(x.amount_total || 0), valor_liberado: numero(campos['Valor liberado (R$)']),\n    motivo_perda: (x.deal_lost_reason || {}).name || ''\n  };\n};\nconst negociacoes = deals.map(mapear);\nconst dia = (iso) => iso ? new Date(iso).toLocaleDateString('en-CA', { timeZone: 'America/Recife' }) : '';\nconst agora = $('Config').first().json.agora;\nreturn negociacoes.map((n) => ({ json: { ...n, atualizado_em: agora } }));\n})();\nreturn __linhas.length ? __linhas : [{ json: { _vazio: true } }];"
       }
     },
@@ -1714,7 +1675,6 @@
         0
       ],
       "parameters": {
-        "resource": "sheet",
         "operation": "appendOrUpdate",
         "documentId": {
           "__rl": true,
@@ -1741,7 +1701,7 @@
       "credentials": {
         "googleSheetsOAuth2Api": {
           "id": "llHI2oreL7Qcgqpu",
-          "name": "Google Sheets account"
+          "name": "24/7 · Google Sheets account"
         }
       },
       "alwaysOutputData": true
@@ -1756,7 +1716,6 @@
         0
       ],
       "parameters": {
-        "mode": "runOnceForAllItems",
         "jsCode": "return [{ json: { ok: true } }];"
       }
     },
@@ -1770,7 +1729,6 @@
         0
       ],
       "parameters": {
-        "mode": "runOnceForAllItems",
         "jsCode": "const __linhas = (() => {\nconst PERMITIDOS = ['Meta - ID do lead', 'Meta - Campanha', 'Meta - Anúncio', 'Valor liberado (R$)', 'Produto'];\nconst numero = (valor) => {\n  if (typeof valor === 'number') return valor;\n  const texto = String(valor || '').replace(/[^0-9.,-]/g, '');\n  if (!texto) return 0;\n  const soMilhar = /^-?\\d{1,3}(\\.\\d{3})+$/.test(texto);\n  const convertido = texto.includes(',') || soMilhar ? Number(texto.replace(/\\./g, '').replace(',', '.')) : Number(texto);\n  return Number.isFinite(convertido) ? convertido : 0;\n};\nconst paginasRd = $('RD: negociações').all();\nif (paginasRd.length && paginasRd[paginasRd.length - 1].json.has_more) {\n  throw new Error('Negociações do RD truncadas: ainda há páginas além do limite de paginação.');\n}\nconst deals = paginasRd.flatMap((p) => p.json.deals || []);\nconst mapear = (x) => {\n  const campos = {};\n  for (const f of x.deal_custom_fields || []) {\n    const rotulo = (f.custom_field || {}).label || f.label;\n    if (PERMITIDOS.includes(rotulo)) campos[rotulo] = f.value;\n  }\n  const leadId = campos['Meta - ID do lead'] ? String(campos['Meta - ID do lead']) : '';\n  const fonte = (x.deal_source || {}).name || '';\n  const canal = leadId ? 'formulario' : fonte === 'Digital' ? 'whatsapp' : fonte === 'Indicação' ? 'indicacao' : 'fora_de_anuncio';\n  const atribuicao = canal === 'formulario' ? (campos['Meta - Campanha'] || '(formulário sem campanha)')\n    : canal === 'whatsapp' ? '(sem atribuição - leads whatsapp)'\n    : canal === 'indicacao' ? 'indicação' : 'fora de anúncio';\n  const situacao = x.win === true ? 'ganha' : x.win === false ? 'perdida' : 'aberta';\n  const produtos = (x.deal_products || []).map((p) => p.name || (p.product || {}).name).filter(Boolean);\n  return {\n    deal_id: String(x.id || x._id), criada: x.created_at || '', atualizada: x.updated_at || '', fechada: x.closed_at || '',\n    situacao, etapa: (x.deal_stage || {}).name || '', fonte, canal, atribuicao,\n    campanha_meta: campos['Meta - Campanha'] || '', anuncio_meta: campos['Meta - Anúncio'] || '',\n    produto: produtos.join(' + ') || campos['Produto'] || '',\n    valor_total: Number(x.amount_total || 0), valor_liberado: numero(campos['Valor liberado (R$)']),\n    motivo_perda: (x.deal_lost_reason || {}).name || ''\n  };\n};\nconst negociacoes = deals.map(mapear);\nconst dia = (iso) => iso ? new Date(iso).toLocaleDateString('en-CA', { timeZone: 'America/Recife' }) : '';\nconst hoje = $('Config').first().json.hoje;\nconst contagem = {};\nfor (const n of negociacoes) {\n  const chave = `${hoje}|${n.etapa}|${n.situacao}`;\n  contagem[chave] = contagem[chave] || { chave, data: hoje, etapa: n.etapa, situacao: n.situacao, quantidade: 0 };\n  contagem[chave].quantidade += 1;\n}\nreturn Object.values(contagem).map((j) => ({ json: j }));\n})();\nreturn __linhas.length ? __linhas : [{ json: { _vazio: true } }];"
       }
     },
@@ -1784,7 +1742,6 @@
         0
       ],
       "parameters": {
-        "resource": "sheet",
         "operation": "appendOrUpdate",
         "documentId": {
           "__rl": true,
@@ -1811,7 +1768,7 @@
       "credentials": {
         "googleSheetsOAuth2Api": {
           "id": "llHI2oreL7Qcgqpu",
-          "name": "Google Sheets account"
+          "name": "24/7 · Google Sheets account"
         }
       },
       "alwaysOutputData": true
@@ -1826,7 +1783,6 @@
         0
       ],
       "parameters": {
-        "mode": "runOnceForAllItems",
         "jsCode": "return [{ json: { ok: true } }];"
       }
     },
@@ -1906,7 +1862,6 @@
         0
       ],
       "parameters": {
-        "resource": "sheet",
         "operation": "appendOrUpdate",
         "documentId": {
           "__rl": true,
@@ -1985,7 +1940,7 @@
       "credentials": {
         "googleSheetsOAuth2Api": {
           "id": "llHI2oreL7Qcgqpu",
-          "name": "Google Sheets account"
+          "name": "24/7 · Google Sheets account"
         }
       },
       "alwaysOutputData": true
@@ -2066,7 +2021,6 @@
         0
       ],
       "parameters": {
-        "resource": "sheet",
         "operation": "appendOrUpdate",
         "documentId": {
           "__rl": true,
@@ -2145,7 +2099,7 @@
       "credentials": {
         "googleSheetsOAuth2Api": {
           "id": "llHI2oreL7Qcgqpu",
-          "name": "Google Sheets account"
+          "name": "24/7 · Google Sheets account"
         }
       },
       "alwaysOutputData": true
@@ -2160,7 +2114,6 @@
         0
       ],
       "parameters": {
-        "mode": "runOnceForAllItems",
         "jsCode": "return [{ json: { ok: true } }];"
       }
     },
@@ -2194,7 +2147,6 @@
         0
       ],
       "parameters": {
-        "mode": "runOnceForAllItems",
         "jsCode": "const __linhas = (() => {\nconst linhas = $input.all().map((i) => i.json).filter((j) => j.event_id).map((j) => ({\n  json: { event_id: j.event_id, deal_id: j.deal_id, evento: j.evento, canal: j.canal, enviado_em: j.enviado_em, status_http: j.status_http }\n}));\nreturn linhas;\n})();\nreturn __linhas.length ? __linhas : [{ json: { _vazio: true } }];"
       }
     },
@@ -2208,7 +2160,6 @@
         0
       ],
       "parameters": {
-        "resource": "sheet",
         "operation": "appendOrUpdate",
         "documentId": {
           "__rl": true,
@@ -2235,7 +2186,7 @@
       "credentials": {
         "googleSheetsOAuth2Api": {
           "id": "llHI2oreL7Qcgqpu",
-          "name": "Google Sheets account"
+          "name": "24/7 · Google Sheets account"
         }
       },
       "alwaysOutputData": true
@@ -2250,7 +2201,6 @@
         0
       ],
       "parameters": {
-        "mode": "runOnceForAllItems",
         "jsCode": "return [{ json: { ok: true } }];"
       }
     },
@@ -2284,7 +2234,6 @@
         0
       ],
       "parameters": {
-        "mode": "runOnceForAllItems",
         "jsCode": "const __linhas = (() => {\nconst PERMITIDOS = ['Meta - ID do lead', 'Meta - Campanha', 'Meta - Anúncio', 'Valor liberado (R$)', 'Produto'];\nconst numero = (valor) => {\n  if (typeof valor === 'number') return valor;\n  const texto = String(valor || '').replace(/[^0-9.,-]/g, '');\n  if (!texto) return 0;\n  const soMilhar = /^-?\\d{1,3}(\\.\\d{3})+$/.test(texto);\n  const convertido = texto.includes(',') || soMilhar ? Number(texto.replace(/\\./g, '').replace(',', '.')) : Number(texto);\n  return Number.isFinite(convertido) ? convertido : 0;\n};\nconst paginasRd = $('RD: negociações').all();\nif (paginasRd.length && paginasRd[paginasRd.length - 1].json.has_more) {\n  throw new Error('Negociações do RD truncadas: ainda há páginas além do limite de paginação.');\n}\nconst deals = paginasRd.flatMap((p) => p.json.deals || []);\nconst mapear = (x) => {\n  const campos = {};\n  for (const f of x.deal_custom_fields || []) {\n    const rotulo = (f.custom_field || {}).label || f.label;\n    if (PERMITIDOS.includes(rotulo)) campos[rotulo] = f.value;\n  }\n  const leadId = campos['Meta - ID do lead'] ? String(campos['Meta - ID do lead']) : '';\n  const fonte = (x.deal_source || {}).name || '';\n  const canal = leadId ? 'formulario' : fonte === 'Digital' ? 'whatsapp' : fonte === 'Indicação' ? 'indicacao' : 'fora_de_anuncio';\n  const atribuicao = canal === 'formulario' ? (campos['Meta - Campanha'] || '(formulário sem campanha)')\n    : canal === 'whatsapp' ? '(sem atribuição - leads whatsapp)'\n    : canal === 'indicacao' ? 'indicação' : 'fora de anúncio';\n  const situacao = x.win === true ? 'ganha' : x.win === false ? 'perdida' : 'aberta';\n  const produtos = (x.deal_products || []).map((p) => p.name || (p.product || {}).name).filter(Boolean);\n  return {\n    deal_id: String(x.id || x._id), criada: x.created_at || '', atualizada: x.updated_at || '', fechada: x.closed_at || '',\n    situacao, etapa: (x.deal_stage || {}).name || '', fonte, canal, atribuicao,\n    campanha_meta: campos['Meta - Campanha'] || '', anuncio_meta: campos['Meta - Anúncio'] || '',\n    produto: produtos.join(' + ') || campos['Produto'] || '',\n    valor_total: Number(x.amount_total || 0), valor_liberado: numero(campos['Valor liberado (R$)']),\n    motivo_perda: (x.deal_lost_reason || {}).name || ''\n  };\n};\nconst negociacoes = deals.map(mapear);\nconst dia = (iso) => iso ? new Date(iso).toLocaleDateString('en-CA', { timeZone: 'America/Recife' }) : '';\nconst cfg = $('Config').first().json;\nconst diaLocal = (iso) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'America/Recife' });\nconst meta = $('Linhas: meta_insights').all().map((i) => i.json);\nconst processados = $input.all().map((i) => i.json).filter((j) => j.createdAt);\nconst dias = [];\nfor (let d = new Date(cfg.desde + 'T12:00:00'); d <= new Date(cfg.ate + 'T12:00:00'); d.setDate(d.getDate() + 1)) {\n  dias.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);\n}\nreturn dias.map((data) => {\n  const doDia = negociacoes.filter((n) => dia(n.criada) === data);\n  const conta = (canal) => doDia.filter((n) => n.canal === canal).length;\n  return { json: {\n    data,\n    leads_meta: meta.filter((m) => m.data === data).reduce((s, m) => s + m.leads, 0),\n    leads_registrados_n8n: processados.filter((p) => diaLocal(p.createdAt) === data).length,\n    negociacoes_rd_formulario: conta('formulario'),\n    conversas_whatsapp_meta: meta.filter((m) => m.data === data).reduce((s, m) => s + m.conversas_iniciadas, 0),\n    negociacoes_rd_whatsapp: conta('whatsapp'),\n    negociacoes_rd_indicacao: conta('indicacao'),\n    negociacoes_rd_fora_de_anuncio: conta('fora_de_anuncio'),\n    aprovadas_sem_valor_liberado: doDia.filter((n) => n.etapa === 'Aprovado' && !n.valor_liberado).length,\n    atualizado_em: cfg.agora\n  } };\n});\n})();\nreturn __linhas.length ? __linhas : [{ json: { _vazio: true } }];"
       }
     },
@@ -2298,7 +2247,6 @@
         0
       ],
       "parameters": {
-        "resource": "sheet",
         "operation": "appendOrUpdate",
         "documentId": {
           "__rl": true,
@@ -2325,7 +2273,7 @@
       "credentials": {
         "googleSheetsOAuth2Api": {
           "id": "llHI2oreL7Qcgqpu",
-          "name": "Google Sheets account"
+          "name": "24/7 · Google Sheets account"
         }
       },
       "alwaysOutputData": true
@@ -2406,7 +2354,6 @@
         0
       ],
       "parameters": {
-        "resource": "sheet",
         "operation": "appendOrUpdate",
         "documentId": {
           "__rl": true,
@@ -2485,7 +2432,7 @@
       "credentials": {
         "googleSheetsOAuth2Api": {
           "id": "llHI2oreL7Qcgqpu",
-          "name": "Google Sheets account"
+          "name": "24/7 · Google Sheets account"
         }
       },
       "alwaysOutputData": true
@@ -2533,7 +2480,6 @@
         0
       ],
       "parameters": {
-        "resource": "sheet",
         "operation": "appendOrUpdate",
         "documentId": {
           "__rl": true,
@@ -2612,7 +2558,7 @@
       "credentials": {
         "googleSheetsOAuth2Api": {
           "id": "llHI2oreL7Qcgqpu",
-          "name": "Google Sheets account"
+          "name": "24/7 · Google Sheets account"
         }
       },
       "alwaysOutputData": true
@@ -2627,7 +2573,6 @@
         0
       ],
       "parameters": {
-        "resource": "sheet",
         "operation": "appendOrUpdate",
         "documentId": {
           "__rl": true,
@@ -2706,7 +2651,7 @@
       "credentials": {
         "googleSheetsOAuth2Api": {
           "id": "llHI2oreL7Qcgqpu",
-          "name": "Google Sheets account"
+          "name": "24/7 · Google Sheets account"
         }
       },
       "alwaysOutputData": true
