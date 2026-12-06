@@ -142,6 +142,8 @@ SCHEMA = json.dumps({
         'estagio': {'type': 'string', 'enum': ['novo', 'qualificando', 'interessado', 'aguardando_email', 'reuniao_marcada',
                                                'sem_interesse', 'chamar_humano']},
         'email_do_lead': {'type': 'string', 'description': 'E-mail do lead, se já souber; string vazia se não souber'},
+        'opcoes_de_horario': {'type': 'array', 'items': {'type': 'string'},
+                              'description': 'Horários de reunião oferecidos agora, um por item, como Segunda, 07/12 às 10h; lista vazia se não estiver oferecendo horários'},
     },
     'required': ['resposta', 'estagio'],
 }, ensure_ascii=False)
@@ -178,9 +180,9 @@ return [{ json: { entrada, telefone: msg.telefone, nome, emailAtual: email, esta
 
 JS_RESPOSTA = """const ctx = $('Contexto').first().json;
 const saida = $json.output || {};
-const resposta = String(saida.resposta || '').trim();
+const resposta = String(saida.resposta || '').replace(/\\\\n/g, '\\n').trim();
 const estagio = saida.estagio || ctx.estagioAtual || 'qualificando';
-const email = saida.email_do_lead && /^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(saida.email_do_lead) ? saida.email_do_lead : ctx.emailAtual;
+const email =saida.email_do_lead && /^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(saida.email_do_lead) ? saida.email_do_lead : ctx.emailAtual;
 const base = {
   telefone: ctx.telefone, nome: ctx.nome,
   estagio, email: email || '', reuniao: estagio === 'reuniao_marcada' ? 'sim' : ctx.reuniaoAtual,
@@ -283,6 +285,13 @@ PROMPT_SITE = PROMPT.replace(
     'assistente de atendimento da Agência 24por7 no WhatsApp.',
     'assistente de atendimento da Agência 24por7 no chat do site (o lead também pode continuar depois pelo WhatsApp com o mesmo número, e o time reconhece).')
 assert PROMPT_SITE != PROMPT
+PROMPT_SITE += '''
+
+Regras do chat do site:
+- Nunca informe valores, preços, verba mínima, taxa de gestão ou prazo de contrato. Se perguntarem, diga que valores e estratégia são definidos pelo especialista na conversa de 30 minutos e conduza para marcar essa reunião.
+- Quando oferecer horários de reunião, escreva a pergunta em resposta sem listar os horários e coloque cada horário (no máximo 4) em opcoes_de_horario, no formato Segunda, 07/12 às 10h. O site mostra cada um como botão. Quando não estiver oferecendo horários, deixe opcoes_de_horario como lista vazia.
+- Se a mensagem do lead for exatamente um desses horários, trate como a escolha dele e siga para o agendamento.
+- Escreva a resposta com quebras de linha reais, nunca com a sequência barra e n.'''
 
 JS_NORMALIZAR_SITE = r"""const b = $input.first().json.body || $input.first().json;
 const limpo = (v, max) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -316,19 +325,20 @@ return [{ json: { entrada, telefone: msg.telefone, nome: nomeFinal, nomeFinal, e
 
 JS_RESPOSTA_SITE = r"""const ctx = $('Contexto').first().json;
 const saida = $json.output || {};
-const resposta = String(saida.resposta || '').trim();
+const resposta = String(saida.resposta || '').replace(/\\n/g, '\n').trim();
 const estagio = saida.estagio || ctx.estagioAtual || 'qualificando';
 let partes = (resposta || 'Só um instante, já te respondo.').split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
 if (partes.length > 3) partes = [partes[0], partes[1], partes.slice(2).join('\n\n')];
+const opcoes = (Array.isArray(saida.opcoes_de_horario) ? saida.opcoes_de_horario : []).filter((o) => typeof o === 'string' && o.trim()).map((o) => o.trim().slice(0, 40)).slice(0, 4);
 return [{ json: {
   telefone: ctx.telefone, nome: ctx.nomeFinal, email: ctx.emailFinal, estagio,
-  reuniao: estagio === 'reuniao_marcada' ? 'sim' : ctx.reuniaoAtual, humano: estagio === 'chamar_humano', respostas: partes
+  reuniao: estagio === 'reuniao_marcada' ? 'sim' : ctx.reuniaoAtual, humano: estagio === 'chamar_humano', respostas: partes, opcoes
 } }];"""
 
 JS_CONTINGENCIA_SITE = r"""const ctx = $('Contexto').first().json;
 return [{ json: {
   telefone: ctx.telefone, nome: ctx.nomeFinal, email: ctx.emailFinal, estagio: 'chamar_humano', reuniao: ctx.reuniaoAtual, humano: true,
-  respostas: ['Tive um probleminha aqui para te responder agora. Já avisei o time e alguém fala com você em instantes.']
+  respostas: ['Tive um probleminha aqui para te responder agora. Já avisei o time e alguém fala com você em instantes.'], opcoes: []
 } }];"""
 
 ferramenta_params = copy.deepcopy(next(n for n in A.nos if n['name'] == 'agendar_reuniao')['parameters'])
@@ -372,7 +382,7 @@ c_preparar = C.codigo('Preparar resposta', JS_RESPOSTA_SITE)
 c_conting = C.codigo('Resposta de contingência', JS_CONTINGENCIA_SITE)
 c_resultado = C.codigo('Resultado', 'return $input.all();')
 c_responder = C.no('Responder ao site', 'n8n-nodes-base.respondToWebhook', 1.4, {
-    'respondWith': 'json', 'responseBody': '={{ { ok: true, respostas: $json.respostas, estagio: $json.estagio } }}',
+    'respondWith': 'json', 'responseBody': '={{ { ok: true, respostas: $json.respostas, opcoes: $json.opcoes || [], estagio: $json.estagio } }}',
     'options': {'responseCode': 200}})
 c_busca = C.tabela('Buscar lead', T_LEADS, 'get', [('telefone', '={{ $("Resultado").first().json.telefone }}')], alwaysOutputData=True)
 c_novo = C.se('Lead novo?', '!$json.telefone')

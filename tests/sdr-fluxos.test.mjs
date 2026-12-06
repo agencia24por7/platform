@@ -129,3 +129,30 @@ test('o formato de resposta não usa lista em type, que o Gemini recusa nas decl
     assert.deepEqual(achados, [])
   }
 })
+
+function prepararResposta(saida) {
+  const { chat } = gerar()
+  const codigo = no(chat, 'Preparar resposta').parameters.jsCode
+  const ctx = { telefone: '5581900000001', nomeFinal: 'Ana', emailFinal: 'ana@exemplo.com', estagioAtual: 'qualificando', reuniaoAtual: '' }
+  const executar = new Function('$', '$json', codigo)
+  return executar(() => ({ first: () => ({ json: ctx }) }), { output: saida })[0].json
+}
+
+test('chat do site devolve horários como opções, limitados a quatro e sem texto vazio', () => {
+  const r = prepararResposta({ resposta: 'Qual horário fica melhor?', estagio: 'interessado', opcoes_de_horario: ['Segunda, 07/12 às 10h', ' ', 'Segunda, 07/12 às 14h', 'c', 'd', 'e'] })
+  assert.deepEqual(r.opcoes, ['Segunda, 07/12 às 10h', 'Segunda, 07/12 às 14h', 'c', 'd'])
+  assert.deepEqual(prepararResposta({ resposta: 'Oi', estagio: 'novo' }).opcoes, [])
+})
+
+test('chat do site converte barra e n literal em quebra de linha real', () => {
+  const r = prepararResposta({ resposta: 'Primeira parte.\\n\\nSegunda parte.', estagio: 'novo' })
+  assert.deepEqual(r.respostas, ['Primeira parte.', 'Segunda parte.'])
+})
+
+test('chat do site responde com opcoes e o prompt do site proíbe citar valores', () => {
+  const { chat } = gerar()
+  assert.match(no(chat, 'Responder ao site').parameters.responseBody, /opcoes: \$json\.opcoes/)
+  const prompt = no(chat, 'Agente SDR').parameters.options.systemMessage
+  assert.match(prompt, /Nunca informe valores/)
+  assert.match(prompt, /opcoes_de_horario/)
+})
