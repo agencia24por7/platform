@@ -156,7 +156,8 @@ const texto = html
   .slice(0, 5000);
 return [{ json: { texto } }];"""
 
-JS_PLANEJAR = r"""const ETAPAS = @@ETAPAS@@;
+JS_PLANEJAR = r"""@@HASH@@
+const ETAPAS = @@ETAPAS@@;
 const NOMES = @@NOMES@@;
 const LIMITE = @@LIMITE@@;
 const cfg = $('Config').first().json;
@@ -255,15 +256,14 @@ for (const cid of new Set([...porContato.keys(), ...estado.keys()])) {
   } });
 }
 const bloqueados = new Set();
-for (const [cid, e] of estado) {
-  const g = porContato.get(cid);
-  if (e.descadastrado === 'sim' && g && g.email) bloqueados.add(g.email.toLowerCase());
+for (const e of estado.values()) {
+  if (e.descadastrado === 'sim' && e.email_hash) bloqueados.add(String(e.email_hash));
 }
 const prioridade = { mudou_fase: 0, primeiro: 1, ciclo: 2 };
 candidatos.sort((a, b) => prioridade[a.json.motivo] - prioridade[b.json.motivo]);
 const vistos = new Set();
 const unicos = candidatos.filter((c) => {
-  const chave = c.json.email.toLowerCase();
+  const chave = hashEmail(c.json.email.toLowerCase());
   if (bloqueados.has(chave) || vistos.has(chave)) return false;
   vistos.add(chave);
   return true;
@@ -275,10 +275,25 @@ const falhou = Boolean($json.error) || typeof $json.resultSizeEstimate !== 'numb
 const mensagem = ($json.messages || [])[0];
 return { json: { ...base, falhou, respondeu: !falhou && $json.resultSizeEstimate > 0, msgId: mensagem ? String(mensagem.id) : '' } };"""
 
-JS_TRATAR_RESPOSTA = r"""const base = $('Avaliar resposta').item.json;
+JS_HASH = r"""const hashEmail = (s) => {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+};"""
+
+JS_TRATAR_RESPOSTA = r"""@@HASH@@
+const base = $('Avaliar resposta').item.json;
 const trecho = String($json.snippet || '').slice(0, 90);
-const sair = /\b(sair|saia|parar|pare|chega|stop|tire)\b|\b(descadastr|remov|cancel|unsubscribe|exclu|retir)|n[ãa]o (quero|tenho interesse)|sem interesse/i.test(trecho);
-return { json: { ...base, tipoEvento: sair ? 'descadastro' : 'resposta', descadastrado: sair ? 'sim' : (base.descadastrado || ''), respondeuEm: new Date().toISOString() } };"""
+const ilegivel = Boolean($json.error) || trecho.trim() === '';
+const sair = ilegivel || /\b(sair|saia|parar|pare|chega|stop|tire)\b|\b(descadastr|remov|cancel|unsubscribe|exclu|retir)|n[ãa]o (quero|tenho interesse)|sem interesse/i.test(trecho);
+return { json: { ...base, ilegivel, tipoEvento: sair ? 'descadastro' : 'resposta', descadastrado: sair ? 'sim' : (base.descadastrado || ''), emailHash: sair ? hashEmail(String(base.email).toLowerCase()) : '', respondeuEm: new Date().toISOString() } };"""
 
 JS_PREPARAR_REDATOR = r"""const c = $json;
 const site = String($('Texto do site').first().json.texto || '');
@@ -416,6 +431,7 @@ def gmail_api(F, nome, caminho, query=None):
 
 
 def preencher(js, **valores):
+    js = js.replace('@@HASH@@', JS_HASH)
     for chave, valor in valores.items():
         js = js.replace('@@' + chave + '@@', json.dumps(valor, ensure_ascii=False))
     return js
@@ -465,9 +481,10 @@ R.cadeia(consulta, avaliar, respondeu)
 R.ligar(respondeu, verificacao, 1)
 
 conteudo = gmail_api(R, 'Gmail · conteúdo da resposta', '/{{ $json.msgId }}', [('format', 'minimal')])
-tratar = R.codigo_item('Tratar resposta', JS_TRATAR_RESPOSTA)
+tratar = R.codigo_item('Tratar resposta', preencher(JS_TRATAR_RESPOSTA))
 estado_resp = R.tabela('Estado · resposta', T_ESTADO, 'upsert', [('contato_id', '={{ $json.contato_id }}')], [
-    ('contato_id', '={{ $json.contato_id }}'), ('respondeu_em', '={{ $json.respondeuEm }}'), ('descadastrado', '={{ $json.descadastrado }}')])
+    ('contato_id', '={{ $json.contato_id }}'), ('respondeu_em', '={{ $json.respondeuEm }}'), ('descadastrado', '={{ $json.descadastrado }}'),
+    ('email_hash', '={{ $json.emailHash }}')])
 evento_resp = R.tabela('Evento · resposta', T_EVENTOS, 'insert', colunas=[
     ('data', '={{ new Date().toISOString() }}'), ('contato_id', '={{ $("Tratar resposta").item.json.contato_id }}'),
     ('tipo', '={{ $("Tratar resposta").item.json.tipoEvento }}'), ('fase', '={{ $("Tratar resposta").item.json.etapaPrincipal }}'),
@@ -476,7 +493,7 @@ aviso = R.no('Avisar o time', 'n8n-nodes-base.gmail', 2.1, {
     'resource': 'message', 'operation': 'send', 'sendTo': EQUIPE_EMAIL,
     'subject': '=[Régua] {{ $("Tratar resposta").item.json.tipoEvento === "descadastro" ? "Pedido de saída" : "Contato respondeu" }}',
     'emailType': 'text',
-    'message': '=Um contato respondeu ao e-mail da régua de nutrição.\nTipo: {{ $("Tratar resposta").item.json.tipoEvento }}\nEtapa: {{ $("Tratar resposta").item.json.etapaPrincipal }}\nContato no RD: https://crm.rdstation.com/app/contacts/{{ $("Tratar resposta").item.json.contato_id }}\n{{ $("Tratar resposta").item.json.tipoEvento === "descadastro" ? "A régua foi parada para esse contato." : "A régua fica em pausa para esse contato até a próxima mudança de fase." }}',
+    'message': '=Um contato respondeu ao e-mail da régua de nutrição.\nTipo: {{ $("Tratar resposta").item.json.tipoEvento }}\nEtapa: {{ $("Tratar resposta").item.json.etapaPrincipal }}\nContato no RD: https://crm.rdstation.com/app/contacts/{{ $("Tratar resposta").item.json.contato_id }}\n{{ $("Tratar resposta").item.json.ilegivel ? "Não foi possível ler a resposta; a régua foi parada por segurança. Revise e, se for o caso, libere a linha em regua_estado." : $("Tratar resposta").item.json.tipoEvento === "descadastro" ? "A régua foi parada para esse contato." : "A régua fica em pausa para esse contato até a próxima mudança de fase." }}',
     'options': {'appendAttribution': False}}, cred=CRED['gmail'])
 R.ligar(respondeu, conteudo, 0)
 R.cadeia(conteudo, tratar, estado_resp, evento_resp, aviso)

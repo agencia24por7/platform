@@ -31,7 +31,8 @@ O RD guarda 29 negociações abertas, 0 ganhas e 0 perdidas, num funil único (F
 - **Resposta é detectada pela caixa do Gmail da credencial**, pelo remetente. Resposta vinda de outro endereço do mesmo lead não é vista.
 - **Duas negociações do mesmo contato em empresas diferentes** recebem o mesmo e-mail, no contexto da mais avançada.
 - Execuções com sucesso não são salvas (padrão da agência): o histórico é o `regua_eventos`.
-- **Descadastro por endereço é parcial:** o fluxo bloqueia o e-mail de quem pediu para sair e deduplica por endereço, mas só enxerga o endereço de contatos que ainda têm negociação aberta; o estado guarda só ids, sem e-mail.
+- **Descadastro vale pelo endereço:** ao pedir para sair, o estado guarda um hash não criptográfico do e-mail em minúsculas (`email_hash`, sem o endereço) e o fluxo bloqueia qualquer contato com esse endereço, mesmo duplicado no RD e mesmo sem negociação aberta. É pseudonimização, não segredo: quem conhece o endereço consegue calcular o hash.
+- **Resposta ilegível para a régua:** se a leitura da resposta falhar ou vier vazia, o contato é tratado como pedido de saída e o time é avisado para revisar.
 - **Bounce não para a régua:** endereço que devolve erro continua na cadência. Mitigação futura: consultar `mailer-daemon` no Gmail.
 - **Resposta por outro endereço** do mesmo lead não é vista; a detecção de pedido de saída olha só a mensagem mais recente e os primeiros 90 caracteres, e erra para o lado de parar a régua (por exemplo "me remover" no começo da resposta).
 

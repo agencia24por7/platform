@@ -158,8 +158,24 @@ test('contatos duplicados com o mesmo e-mail recebem um só e-mail, e o descadas
   const mesmo = (id) => ({ _id: id, name: 'Ana', emails: [{ email: 'ana@exemplo.com' }] })
   const d = [negociacao('d1', ETAPA.feito, [mesmo('c1')]), negociacao('d2', ETAPA.entrar, [mesmo('c2')])]
   assert.equal(planejar({ deals: d }).filter((i) => i.acao === 'avaliar').length, 1)
-  const saiu = [{ contato_id: 'c1', descadastrado: 'sim', fases: '', toques: '1' }]
-  assert.equal(planejar({ deals: d.map((x, i) => (i === 0 ? x : x)), estado: saiu }).filter((i) => i.acao === 'avaliar').length, 0)
+  const hash = rodar('Tratar resposta', { 'Avaliar resposta': { contato_id: 'c0', email: 'ANA@exemplo.com', descadastrado: '' } }, { snippet: 'SAIR' }).json.emailHash
+  assert.ok(hash.length > 5)
+  const saiu = [{ contato_id: 'c0', descadastrado: 'sim', email_hash: hash, fases: '', toques: '1' }]
+  assert.equal(planejar({ deals: d, estado: saiu }).filter((i) => i.acao === 'avaliar').length, 0)
+  const outro = [negociacao('d3', ETAPA.entrar, [contato('c3')])]
+  assert.equal(planejar({ deals: outro, estado: saiu }).filter((i) => i.acao === 'avaliar').length, 1)
+})
+
+test('resposta ilegível ou sem texto para a régua de vez, e o hash do endereço só é gravado no pedido de saída', () => {
+  const tratar = (corpo) => rodar('Tratar resposta', { 'Avaliar resposta': { contato_id: 'c1', email: 'a@e.com', descadastrado: '' } }, corpo).json
+  assert.equal(tratar({ error: { message: '500' } }).tipoEvento, 'descadastro')
+  assert.equal(tratar({ error: { message: '500' } }).ilegivel, true)
+  assert.equal(tratar({ snippet: '' }).descadastrado, 'sim')
+  assert.equal(tratar({ snippet: 'Vamos conversar sim' }).emailHash, '')
+  assert.notEqual(tratar({ snippet: 'sair' }).emailHash, '')
+  assert.equal(tratar({ snippet: 'sair' }).emailHash, tratar({ snippet: 'parar' }).emailHash)
+  assert.match(no('Avisar o time').parameters.message, /não foi possível ler a resposta/i)
+  assert.ok(no('Estado · resposta').parameters.columns.value.email_hash)
 })
 
 test('depois de uma resposta, a consulta só olha mensagens novas e a fase que muda não repete o aviso', () => {
