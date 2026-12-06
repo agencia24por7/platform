@@ -310,7 +310,7 @@
       ],
       "parameters": {
         "schemaType": "manual",
-        "inputSchema": "{\"type\": \"object\", \"properties\": {\"resposta\": {\"type\": \"string\", \"description\": \"Texto que o lead vai receber no WhatsApp\"}, \"estagio\": {\"type\": \"string\", \"enum\": [\"novo\", \"qualificando\", \"interessado\", \"aguardando_email\", \"reuniao_marcada\", \"sem_interesse\", \"chamar_humano\"]}, \"email_do_lead\": {\"type\": \"string\", \"description\": \"E-mail do lead, se já souber; string vazia se não souber\"}}, \"required\": [\"resposta\", \"estagio\"]}",
+        "inputSchema": "{\"type\": \"object\", \"properties\": {\"resposta\": {\"type\": \"string\", \"description\": \"Texto que o lead vai receber no WhatsApp\"}, \"estagio\": {\"type\": \"string\", \"enum\": [\"novo\", \"qualificando\", \"interessado\", \"aguardando_email\", \"reuniao_marcada\", \"sem_interesse\", \"chamar_humano\"]}, \"email_do_lead\": {\"type\": \"string\", \"description\": \"E-mail do lead, se já souber; string vazia se não souber\"}, \"opcoes_de_horario\": {\"type\": \"array\", \"items\": {\"type\": \"string\"}, \"description\": \"Horários de reunião oferecidos agora, um por item, como Segunda, 07/12 às 10h; lista vazia se não estiver oferecendo horários\"}}, \"required\": [\"resposta\", \"estagio\"]}",
         "autoFix": true
       }
     },
@@ -425,7 +425,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const ctx = $('Contexto').first().json;\nconst saida = $json.output || {};\nconst resposta = String(saida.resposta || '').trim();\nconst estagio = saida.estagio || ctx.estagioAtual || 'qualificando';\nconst email = saida.email_do_lead && /^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(saida.email_do_lead) ? saida.email_do_lead : ctx.emailAtual;\nconst base = {\n  telefone: ctx.telefone, nome: ctx.nome,\n  estagio, email: email || '', reuniao: estagio === 'reuniao_marcada' ? 'sim' : ctx.reuniaoAtual,\n  humano: estagio === 'chamar_humano'\n};\nlet partes = (resposta || 'Só um instante, já te respondo.').split(/\\n\\s*\\n/).map((p) => p.trim()).filter(Boolean);\nif (partes.length > 3) partes = [partes[0], partes[1], partes.slice(2).join('\\n\\n')];\nreturn partes.map((parte) => ({ json: { ...base, resposta: parte } }));"
+        "jsCode": "const ctx = $('Contexto').first().json;\nconst saida = $json.output || {};\nconst resposta = String(saida.resposta || '').replace(/\\\\n/g, '\\n').trim();\nconst estagio = saida.estagio || ctx.estagioAtual || 'qualificando';\nconst email =saida.email_do_lead && /^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(saida.email_do_lead) ? saida.email_do_lead : ctx.emailAtual;\nconst base = {\n  telefone: ctx.telefone, nome: ctx.nome,\n  estagio, email: email || '', reuniao: estagio === 'reuniao_marcada' ? 'sim' : ctx.reuniaoAtual,\n  humano: estagio === 'chamar_humano'\n};\nlet partes = (resposta || 'Só um instante, já te respondo.').split(/\\n\\s*\\n/).map((p) => p.trim()).filter(Boolean);\nif (partes.length > 3) partes = [partes[0], partes[1], partes.slice(2).join('\\n\\n')];\nreturn partes.map((parte) => ({ json: { ...base, resposta: parte } }));"
       }
     },
     {
