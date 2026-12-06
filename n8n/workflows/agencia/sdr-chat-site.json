@@ -44,7 +44,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const b = $input.first().json.body || $input.first().json;\nconst limpo = (v, max) => String(v == null ? '' : v).replace(/[\\u0000-\\u001f\\u007f]/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, max);\nlet d = String(b.whatsapp || '').replace(/\\D/g, '').replace(/^0+/, '');\nif (d.length === 10 || d.length === 11) d = '55' + d;\nif (d.length === 12 && d.startsWith('55') && /^[6-9]/.test(d.slice(4))) d = d.slice(0, 4) + '9' + d.slice(4);\nconst sessao = String(b.sessao || '');\nconst email = limpo(b.email, 120).toLowerCase();\nconst mensagem = limpo(b.mensagem, 1000);\nconst nome = limpo(b.nome, 80);\nlet invalido = '';\nif (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(sessao)) invalido = 'sessao';\nelse if (!/^55\\d{10,11}$/.test(d)) invalido = 'whatsapp';\nelse if (!/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(email)) invalido = 'email';\nelse if (nome.length < 2) invalido = 'nome';\nelse if (!mensagem) invalido = 'mensagem';\nreturn [{ json: { invalido, telefone: d, nome, email, sessao, mensagem, primeira: b.primeira === true } }];"
+        "jsCode": "const b = $input.first().json.body || $input.first().json;\nconst limpo = (v, max) => String(v == null ? '' : v).replace(/[\\u0000-\\u001f\\u007f]/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, max);\nlet d = String(b.whatsapp || '').replace(/\\D/g, '').replace(/^0+/, '');\nif (d.length === 10 || d.length === 11) d = '55' + d;\nif (d.length === 12 && d.startsWith('55') && /^[6-9]/.test(d.slice(4))) d = d.slice(0, 4) + '9' + d.slice(4);\nconst sessao = String(b.sessao || '');\nconst email = limpo(b.email, 120).toLowerCase();\nconst mensagem = limpo(b.mensagem, 1000);\nconst nome = limpo(String(b.nome == null ? '' : b.nome).replace(/[^\\p{L} '-]/gu, ''), 80);\nlet invalido = '';\nif (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(sessao)) invalido = 'sessao';\nelse if (!/^55\\d{10,11}$/.test(d)) invalido = 'whatsapp';\nelse if (!/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(email)) invalido = 'email';\nelse if (nome.length < 2) invalido = 'nome';\nelse if (!mensagem) invalido = 'mensagem';\nreturn [{ json: { invalido, telefone: d, nome, email, sessao, mensagem, primeira: b.primeira === true } }];"
       }
     },
     {
@@ -213,7 +213,7 @@
           "value": {
             "telefone": "={{ $(\"Normalizar\").first().json.telefone }}",
             "nome": "={{ $(\"Contexto\").first().json.nome }}",
-            "email": "={{ $fromAI('email', 'E-mail do lead', 'string') }}",
+            "email": "={{ $(\"Normalizar\").first().json.email }}",
             "inicio_iso": "={{ $fromAI('inicio_iso', 'Data e hora de início em ISO 8601 com fuso -03:00, ex. 2026-12-10T14:00:00-03:00', 'string') }}",
             "resumo": "={{ $fromAI('resumo', 'Resumo de uma linha do que será conversado', 'string') }}",
             "canal": "site",

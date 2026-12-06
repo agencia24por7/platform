@@ -292,7 +292,7 @@ if (d.length === 12 && d.startsWith('55') && /^[6-9]/.test(d.slice(4))) d = d.sl
 const sessao = String(b.sessao || '');
 const email = limpo(b.email, 120).toLowerCase();
 const mensagem = limpo(b.mensagem, 1000);
-const nome = limpo(b.nome, 80);
+const nome = limpo(String(b.nome == null ? '' : b.nome).replace(/[^\p{L} '-]/gu, ''), 80);
 let invalido = '';
 if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(sessao)) invalido = 'sessao';
 else if (!/^55\d{10,11}$/.test(d)) invalido = 'whatsapp';
@@ -332,6 +332,7 @@ return [{ json: {
 } }];"""
 
 ferramenta_params = copy.deepcopy(next(n for n in A.nos if n['name'] == 'agendar_reuniao')['parameters'])
+ferramenta_params['workflowInputs']['value']['email'] = '={{ $("Normalizar").first().json.email }}'
 ferramenta_params['workflowInputs']['value']['canal'] = 'site'
 ferramenta_params['workflowInputs']['value']['sessao'] = '={{ $("Normalizar").first().json.sessao }}'
 C = Fluxo()
@@ -409,6 +410,7 @@ cfgb = B.codigo('Config', JS_CONFIG)
 JS_VALIDAR = """const e = $('Pedido do agente').first().json;
 const recusa = (mensagem) => [{ json: { ok: false, mensagem } }];
 if (!/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(String(e.email || ''))) return recusa('E-mail inválido. Peça o e-mail correto ao lead.');
+if (!/^55\\d{10,11}$/.test(String(e.telefone || ''))) return recusa('Telefone inválido.');
 const inicio = new Date(e.inicio_iso);
 if (Number.isNaN(inicio.getTime())) return recusa('Data e hora inválidas. Peça ao lead um dia e horário específicos.');
 const agora = Date.now();
