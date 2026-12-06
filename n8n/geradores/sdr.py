@@ -244,6 +244,7 @@ A.ligar(ctx, agente)
 A.ligar(modelo, agente, 0, 'ai_languageModel')
 A.ligar(memoria, agente, 0, 'ai_memory')
 A.ligar(parser, agente, 0, 'ai_outputParser')
+A.ligar(modelo, parser, 0, 'ai_languageModel')
 A.ligar(ferramenta, agente, 0, 'ai_tool')
 
 preparar = A.codigo('Preparar resposta', JS_RESPOSTA)

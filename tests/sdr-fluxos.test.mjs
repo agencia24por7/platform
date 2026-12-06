@@ -45,3 +45,13 @@ test('agendamento só segue com e-mail dito pelo lead, limite diário e texto re
   }
   assert.equal(no(agendar, 'Todas as reuniões').parameters.returnAll, true)
 })
+
+test('o parser de saída com correção automática tem o modelo de linguagem ligado', () => {
+  const fluxo = gerar().atendimento
+  const parser = no(fluxo, 'Formato da resposta')
+  assert.equal(parser.parameters.autoFix, true)
+  const modelos = Object.entries(fluxo.connections)
+    .filter(([, saidas]) => (saidas.ai_languageModel ?? []).flat().some((destino) => destino.node === 'Formato da resposta'))
+    .map(([origem]) => origem)
+  assert.equal(modelos.length, 1)
+})
