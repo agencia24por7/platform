@@ -179,7 +179,7 @@ function rodar(fluxo, nomeNo, nos, entradas = [{ json: {} }]) {
 }
 
 const ETAPA = { semContato: '6aab79e3731f130028c05cbb', contatoFeito: '6aab79e3731f130028c05cbc', apresentacao: '6aab79e3731f130028c05cbe', proposta: '6aab79e3731f130028c05cbf' }
-const FONTE = { wa: '6aab79e3731f130028c05caf', site: '6aab79e3731f130028c05cae' }
+const FONTE = { wa: '6b15d8f35e782f001d2d8688', site: '6b15d8f35e782f001d2d8688' }
 const dadosRd = { telefone: '5581991412770', nome: 'Ana Souza', email: 'a@e.com' }
 
 test('reencontro no site e no WhatsApp: só sabe que existe, usa o nome digitado ou do perfil, e o site só na primeira mensagem', () => {
@@ -314,4 +314,12 @@ test('agendamento aceita início de 09:00 a 21:00 em dia útil e recusa fora dis
   assert.equal(validar(futuro(8, 30)).ok, false)
   assert.equal(validar(futuro(10, 15)).ok, false)
   assert.equal(validar(futuro(10, 0, 6)).ok, false)
+})
+
+test('pergunta sobre o período ganha os botões Manhã, Tarde e Noite mesmo que o modelo não preencha as opções', () => {
+  const r = prepararResposta({ resposta: 'Ótimo!\n\nQual período do dia fica melhor para você?', estagio: 'interessado', opcoes_de_horario: [] })
+  assert.deepEqual(r.opcoes, ['Manhã', 'Tarde', 'Noite'])
+  assert.deepEqual(prepararResposta({ resposta: 'Qual período fica melhor?', estagio: 'interessado', opcoes_de_horario: ['Segunda, 07/12 às 10h'] }).opcoes, ['Segunda, 07/12 às 10h'])
+  assert.deepEqual(prepararResposta({ resposta: 'Esse período é bom para anúncios.', estagio: 'novo' }).opcoes, [])
+  assert.deepEqual(prepararResposta({ resposta: 'Oi, tudo bem?', estagio: 'novo' }).opcoes, [])
 })
