@@ -178,7 +178,7 @@ function rodar(fluxo, nomeNo, nos, entradas = [{ json: {} }]) {
   return new Function('$', '$json', '$input', codigo)(mock, entradas[0].json, { first: () => entradas[0], all: () => entradas })
 }
 
-const ETAPA = { semContato: '6aab79e3731f130028c05cbb', contatoFeito: '6aab79e3731f130028c05cbc', interesse: '6aab79e3731f130028c05cbd', apresentacao: '6aab79e3731f130028c05cbe', proposta: '6aab79e3731f130028c05cbf' }
+const ETAPA = { semContato: '6aab79e3731f130028c05cbb', contatoFeito: '6aab79e3731f130028c05cbc', apresentacao: '6aab79e3731f130028c05cbe', proposta: '6aab79e3731f130028c05cbf' }
 const FONTE = { wa: '6aab79e3731f130028c05caf', site: '6aab79e3731f130028c05cae' }
 const dadosRd = { telefone: '5581991412770', nome: 'Ana Souza', email: 'a@e.com' }
 
@@ -229,8 +229,8 @@ test('RD: plano cria com a fonte do canal, respeita o teto do modelo e nunca mex
   const wa = { ...dadosRd, canal: 'wa', estagio: 'interessado', teto: 'interessado' }
   const criaWa = plano(atendimento, wa, { conhecido: false })
   assert.equal(criaWa.corpoCriar.deal_source._id, FONTE.wa)
-  assert.equal(criaWa.corpoCriar.deal.deal_stage_id, ETAPA.interesse)
-  assert.equal(plano(atendimento, { ...wa, estagio: 'reuniao_marcada' }, { conhecido: false }).corpoCriar.deal.deal_stage_id, ETAPA.interesse)
+  assert.equal(criaWa.corpoCriar.deal.deal_stage_id, ETAPA.contatoFeito)
+  assert.equal(plano(atendimento, { ...wa, estagio: 'reuniao_marcada' }, { conhecido: false }).corpoCriar.deal.deal_stage_id, ETAPA.contatoFeito)
   assert.equal(plano(chat, { ...site, estagio: 'chamar_humano' }, { conhecido: false }).corpoCriar.deal.deal_stage_id, ETAPA.semContato)
   const id = 'aaaaaaaaaaaaaaaaaaaaaaaa'
   assert.equal(plano(atendimento, wa, { conhecido: true, dealId: id }).acao, 'avaliar')
@@ -250,13 +250,13 @@ test('RD: só avança a negociação nas quatro etapas do SDR e anota quando o l
   const { atendimento } = gerar()
   const decidir = (atual, alvo, estagio, extra = {}, anterior = '') => rodar(atendimento, 'RD · decidir', { 'RD · plano': { alvo, dealId: 'd1', estagio, anterior } }, [{ json: { deal_stage: { _id: atual }, ...extra } }])[0].json
   assert.equal(decidir(ETAPA.contatoFeito, ETAPA.apresentacao, 'reuniao_marcada').mover, true)
-  assert.equal(decidir(ETAPA.apresentacao, ETAPA.interesse, 'interessado').mover, false)
+  assert.equal(decidir(ETAPA.apresentacao, ETAPA.contatoFeito, 'interessado').mover, false)
   assert.equal(decidir(ETAPA.apresentacao, ETAPA.apresentacao, 'reuniao_marcada').mover, false)
   assert.equal(decidir(ETAPA.proposta, ETAPA.apresentacao, 'reuniao_marcada').mover, false)
   assert.equal(decidir('6b15c677dc4279001f56017a', ETAPA.apresentacao, 'reuniao_marcada').mover, false)
   assert.equal(decidir(ETAPA.semContato, '', 'chamar_humano').mover, false)
   assert.equal(decidir(ETAPA.semContato, '', 'sem_interesse').nota, true)
-  assert.equal(decidir(ETAPA.semContato, ETAPA.interesse, 'interessado').nota, false)
+  assert.equal(decidir(ETAPA.semContato, ETAPA.contatoFeito, 'interessado').nota, false)
   assert.equal(decidir(ETAPA.proposta, '', 'sem_interesse').nota, false)
   assert.equal(decidir(ETAPA.semContato, '', 'sem_interesse', {}, 'sem_interesse').nota, false)
   assert.equal(decidir(ETAPA.semContato, ETAPA.apresentacao, 'reuniao_marcada', { closed_at: '2026-01-01' }).mover, false)
@@ -278,4 +278,40 @@ test('RD: os três fluxos usam a mesma sincronização e o agendamento não cria
       assert.equal(n.credentials.httpQueryAuth.id, 'cmhYT19a3Pk9teQi', n.name)
     }
   }
+})
+
+test('agendamento pergunta o período e oferece 4 horários; só o site usa botões para períodos e horários', () => {
+  const { chat, atendimento } = gerar()
+  const site = no(chat, 'Agente SDR').parameters.options.systemMessage
+  const wa = no(atendimento, 'Agente SDR').parameters.options.systemMessage
+  for (const prompt of [site, wa]) {
+    assert.match(prompt, /primeiro pergunte o melhor período/)
+    assert.match(prompt, /ofereça 4 horários/)
+    assert.match(prompt, /sugerir um horário que não está nas opções/)
+    assert.match(prompt, /esse horário não está livre/)
+    assert.match(prompt, /noite das 18:00 às 21:00/)
+    assert.match(prompt, /o último começa às 21:00/)
+  }
+  assert.match(site, /Manhã, Tarde e Noite em opcoes_de_horario/)
+  assert.doesNotMatch(wa, /opcoes_de_horario, no formato/)
+  const esquema = JSON.parse(no(chat, 'Formato da resposta').parameters.inputSchema)
+  assert.match(esquema.properties.opcoes_de_horario.description, /Manhã, Tarde e Noite/)
+})
+
+test('agendamento aceita início de 09:00 a 21:00 em dia útil e recusa fora disso', () => {
+  const { agendar } = gerar()
+  const validar = (iso) => rodar(agendar, 'Validar pedido', { 'Pedido do agente': { email: 'a@e.com', telefone: '5581991412770', inicio_iso: iso, nome: 'Ana', resumo: 'x', canal: 'site' } })[0].json
+  const futuro = (hora, minuto, dia = 3) => {
+    const d = new Date(Date.now() + 5 * 24 * 3600 * 1000)
+    while (d.getUTCDay() !== dia) d.setUTCDate(d.getUTCDate() + 1)
+    return `${d.toISOString().slice(0, 10)}T${String(hora).padStart(2, '0')}:${String(minuto).padStart(2, '0')}:00-03:00`
+  }
+  assert.equal(validar(futuro(9, 0)).ok, true)
+  assert.equal(validar(futuro(20, 30)).ok, true)
+  assert.equal(validar(futuro(21, 0)).ok, true)
+  assert.equal(validar(futuro(21, 30)).ok, false)
+  assert.equal(validar(futuro(22, 0)).ok, false)
+  assert.equal(validar(futuro(8, 30)).ok, false)
+  assert.equal(validar(futuro(10, 15)).ok, false)
+  assert.equal(validar(futuro(10, 0, 6)).ok, false)
 })
