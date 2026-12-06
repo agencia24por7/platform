@@ -287,6 +287,8 @@ test('agendamento pergunta o período e oferece 4 horários; só o site usa bot�
   for (const prompt of [site, wa]) {
     assert.match(prompt, /primeiro pergunte o melhor período/)
     assert.match(prompt, /ofereça 4 horários/)
+    assert.match(prompt, /sugerir um horário que não está nas opções/)
+    assert.match(prompt, /esse horário não está livre/)
     assert.match(prompt, /noite das 18:00 às 21:00/)
     assert.match(prompt, /o último começa às 21:00/)
   }
