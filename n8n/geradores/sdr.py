@@ -179,6 +179,7 @@ const entrada = [
   `E-mail já coletado: ${email || 'nenhum'}`,
   `Estágio atual: ${estagio}`,
   `Reunião já marcada: ${reuniao ? 'sim' : 'não'}`,
+  ...(lead.telefone ? ['Lead já conhecido da agência: sim. Se a memória desta conversa ainda não tiver mensagens anteriores, cumprimente como quem reencontra a pessoa (por exemplo: que bom te ver de novo, <primeiro nome>) e siga normalmente. Nunca revele dados, estágio nem conversas de outro canal.'] : []),
   `Mensagem do lead (responda a ela): ${msg.mensagem}`
 ].join('\\n');
 return [{ json: { entrada, telefone: msg.telefone, nome, emailAtual: email, estagioAtual: estagio, reuniaoAtual: reuniao ? 'sim' : '' } }];"""
@@ -317,12 +318,15 @@ return [{ json: { invalido, telefone: d, nome, email, sessao, mensagem, primeira
 JS_CONTEXTO_SITE = r"""const msg = $('Normalizar').first().json;
 const nomeFinal = msg.nome;
 const emailFinal = msg.email;
+const leadConhecido = Boolean(($('Buscar lead').first().json || {}).telefone);
+const primeiroNome = nomeFinal.split(' ')[0];
 const texto = msg.primeira ? msg.mensagem + ' (meu e-mail: ' + msg.email + ')' : msg.mensagem;
 const entrada = [
   `Dados do lead: nome ${nomeFinal} | WhatsApp ${msg.telefone}`,
   `E-mail já coletado: ${emailFinal}`,
   `Estágio atual: novo`,
   `Reunião já marcada: não`,
+  ...(leadConhecido ? ['Lead já conhecido da agência: sim. Se a memória desta conversa ainda não tiver mensagens anteriores, cumprimente como quem reencontra a pessoa (por exemplo: que bom te ver de novo, ' + primeiroNome + ') e siga normalmente. Nunca revele dados, estágio nem conversas de outro canal.'] : []),
   `Mensagem do lead (responda a ela): ${texto}`
 ].join('\n');
 return [{ json: { entrada, telefone: msg.telefone, nome: nomeFinal, nomeFinal, emailFinal, estagioAtual: 'novo', reuniaoAtual: '' } }];"""
@@ -360,7 +364,9 @@ c_recusa = C.no('Recusar pedido', 'n8n-nodes-base.respondToWebhook', 1.4, {
     'respondWith': 'json', 'responseBody': '={{ { ok: false, erro: $json.invalido } }}', 'options': {'responseCode': 400}})
 c_ctx = C.codigo('Contexto', JS_CONTEXTO_SITE)
 C.cadeia(c_gatilho, c_norm, c_valida)
-C.ligar(c_valida, c_ctx, 0)
+c_busca = C.tabela('Buscar lead', T_LEADS, 'get', [('telefone', '={{ $("Normalizar").first().json.telefone }}')], alwaysOutputData=True)
+C.ligar(c_valida, c_busca, 0)
+C.ligar(c_busca, c_ctx)
 C.ligar(c_valida, c_recusa, 1)
 
 c_agente = C.no('Agente SDR', '@n8n/n8n-nodes-langchain.agent', 3.1, {
@@ -388,8 +394,7 @@ c_resultado = C.codigo('Resultado', 'return $input.all();')
 c_responder = C.no('Responder ao site', 'n8n-nodes-base.respondToWebhook', 1.4, {
     'respondWith': 'json', 'responseBody': '={{ { ok: true, respostas: $json.respostas, opcoes: $json.opcoes || [], estagio: $json.estagio } }}',
     'options': {'responseCode': 200}})
-c_busca = C.tabela('Buscar lead', T_LEADS, 'get', [('telefone', '={{ $("Resultado").first().json.telefone }}')], alwaysOutputData=True)
-c_novo = C.se('Lead novo?', '!$json.telefone')
+c_novo = C.se('Lead novo?', '!$("Buscar lead").first().json.telefone')
 c_criar = C.tabela('Criar lead', T_LEADS, 'insert', colunas=[
     ('telefone', '={{ $("Resultado").first().json.telefone }}'), ('nome', '={{ $("Resultado").first().json.nome }}'),
     ('email', '={{ $("Resultado").first().json.email }}'), ('estagio', 'novo'),
@@ -408,7 +413,7 @@ C.ligar(c_conting, c_resultado)
 for _n in C.nos:
     if _n['name'] in (c_resultado, c_busca, c_criar, c_humano, c_aviso):
         _n['executeOnce'] = True
-C.cadeia(c_resultado, c_responder, c_busca, c_novo)
+C.cadeia(c_resultado, c_responder, c_novo)
 C.ligar(c_novo, c_criar, 0)
 C.ligar(c_novo, c_humano, 1)
 C.ligar(c_criar, c_humano)
