@@ -21,6 +21,9 @@ GMAIL_API = 'https://gmail.googleapis.com/gmail/v1/users/me/messages'
 SITE_URL = 'https://www.agencia24por7.com/'
 BANNER_URL = 'https://www.agencia24por7.com/assets/og-24por7.jpg'
 WHATSAPP_URL = 'https://wa.me/5581992944339'
+CAMPO_OPTOUT_RD = '6b15e58df9a038001d6fb92d'
+CAMINHO_SAIDA = 'regua-sair-7c2e9a41b5'
+SAIDA_URL = 'https://n8n.agencia24por7.com/webhook/' + CAMINHO_SAIDA
 LIMITE_DIARIO = 60
 
 ETAPAS = ['6aab79e3731f130028c05cbb', '6aab79e3731f130028c05cbc', '6aab79e3731f130028c05cbe', '6aab79e3731f130028c05cbf']
@@ -176,7 +179,7 @@ const idDe = (d) => String(d._id || d.id || '');
 if (cfg.modo === 'teste') {
   const desde = Math.floor(agora.getTime() / 1000);
   const n = (id, i) => ({ id, etapaId: ETAPAS[i], etapa: NOMES[ETAPAS[i]] });
-  const base = { acao: 'avaliar', email: cfg.emailTeste, nome: 'Bruno', desde, motivo: 'teste', modo: 'teste', respondeu_em: '', descadastrado: '' };
+  const base = { acao: 'avaliar', email: cfg.emailTeste, nome: 'Bruno', desde, motivo: 'teste', modo: 'teste', respondeu_em: '', descadastrado: '', tokenSaida: '' };
   const itens = [
     { contato_id: 'teste-1', toque: 1, negociacoes: [n('teste-a', 0)] },
     { contato_id: 'teste-2', toque: 2, negociacoes: [n('teste-b', 1), n('teste-c', 2)] },
@@ -250,7 +253,7 @@ for (const cid of new Set([...porContato.keys(), ...estado.keys()])) {
   const principal = [...g.negociacoes].sort((a, b) => ETAPAS.indexOf(b.etapaId) - ETAPAS.indexOf(a.etapaId))[0];
   candidatos.push({ json: {
     acao: 'avaliar', modo: 'producao', contato_id: cid, email: g.email, nome: g.nome, negociacoes: g.negociacoes,
-    etapaPrincipal: principal.etapa, toque: (Number(e && e.toques) || 0) + 1, motivo, fasesAtual,
+    etapaPrincipal: principal.etapa, toque: (Number(e && e.toques) || 0) + 1, motivo, fasesAtual, tokenSaida: (e && e.token_saida) || '',
     desde: Math.floor(Math.max(e && e.ultimo_envio ? Date.parse(e.ultimo_envio) : agora.getTime(), e && e.respondeu_em ? Date.parse(e.respondeu_em) : 0) / 1000),
     respondeu_em: (e && e.respondeu_em) || '', descadastrado: '',
   } });
@@ -293,9 +296,10 @@ const base = $('Avaliar resposta').item.json;
 const trecho = String($json.snippet || '').slice(0, 90);
 const ilegivel = Boolean($json.error) || trecho.trim() === '';
 const sair = ilegivel || /\b(sair|saia|parar|pare|chega|stop|tire)\b|\b(descadastr|remov|cancel|unsubscribe|exclu|retir)|n[ãa]o (quero|tenho interesse)|sem interesse/i.test(trecho);
-return { json: { ...base, ilegivel, tipoEvento: sair ? 'descadastro' : 'resposta', descadastrado: sair ? 'sim' : (base.descadastrado || ''), emailHash: sair ? hashEmail(String(base.email).toLowerCase()) : '', respondeuEm: new Date().toISOString() } };"""
+const pedidoExplicito = !ilegivel && /^\W*(sair|saia|stop|unsubscribe|descadastr(ar|e|a)|remov(a|er|e))\b/i.test(trecho);
+return { json: { ...base, ilegivel, pedidoExplicito, tipoEvento: sair ? 'descadastro' : 'resposta', descadastrado: sair ? 'sim' : (base.descadastrado || ''), emailHash: sair ? hashEmail(String(base.email).toLowerCase()) : '', respondeuEm: new Date().toISOString() } };"""
 
-JS_PREPARAR_REDATOR = r"""const c = $json;
+JS_PREPARAR_REDATOR = r"""const c = $('Avaliar resposta').item.json;
 const site = String($('Texto do site').first().json.texto || '');
 const ORIENTACAO = @@ORIENTACAO@@;
 const ANGULOS = @@ANGULOS@@;
@@ -333,7 +337,9 @@ const corpoRevisor = {
 };
 return { json: { ...c, rascunho, corpoRevisor } };"""
 
-JS_VALIDAR = r"""const c = $('Preparar revisor').item.json;
+JS_VALIDAR = r"""@@HASH@@
+const c = $('Preparar revisor').item.json;
+const SAIDA = @@SAIDA@@;
 const SITE = @@SITE@@;
 const BANNER = @@BANNER@@;
 const WHATSAPP = @@WHATSAPP@@;
@@ -352,6 +358,9 @@ try {
 const reprova = (m) => ({ json: { ...c, pode: false, motivoReprovacao: m } });
 if (!c.rascunho) return reprova('falha_rascunho');
 if (!final) return reprova(motivo || 'sem_versao_final');
+if (c.modo !== 'teste' && !/^[a-f0-9]{24}$/.test(String(c.contato_id))) return reprova('link_saida_invalido');
+const tokenSaida = String(c.tokenSaida || $('Gerar token').item.json.tokenNovo || '');
+if (!/^[a-f0-9]{32}$/.test(tokenSaida)) return reprova('token_saida_invalido');
 
 const assunto = String(final.assunto).replace(/\s+/g, ' ').trim();
 const paragrafos = final.paragrafos.map((p) => String(p).replace(/\s+/g, ' ').trim()).filter(Boolean);
@@ -369,6 +378,7 @@ if (todo.toLowerCase().includes(String(c.email).toLowerCase())) return reprova('
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const p = (t) => '<p style="margin:0 0 16px 0;">' + esc(t) + '</p>';
 const saudacao = c.nome ? 'Olá, ' + esc(c.nome) + ',' : 'Olá,';
+const saida = SAIDA + '?c=' + encodeURIComponent(c.contato_id) + '&t=' + tokenSaida;
 const html = '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>'
   + '<body style="margin:0;padding:0;background:#f4f6f8;">'
   + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f6f8;padding:24px 0;"><tr><td align="center">'
@@ -383,14 +393,14 @@ const html = '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><met
   + '<p style="margin:0 0 4px 0;">Performance e comunidade para o seu negócio crescer</p>'
   + '<p style="margin:0;"><a href="' + SITE + '" style="color:#1f7a4d;">agencia24por7.com</a> · contato@agencia24por7.com · WhatsApp (81) 99294-4339 · Instagram @sou24por7</p>'
   + '</td></tr>'
-  + '<tr><td style="padding:12px 32px 24px 32px;font-size:12px;line-height:1.5;color:#7b8794;">Você recebe este e-mail porque seu contato está em atendimento comercial com a 24por7. Para não receber mais mensagens, responda este e-mail com a palavra SAIR.</td></tr>'
+  + '<tr><td style="padding:12px 32px 24px 32px;font-size:12px;line-height:1.5;color:#7b8794;">Você recebe este e-mail porque seu contato está em atendimento comercial com a 24por7. Para não receber mais mensagens, <a href="' + saida + '" style="color:#7b8794;text-decoration:underline;">cancele o recebimento aqui</a> ou responda este e-mail com a palavra SAIR.</td></tr>'
   + '</table></td></tr></table></body></html>';
-return { json: { ...c, pode: true, aprovadoDireto: aprovado, motivoRevisor: motivo, assunto: (c.modo === 'teste' ? '[TESTE] ' : '') + assunto, html, destino: c.email } };"""
+return { json: { ...c, pode: true, aprovadoDireto: aprovado, motivoRevisor: motivo, assunto: (c.modo === 'teste' ? '[TESTE] ' : '') + assunto, html, destino: c.email, tokenSaida, emailHash: hashEmail(String(c.email).toLowerCase()) } };"""
 
 JS_RESUMO = r"""const dia = (d) => new Date(d).toLocaleDateString('en-CA', { timeZone: 'America/Recife' });
 const hoje = dia(new Date());
 const linhas = $('Eventos · ler').all().map((i) => i.json).filter((r) => r && r.tipo && r.data && !String(r.contato_id).startsWith('teste-'));
-const contar = (lista, tipo) => lista.filter((r) => r.tipo === tipo).length;
+const contar = (lista, tipo) => (tipo === 'descadastro' ? new Set(lista.filter((r) => r.tipo === tipo).map((r) => r.contato_id)).size : lista.filter((r) => r.tipo === tipo).length);
 const doDia = linhas.filter((r) => dia(r.data) === hoje);
 const contatosEnviados = new Set(linhas.filter((r) => r.tipo === 'envio').map((r) => r.contato_id));
 const convertidos = new Set(linhas.filter((r) => ['avanco', 'ganha', 'resposta'].includes(r.tipo)).map((r) => r.contato_id));
@@ -405,6 +415,60 @@ const texto = [
   'Respostas ' + contar(linhas, 'resposta') + ' · Avanços ' + contar(linhas, 'avanco') + ' · Ganhas ' + contar(linhas, 'ganha') + ' · Perdidas ' + contar(linhas, 'perdida') + ' · Descadastros ' + contar(linhas, 'descadastro'),
 ].join('\n');
 return [{ json: { tem: doDia.length > 0, assunto: '[Régua] Resumo do dia ' + hoje, texto } }];"""
+
+
+JS_SAIDA = r"""const q = $json[@@ORIGEM@@] || {};
+const contatoId = typeof q.c === 'string' ? q.c : '';
+const token = typeof q.t === 'string' ? q.t : '';
+return { json: { ok: /^[a-f0-9]{24}$/.test(contatoId) && /^[a-f0-9]{32}$/.test(token), contato_id: contatoId, token, metodo: @@METODO@@ } };"""
+
+PAGINA_CONFIRMAR = (
+    '=<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+    '<title>24por7</title></head><body style="font-family:Arial,Helvetica,sans-serif;background:#f4f6f8;margin:0;padding:48px 16px;color:#1f2933;">'
+    '<div style="max-width:480px;margin:0 auto;background:#fff;border-radius:8px;padding:32px;text-align:center;">'
+    '<h1 style="font-size:20px;margin:0 0 12px 0;">Cancelar o recebimento dos nossos e-mails?</h1>'
+    '<p style="margin:0 0 20px 0;line-height:1.5;">Confirme abaixo e você não receberá mais mensagens da 24por7.</p>'
+    '<form method="post" action="@@ACAO@@" style="margin:0;">'
+    '<input type="hidden" name="c" value="{{ $(\'Pedido de saída válido?\').item.json.contato_id }}">'
+    '<input type="hidden" name="t" value="{{ $(\'Pedido de saída válido?\').item.json.token }}">'
+    '<button type="submit" style="background:#1f7a4d;color:#fff;border:0;border-radius:6px;padding:12px 22px;font-size:16px;font-weight:bold;cursor:pointer;">Confirmar cancelamento</button>'
+    '</form></div></body></html>')
+
+JS_PLANO_OPTOUT_RD = r"""const ORIGEM = @@ORIGEM@@;
+const CAMPO = @@CAMPO@@;
+const hoje = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Recife' });
+const idValido = (v) => /^[a-f0-9]{24}$/.test(v);
+const itens = [];
+for (const c of @@FONTE@@) {
+  const contatoId = String(c._id || c.id || '');
+  if (c.error || !idValido(contatoId) || !Array.isArray(c.contact_custom_fields)) continue;
+  const jaRegistrado = (c.contact_custom_fields || []).some((f) => f.custom_field_id === CAMPO && String(f.value || '').trim() !== '');
+  if (jaRegistrado) continue;
+  const registro = 'Cancelou o recebimento de e-mails em ' + hoje + ' (' + ORIGEM + ')';
+  const preservados = (c.contact_custom_fields || []).filter((f) => f.custom_field_id && f.custom_field_id !== CAMPO).map((f) => ({ custom_field_id: f.custom_field_id, value: f.value }));
+  itens.push({ json: { metodo: 'PUT', caminho: 'contacts/' + contatoId, corpo: JSON.stringify({ contact: { contact_custom_fields: [...preservados, { custom_field_id: CAMPO, value: registro }] } }) } });
+  for (const d of c.deals || []) {
+    const dealId = String(d._id || d.id || '');
+    if (!idValido(dealId) || d.closed_at || (d.win !== null && d.win !== undefined)) continue;
+    itens.push({ json: { metodo: 'POST', caminho: 'activities', corpo: JSON.stringify({ activity: { deal_id: dealId, text: 'Régua de nutrição: o contato cancelou o recebimento de e-mails em ' + hoje + ' (' + ORIGEM + '). Não enviar mais e-mails da régua.' } }) } });
+  }
+}
+return itens;"""
+
+PAGINA_SAIDA_OK = (
+    '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+    '<title>24por7</title></head><body style="font-family:Arial,Helvetica,sans-serif;background:#f4f6f8;margin:0;padding:48px 16px;color:#1f2933;">'
+    '<div style="max-width:480px;margin:0 auto;background:#fff;border-radius:8px;padding:32px;text-align:center;">'
+    '<h1 style="font-size:20px;margin:0 0 12px 0;">Pronto, você não receberá mais nossos e-mails</h1>'
+    '<p style="margin:0 0 16px 0;line-height:1.5;">Registramos o seu pedido. Se foi um engano, é só nos chamar.</p>'
+    '<p style="margin:0;"><a href="https://www.agencia24por7.com" style="color:#1f7a4d;">agencia24por7.com</a></p></div></body></html>')
+PAGINA_SAIDA_ERRO = (
+    '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+    '<title>24por7</title></head><body style="font-family:Arial,Helvetica,sans-serif;background:#f4f6f8;margin:0;padding:48px 16px;color:#1f2933;">'
+    '<div style="max-width:480px;margin:0 auto;background:#fff;border-radius:8px;padding:32px;text-align:center;">'
+    '<h1 style="font-size:20px;margin:0 0 12px 0;">Não conseguimos processar este link</h1>'
+    '<p style="margin:0;line-height:1.5;">Responda ao e-mail que você recebeu com a palavra SAIR ou escreva para contato@agencia24por7.com e cuidamos disso.</p>'
+    '</div></body></html>')
 
 
 def rd_get(F, nome, caminho, query, **extra):
@@ -482,9 +546,12 @@ R.ligar(respondeu, verificacao, 1)
 
 conteudo = gmail_api(R, 'Gmail · conteúdo da resposta', '/{{ $json.msgId }}', [('format', 'minimal')])
 tratar = R.codigo_item('Tratar resposta', preencher(JS_TRATAR_RESPOSTA))
-estado_resp = R.tabela('Estado · resposta', T_ESTADO, 'upsert', [('contato_id', '={{ $json.contato_id }}')], [
-    ('contato_id', '={{ $json.contato_id }}'), ('respondeu_em', '={{ $json.respondeuEm }}'), ('descadastrado', '={{ $json.descadastrado }}'),
+saiu = R.se('Resposta é pedido de saída?', '$json.tipoEvento === "descadastro"')
+estado_saiu = R.tabela('Estado · saída por resposta', T_ESTADO, 'upsert', [('contato_id', '={{ $json.contato_id }}')], [
+    ('contato_id', '={{ $json.contato_id }}'), ('respondeu_em', '={{ $json.respondeuEm }}'), ('descadastrado', 'sim'),
     ('email_hash', '={{ $json.emailHash }}')])
+estado_resp = R.tabela('Estado · resposta', T_ESTADO, 'upsert', [('contato_id', '={{ $json.contato_id }}')], [
+    ('contato_id', '={{ $json.contato_id }}'), ('respondeu_em', '={{ $json.respondeuEm }}')])
 evento_resp = R.tabela('Evento · resposta', T_EVENTOS, 'insert', colunas=[
     ('data', '={{ new Date().toISOString() }}'), ('contato_id', '={{ $("Tratar resposta").item.json.contato_id }}'),
     ('tipo', '={{ $("Tratar resposta").item.json.tipoEvento }}'), ('fase', '={{ $("Tratar resposta").item.json.etapaPrincipal }}'),
@@ -496,14 +563,21 @@ aviso = R.no('Avisar o time', 'n8n-nodes-base.gmail', 2.1, {
     'message': '=Um contato respondeu ao e-mail da régua de nutrição.\nTipo: {{ $("Tratar resposta").item.json.tipoEvento }}\nEtapa: {{ $("Tratar resposta").item.json.etapaPrincipal }}\nContato no RD: https://crm.rdstation.com/app/contacts/{{ $("Tratar resposta").item.json.contato_id }}\n{{ $("Tratar resposta").item.json.ilegivel ? "Não foi possível ler a resposta; a régua foi parada por segurança. Revise e, se for o caso, libere a linha em regua_estado." : $("Tratar resposta").item.json.tipoEvento === "descadastro" ? "A régua foi parada para esse contato." : "A régua fica em pausa para esse contato até a próxima mudança de fase." }}',
     'options': {'appendAttribution': False}}, cred=CRED['gmail'])
 R.ligar(respondeu, conteudo, 0)
-R.cadeia(conteudo, tratar, estado_resp, evento_resp, aviso)
+R.cadeia(conteudo, tratar, saiu)
+R.ligar(saiu, estado_saiu, 0)
+R.ligar(saiu, estado_resp, 1)
+R.ligar(estado_saiu, evento_resp)
+R.ligar(estado_resp, evento_resp)
+R.cadeia(evento_resp, aviso)
 
+gerar_token = R.no('Gerar token', 'n8n-nodes-base.crypto', 2, {
+    'action': 'generate', 'encodingType': 'hex', 'stringLength': 32, 'dataPropertyName': 'tokenNovo'})
 preparar = R.codigo_item('Preparar redator', preencher(JS_PREPARAR_REDATOR, ORIENTACAO=ORIENTACAO_POR_ETAPA, ANGULOS=ANGULOS,
                                                       SISTEMA=SISTEMA_REDATOR, SCHEMA=SCHEMA_REDATOR))
 redator = gemini(R, 'Gemini · redator', '$json.corpoRedator')
 preparar_rev = R.codigo_item('Preparar revisor', preencher(JS_PREPARAR_REVISOR, SISTEMA=SISTEMA_REVISOR, SCHEMA=SCHEMA_REVISOR))
 revisor = gemini(R, 'Gemini · revisor', '$json.corpoRevisor')
-validar = R.codigo_item('Validar e montar', preencher(JS_VALIDAR, SITE=SITE_URL, BANNER=BANNER_URL, WHATSAPP=WHATSAPP_URL))
+validar = R.codigo_item('Validar e montar', preencher(JS_VALIDAR, SITE=SITE_URL, BANNER=BANNER_URL, WHATSAPP=WHATSAPP_URL, SAIDA=SAIDA_URL))
 pode = R.se('Pode enviar?', '$json.pode === true')
 enviar = R.no('Gmail · enviar', 'n8n-nodes-base.gmail', 2.1, {
     'resource': 'message', 'operation': 'send', 'sendTo': '={{ $json.destino }}', 'subject': '={{ $json.assunto }}',
@@ -511,7 +585,8 @@ enviar = R.no('Gmail · enviar', 'n8n-nodes-base.gmail', 2.1, {
     cred=CRED['gmail'], retryOnFail=True, maxTries=2, waitBetweenTries=5000, onError='continueErrorOutput')
 estado_env = R.tabela('Estado · envio', T_ESTADO, 'upsert', [('contato_id', '={{ $("Validar e montar").item.json.contato_id }}')], [
     ('contato_id', '={{ $("Validar e montar").item.json.contato_id }}'), ('ultimo_envio', '={{ new Date().toISOString() }}'),
-    ('toques', '={{ $("Validar e montar").item.json.toque }}'), ('fases', '={{ $("Validar e montar").item.json.fasesAtual }}')])
+    ('toques', '={{ $("Validar e montar").item.json.toque }}'), ('fases', '={{ $("Validar e montar").item.json.fasesAtual }}'),
+    ('token_saida', '={{ $("Validar e montar").item.json.tokenSaida }}'), ('email_hash', '={{ $("Validar e montar").item.json.emailHash }}')])
 evento_env = R.tabela('Evento · envio', T_EVENTOS, 'insert', colunas=[
     ('data', '={{ new Date().toISOString() }}'), ('contato_id', '={{ $("Validar e montar").item.json.contato_id }}'), ('tipo', 'envio'),
     ('fase', '={{ $("Validar e montar").item.json.etapaPrincipal }}'), ('toque', '={{ $("Validar e montar").item.json.toque }}'),
@@ -519,8 +594,8 @@ evento_env = R.tabela('Evento · envio', T_EVENTOS, 'insert', colunas=[
 evento_rep = R.tabela('Evento · reprovado', T_EVENTOS, 'insert', colunas=[
     ('data', '={{ new Date().toISOString() }}'), ('contato_id', '={{ $json.contato_id }}'), ('tipo', 'reprovado'),
     ('fase', '={{ $json.etapaPrincipal }}'), ('toque', '={{ $json.toque }}'), ('negociacoes', '={{ $json.motivoReprovacao }}')])
-R.ligar(verificacao, preparar, 0)
-R.cadeia(preparar, redator, preparar_rev, revisor, validar, pode)
+R.ligar(verificacao, gerar_token, 0)
+R.cadeia(gerar_token, preparar, redator, preparar_rev, revisor, validar, pode)
 evento_falha = R.tabela('Evento · falha de envio', T_EVENTOS, 'insert', colunas=[
     ('data', '={{ new Date().toISOString() }}'), ('contato_id', '={{ $("Validar e montar").item.json.contato_id }}'), ('tipo', 'falha_envio'),
     ('fase', '={{ $("Validar e montar").item.json.etapaPrincipal }}'), ('toque', '={{ $("Validar e montar").item.json.toque }}'),
@@ -540,4 +615,89 @@ enviar_resumo = R.no('Gmail · resumo', 'n8n-nodes-base.gmail', 2.1, {
 R.cadeia(agenda_resumo, eventos, resumir, ha_atividade)
 R.ligar(ha_atividade, enviar_resumo, 0)
 
+def resposta_html(F, nome, corpo, codigo, linha):
+    return F.no(nome, 'n8n-nodes-base.respondToWebhook', 1.4, {
+        'respondWith': 'text', 'responseBody': corpo,
+        'options': {'responseCode': codigo, 'responseHeaders': {'entries': [{'name': 'Content-Type', 'value': 'text/html; charset=utf-8'}]}}}, linha=linha)
+
+
+def buscar_contato_no_rd(F, sufixo, id_expr, linha):
+    return F.no('RD · contato (' + sufixo + ')', 'n8n-nodes-base.httpRequest', 4.2, {
+        'method': 'GET', 'url': '=' + RD_URL + 'contacts/' + id_expr, 'authentication': 'genericCredentialType',
+        'genericAuthType': 'httpQueryAuth', 'options': {'timeout': 5000}}, cred=CRED['rd'], onError='continueRegularOutput', linha=linha)
+
+
+def registrar_optout_no_rd(F, sufixo, origem, fonte_js, linha):
+    plano = F.codigo('RD · plano de opt-out (' + sufixo + ')', preencher(JS_PLANO_OPTOUT_RD, ORIGEM=origem, CAMPO=CAMPO_OPTOUT_RD).replace('@@FONTE@@', fonte_js), linha=linha)
+    eh_campo = F.se('RD · campo? (' + sufixo + ')', '$json.metodo === "PUT"')
+    campo = F.no('RD · registrar campo (' + sufixo + ')', 'n8n-nodes-base.httpRequest', 4.2, {
+        'method': 'PUT', 'url': '=' + RD_URL + '{{ $json.caminho }}', 'authentication': 'genericCredentialType', 'genericAuthType': 'httpQueryAuth',
+        'sendBody': True, 'specifyBody': 'json', 'jsonBody': '={{ $json.corpo }}', 'options': {'timeout': 5000}},
+        cred=CRED['rd'], onError='continueRegularOutput', retryOnFail=True, maxTries=2, waitBetweenTries=3000, linha=linha)
+    nota = F.no('RD · registrar anotação (' + sufixo + ')', 'n8n-nodes-base.httpRequest', 4.2, {
+        'method': 'POST', 'url': '=' + RD_URL + '{{ $json.caminho }}', 'authentication': 'genericCredentialType', 'genericAuthType': 'httpQueryAuth',
+        'sendBody': True, 'specifyBody': 'json', 'jsonBody': '={{ $json.corpo }}', 'options': {'timeout': 5000}},
+        cred=CRED['rd'], onError='continueRegularOutput', linha=linha)
+    F.ligar(plano, eh_campo)
+    F.ligar(eh_campo, campo, 0)
+    F.ligar(eh_campo, nota, 1)
+    return plano
+
+
+cancelou = R.se('Pediu para sair?', '$("Tratar resposta").item.json.pedidoExplicito === true && $("Tratar resposta").item.json.modo !== "teste"')
+contato_resposta = buscar_contato_no_rd(R, 'resposta', '{{ $("Tratar resposta").item.json.contato_id }}', 600)
+rd_resposta = registrar_optout_no_rd(R, 'resposta', 'resposta ao e-mail', '$input.all().map((i) => i.json)', 600)
+R.ligar(aviso, cancelou)
+R.cadeia(cancelou, contato_resposta, rd_resposta)
+
 R.salvar(PASTA + '/regua-nutricao.json', '24/7 · Régua de nutrição')
+
+C = Fluxo()
+REF = '$("Pedido de saída válido?").item.json'
+gatilho_get = C.no('Link de saída', 'n8n-nodes-base.webhook', 2, {
+    'httpMethod': 'GET', 'path': CAMINHO_SAIDA, 'responseMode': 'responseNode', 'options': {}}, webhookId=CAMINHO_SAIDA)
+gatilho_post = C.no('Confirmação de saída', 'n8n-nodes-base.webhook', 2, {
+    'httpMethod': 'POST', 'path': CAMINHO_SAIDA, 'responseMode': 'responseNode', 'options': {}}, webhookId=CAMINHO_SAIDA + '-confirmar', linha=200)
+validar_get = C.codigo_item('Validar saída', preencher(JS_SAIDA, ORIGEM='query', METODO='GET'))
+validar_post = C.codigo_item('Validar confirmação', preencher(JS_SAIDA, ORIGEM='body', METODO='POST'), linha=200)
+saida_valida = C.se('Pedido de saída válido?', '$json.ok === true')
+estado_busca = C.tabela('Estado · buscar', T_ESTADO, 'get', [('contato_id', '=' + '{{ ' + REF + '.contato_id }}')],
+                        alwaysOutputData=True, onError='continueRegularOutput')
+C.nos[-1]['parameters'].update({'returnAll': False, 'limit': 1})
+conhecido = C.se('Conhecido pela régua?', 'Boolean($json.ultimo_envio) && Boolean($json.token_saida) && $json.token_saida === ' + REF + '.token')
+ja_saiu = C.se('Já cancelou?', '$json.descadastrado === "sim"')
+confirmou = C.se('Confirmou o cancelamento?', REF + '.metodo === "POST"')
+estado_saida = C.tabela('Estado · saída', T_ESTADO, 'update', [('contato_id', '={{ ' + REF + '.contato_id }}')], [
+    ('descadastrado', 'sim')], alwaysOutputData=True, onError='continueErrorOutput')
+evento_saida = C.tabela('Evento · saída', T_EVENTOS, 'insert', colunas=[
+    ('data', '={{ new Date().toISOString() }}'), ('contato_id', '={{ ' + REF + '.contato_id }}'), ('tipo', 'descadastro'),
+    ('fase', 'link'), ('toque', ''), ('negociacoes', '')], onError='continueRegularOutput')
+pagina_confirmar = C.no('Página de confirmação', 'n8n-nodes-base.respondToWebhook', 1.4, {
+    'respondWith': 'text', 'responseBody': PAGINA_CONFIRMAR.replace('@@ACAO@@', SAIDA_URL),
+    'options': {'responseCode': 200, 'responseHeaders': {'entries': [{'name': 'Content-Type', 'value': 'text/html; charset=utf-8'}]}}})
+pagina_ok = resposta_html(C, 'Página de saída', PAGINA_SAIDA_OK, 200, 0)
+pagina_ja = resposta_html(C, 'Página de saída (já cancelado)', PAGINA_SAIDA_OK, 200, 0)
+pagina_erro = resposta_html(C, 'Página de erro', PAGINA_SAIDA_ERRO, 400, 200)
+veio_de_confirmacao = C.se('Veio de confirmação?', REF + '.metodo === "POST"')
+contato_link = buscar_contato_no_rd(C, 'link', '{{ ' + REF + '.contato_id }}', 0)
+C.ligar(gatilho_get, validar_get)
+C.ligar(gatilho_post, validar_post)
+C.ligar(validar_get, saida_valida)
+C.ligar(validar_post, saida_valida)
+C.cadeia(saida_valida, estado_busca, conhecido)
+C.ligar(saida_valida, pagina_erro, 1)
+C.ligar(conhecido, ja_saiu, 0)
+C.ligar(conhecido, pagina_erro, 1)
+C.ligar(ja_saiu, pagina_ja, 0)
+C.ligar(ja_saiu, confirmou, 1)
+C.ligar(confirmou, estado_saida, 0)
+C.ligar(confirmou, pagina_confirmar, 1)
+C.ligar(estado_saida, evento_saida, 0)
+C.ligar(estado_saida, pagina_erro, 1)
+C.cadeia(evento_saida, pagina_ok, contato_link)
+C.ligar(pagina_ja, veio_de_confirmacao)
+C.ligar(veio_de_confirmacao, contato_link, 0)
+rd_link = registrar_optout_no_rd(C, 'link', 'link do e-mail', '$input.all().map((i) => i.json)', 0)
+C.ligar(contato_link, rd_link)
+
+C.salvar(PASTA + '/regua-cancelamento.json', '24/7 · Régua · Cancelamento')

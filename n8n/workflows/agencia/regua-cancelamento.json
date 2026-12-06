@@ -1,0 +1,870 @@
+{
+  "name": "24/7 · Régua · Cancelamento",
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "timezone": "America/Recife",
+    "errorWorkflow": "NeXW93z3xE8D5NOG"
+  },
+  "nodes": [
+    {
+      "id": "00-linkdesaída",
+      "name": "Link de saída",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "regua-sair-7c2e9a41b5",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "regua-sair-7c2e9a41b5"
+    },
+    {
+      "id": "01-confirmaçãodesaída",
+      "name": "Confirmação de saída",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        200
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "regua-sair-7c2e9a41b5",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "regua-sair-7c2e9a41b5-confirmar"
+    },
+    {
+      "id": "02-validarsaída",
+      "name": "Validar saída",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const q = $json[\"query\"] || {};\nconst contatoId = typeof q.c === 'string' ? q.c : '';\nconst token = typeof q.t === 'string' ? q.t : '';\nreturn { json: { ok: /^[a-f0-9]{24}$/.test(contatoId) && /^[a-f0-9]{32}$/.test(token), contato_id: contatoId, token, metodo: \"GET\" } };"
+      }
+    },
+    {
+      "id": "03-validarconfirmação",
+      "name": "Validar confirmação",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        200
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const q = $json[\"body\"] || {};\nconst contatoId = typeof q.c === 'string' ? q.c : '';\nconst token = typeof q.t === 'string' ? q.t : '';\nreturn { json: { ok: /^[a-f0-9]{24}$/.test(contatoId) && /^[a-f0-9]{32}$/.test(token), contato_id: contatoId, token, metodo: \"POST\" } };"
+      }
+    },
+    {
+      "id": "04-pedidodesaídaválido",
+      "name": "Pedido de saída válido?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c4",
+              "leftValue": "={{ $json.ok === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "05-estadobuscar",
+      "name": "Estado · buscar",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "farIKLpHlZY7C2hb"
+        },
+        "operation": "get",
+        "returnAll": false,
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "contato_id",
+              "keyValue": "={{ $(\"Pedido de saída válido?\").item.json.contato_id }}"
+            }
+          ]
+        },
+        "limit": 1
+      },
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "06-conhecidopelarégua",
+      "name": "Conhecido pela régua?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c6",
+              "leftValue": "={{ Boolean($json.ultimo_envio) && Boolean($json.token_saida) && $json.token_saida === $(\"Pedido de saída válido?\").item.json.token }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "07-jácancelou",
+      "name": "Já cancelou?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1680,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c7",
+              "leftValue": "={{ $json.descadastrado === \"sim\" }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "08-confirmouocancelamento",
+      "name": "Confirmou o cancelamento?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1920,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c8",
+              "leftValue": "={{ $(\"Pedido de saída válido?\").item.json.metodo === \"POST\" }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "09-estadosaída",
+      "name": "Estado · saída",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2160,
+        0
+      ],
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "farIKLpHlZY7C2hb"
+        },
+        "operation": "update",
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "contato_id",
+              "keyValue": "={{ $(\"Pedido de saída válido?\").item.json.contato_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "descadastrado": "sim"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "descadastrado",
+              "displayName": "descadastrado",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        }
+      },
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "10-eventosaída",
+      "name": "Evento · saída",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2400,
+        0
+      ],
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "NAOAOG4BC6hh8scE"
+        },
+        "operation": "insert",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "data": "={{ new Date().toISOString() }}",
+            "contato_id": "={{ $(\"Pedido de saída válido?\").item.json.contato_id }}",
+            "tipo": "descadastro",
+            "fase": "link",
+            "toque": "",
+            "negociacoes": ""
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "data",
+              "displayName": "data",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "contato_id",
+              "displayName": "contato_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "tipo",
+              "displayName": "tipo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "fase",
+              "displayName": "fase",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "toque",
+              "displayName": "toque",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "negociacoes",
+              "displayName": "negociacoes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "11-páginadeconfirmação",
+      "name": "Página de confirmação",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        2640,
+        0
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "=<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>24por7</title></head><body style=\"font-family:Arial,Helvetica,sans-serif;background:#f4f6f8;margin:0;padding:48px 16px;color:#1f2933;\"><div style=\"max-width:480px;margin:0 auto;background:#fff;border-radius:8px;padding:32px;text-align:center;\"><h1 style=\"font-size:20px;margin:0 0 12px 0;\">Cancelar o recebimento dos nossos e-mails?</h1><p style=\"margin:0 0 20px 0;line-height:1.5;\">Confirme abaixo e você não receberá mais mensagens da 24por7.</p><form method=\"post\" action=\"https://n8n.agencia24por7.com/webhook/regua-sair-7c2e9a41b5\" style=\"margin:0;\"><input type=\"hidden\" name=\"c\" value=\"{{ $('Pedido de saída válido?').item.json.contato_id }}\"><input type=\"hidden\" name=\"t\" value=\"{{ $('Pedido de saída válido?').item.json.token }}\"><button type=\"submit\" style=\"background:#1f7a4d;color:#fff;border:0;border-radius:6px;padding:12px 22px;font-size:16px;font-weight:bold;cursor:pointer;\">Confirmar cancelamento</button></form></div></body></html>",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "12-páginadesaída",
+      "name": "Página de saída",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        2880,
+        0
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>24por7</title></head><body style=\"font-family:Arial,Helvetica,sans-serif;background:#f4f6f8;margin:0;padding:48px 16px;color:#1f2933;\"><div style=\"max-width:480px;margin:0 auto;background:#fff;border-radius:8px;padding:32px;text-align:center;\"><h1 style=\"font-size:20px;margin:0 0 12px 0;\">Pronto, você não receberá mais nossos e-mails</h1><p style=\"margin:0 0 16px 0;line-height:1.5;\">Registramos o seu pedido. Se foi um engano, é só nos chamar.</p><p style=\"margin:0;\"><a href=\"https://www.agencia24por7.com\" style=\"color:#1f7a4d;\">agencia24por7.com</a></p></div></body></html>",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "13-páginadesaídajácancelado",
+      "name": "Página de saída (já cancelado)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        3120,
+        0
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>24por7</title></head><body style=\"font-family:Arial,Helvetica,sans-serif;background:#f4f6f8;margin:0;padding:48px 16px;color:#1f2933;\"><div style=\"max-width:480px;margin:0 auto;background:#fff;border-radius:8px;padding:32px;text-align:center;\"><h1 style=\"font-size:20px;margin:0 0 12px 0;\">Pronto, você não receberá mais nossos e-mails</h1><p style=\"margin:0 0 16px 0;line-height:1.5;\">Registramos o seu pedido. Se foi um engano, é só nos chamar.</p><p style=\"margin:0;\"><a href=\"https://www.agencia24por7.com\" style=\"color:#1f7a4d;\">agencia24por7.com</a></p></div></body></html>",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "14-páginadeerro",
+      "name": "Página de erro",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        3360,
+        200
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>24por7</title></head><body style=\"font-family:Arial,Helvetica,sans-serif;background:#f4f6f8;margin:0;padding:48px 16px;color:#1f2933;\"><div style=\"max-width:480px;margin:0 auto;background:#fff;border-radius:8px;padding:32px;text-align:center;\"><h1 style=\"font-size:20px;margin:0 0 12px 0;\">Não conseguimos processar este link</h1><p style=\"margin:0;line-height:1.5;\">Responda ao e-mail que você recebeu com a palavra SAIR ou escreva para contato@agencia24por7.com e cuidamos disso.</p></div></body></html>",
+        "options": {
+          "responseCode": 400,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "15-veiodeconfirmação",
+      "name": "Veio de confirmação?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3600,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c15",
+              "leftValue": "={{ $(\"Pedido de saída válido?\").item.json.metodo === \"POST\" }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "16-rdcontatolink",
+      "name": "RD · contato (link)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3840,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://crm.rdstation.com/api/v1/contacts/{{ $(\"Pedido de saída válido?\").item.json.contato_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "options": {
+          "timeout": 5000
+        }
+      },
+      "credentials": {
+        "httpQueryAuth": {
+          "id": "cmhYT19a3Pk9teQi",
+          "name": "24/7 · RD Station CRM"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "17-rdplanodeoptoutlink",
+      "name": "RD · plano de opt-out (link)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4080,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const ORIGEM = \"link do e-mail\";\nconst CAMPO = \"6b15e58df9a038001d6fb92d\";\nconst hoje = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Recife' });\nconst idValido = (v) => /^[a-f0-9]{24}$/.test(v);\nconst itens = [];\nfor (const c of $input.all().map((i) => i.json)) {\n  const contatoId = String(c._id || c.id || '');\n  if (c.error || !idValido(contatoId) || !Array.isArray(c.contact_custom_fields)) continue;\n  const jaRegistrado = (c.contact_custom_fields || []).some((f) => f.custom_field_id === CAMPO && String(f.value || '').trim() !== '');\n  if (jaRegistrado) continue;\n  const registro = 'Cancelou o recebimento de e-mails em ' + hoje + ' (' + ORIGEM + ')';\n  const preservados = (c.contact_custom_fields || []).filter((f) => f.custom_field_id && f.custom_field_id !== CAMPO).map((f) => ({ custom_field_id: f.custom_field_id, value: f.value }));\n  itens.push({ json: { metodo: 'PUT', caminho: 'contacts/' + contatoId, corpo: JSON.stringify({ contact: { contact_custom_fields: [...preservados, { custom_field_id: CAMPO, value: registro }] } }) } });\n  for (const d of c.deals || []) {\n    const dealId = String(d._id || d.id || '');\n    if (!idValido(dealId) || d.closed_at || (d.win !== null && d.win !== undefined)) continue;\n    itens.push({ json: { metodo: 'POST', caminho: 'activities', corpo: JSON.stringify({ activity: { deal_id: dealId, text: 'Régua de nutrição: o contato cancelou o recebimento de e-mails em ' + hoje + ' (' + ORIGEM + '). Não enviar mais e-mails da régua.' } }) } });\n  }\n}\nreturn itens;"
+      }
+    },
+    {
+      "id": "18-rdcampolink",
+      "name": "RD · campo? (link)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4320,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c18",
+              "leftValue": "={{ $json.metodo === \"PUT\" }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "19-rdregistrarcampolink",
+      "name": "RD · registrar campo (link)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4560,
+        0
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://crm.rdstation.com/api/v1/{{ $json.caminho }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.corpo }}",
+        "options": {
+          "timeout": 5000
+        }
+      },
+      "credentials": {
+        "httpQueryAuth": {
+          "id": "cmhYT19a3Pk9teQi",
+          "name": "24/7 · RD Station CRM"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "20-rdregistraranotaçãolink",
+      "name": "RD · registrar anotação (link)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4800,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://crm.rdstation.com/api/v1/{{ $json.caminho }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.corpo }}",
+        "options": {
+          "timeout": 5000
+        }
+      },
+      "credentials": {
+        "httpQueryAuth": {
+          "id": "cmhYT19a3Pk9teQi",
+          "name": "24/7 · RD Station CRM"
+        }
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Link de saída": {
+      "main": [
+        [
+          {
+            "node": "Validar saída",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirmação de saída": {
+      "main": [
+        [
+          {
+            "node": "Validar confirmação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar saída": {
+      "main": [
+        [
+          {
+            "node": "Pedido de saída válido?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar confirmação": {
+      "main": [
+        [
+          {
+            "node": "Pedido de saída válido?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pedido de saída válido?": {
+      "main": [
+        [
+          {
+            "node": "Estado · buscar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Página de erro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Estado · buscar": {
+      "main": [
+        [
+          {
+            "node": "Conhecido pela régua?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Conhecido pela régua?": {
+      "main": [
+        [
+          {
+            "node": "Já cancelou?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Página de erro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Já cancelou?": {
+      "main": [
+        [
+          {
+            "node": "Página de saída (já cancelado)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Confirmou o cancelamento?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirmou o cancelamento?": {
+      "main": [
+        [
+          {
+            "node": "Estado · saída",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Página de confirmação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Estado · saída": {
+      "main": [
+        [
+          {
+            "node": "Evento · saída",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Página de erro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evento · saída": {
+      "main": [
+        [
+          {
+            "node": "Página de saída",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Página de saída": {
+      "main": [
+        [
+          {
+            "node": "RD · contato (link)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Página de saída (já cancelado)": {
+      "main": [
+        [
+          {
+            "node": "Veio de confirmação?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Veio de confirmação?": {
+      "main": [
+        [
+          {
+            "node": "RD · contato (link)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RD · plano de opt-out (link)": {
+      "main": [
+        [
+          {
+            "node": "RD · campo? (link)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RD · campo? (link)": {
+      "main": [
+        [
+          {
+            "node": "RD · registrar campo (link)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "RD · registrar anotação (link)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RD · contato (link)": {
+      "main": [
+        [
+          {
+            "node": "RD · plano de opt-out (link)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

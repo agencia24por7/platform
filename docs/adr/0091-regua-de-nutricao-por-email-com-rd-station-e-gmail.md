@@ -22,6 +22,36 @@ O RD guarda 29 negociações abertas, 0 ganhas e 0 perdidas, num funil único (F
 8. **Rastreio mínimo de conversão.** Duas tabelas do n8n sem dado pessoal: `24/7 · regua_estado` (id do contato, último envio, nº de envios, fases, resposta, descadastro) e `24/7 · regua_eventos` (data, id do contato, tipo, fase, nº do envio, ids das negociações). Tipos: envio, reprovado, resposta, descadastro, avanço de fase, ganha e perdida. Conversão é o contato que, depois de receber e-mail, responde, avança de fase ou fecha ganho. Um resumo diário às 18h segue para `contato@agencia24por7.com` quando houve atividade.
 9. **Fontes do RD.** Criadas Meta, Google, Site, Instagram, Indicação e Parceria; as 29 negociações cadastradas foram movidas para "Indicação". As 15 fontes antigas continuam existindo, porque a API v1 do RD não tem exclusão de fonte; apagam-se pela interface depois que o SDR deixar de usar os ids antigos.
 
+## Link de cancelamento (adendo de 2026-12-06)
+
+Todo e-mail leva no rodapé um link "cancele o recebimento aqui", além do pedido por resposta, e o cancelamento é registrado no RD.
+
+**Fluxo próprio e sempre ativo.** O webhook público `GET /webhook/regua-sair-7c2e9a41b5` vive em `24/7 · Régua · Cancelamento` (`OrDflbWed8zVASj6`), separado da régua: pausar ou desativar a régua não derruba o link dos e-mails já entregues. Só `/webhook/*` fica público (ADR 0089), sem credencial nos gatilhos. Há dois, no mesmo caminho: `GET` (abrir o link) e `POST` (confirmar).
+
+**Dois passos.** Verificadores de link de e-mail (Safe Links, Defender, Mimecast e semelhantes) abrem todo link antes do leitor, mas não enviam formulário. Por isso o `GET` só valida `c` e `t`, confere o contato e mostra uma página com o botão "Confirmar cancelamento"; quem cancela, local e no RD, é o `POST` do botão.
+
+**Token por contato, não o id.** Os ids do RD são ObjectIds do MongoDB (timestamp, parte fixa e contador) e portanto previsíveis; usá-los como prova de que o link é nosso permitiria varrer ids vizinhos e cancelar e-mails de terceiros. O link leva o id do contato (`c`) e um token aleatório de 32 hexadecimais (`t`), gerado pelo nó Crypto do n8n (o Code node não tem `crypto`) no primeiro envio ao contato e reaproveitado nos seguintes, de modo que links de e-mails antigos continuam valendo. O envio grava `token_saida` e o hash do endereço (`email_hash`) em `regua_estado`. O hash é pseudonimização, não segredo.
+
+**O que o webhook faz, nesta ordem:**
+1. Valida o formato de `c` (24 hexadecimais) e de `t` (32 hexadecimais), na URL (GET) ou no corpo do formulário (POST); o resto vai para a página de erro.
+2. Lê a linha do contato em `regua_estado` (uma só). Só avança se existir `ultimo_envio` e se `token_saida` for igual ao `t` da URL; senão, página de erro, sem tocar no RD nem gravar nada. Isso também protege o limite de 120 requisições por minuto do RD, compartilhado com o SDR e os fluxos dos clientes.
+3. Se `descadastrado` já é `sim`, mostra a página de sucesso sem regravar nem repetir evento. Se a origem foi o `POST`, tenta de novo o registro no RD (o plano é idempotente), para não perder o registro quando o RD falhou no primeiro clique.
+4. Se for `GET` e o contato ainda não cancelou, mostra a página com o botão e não grava nada.
+5. Se for `POST`, grava por `update` (nunca `upsert`) `descadastrado = sim`, registra o evento `descadastro` e responde a página de sucesso. Falha na gravação do estado mostra a página de erro; falha só no evento não impede a página. O cancelamento vale sem depender do RD.
+6. Só depois da resposta, e como melhor esforço, registra no RD.
+
+**Registro no RD (link e resposta):** campo de contato "Opt-out de e-mail" (`6b15e58df9a038001d6fb92d`, texto) com a data e a origem, e uma anotação em cada negociação aberta do contato, no formato que o SDR usa. O `PUT` do RD **substitui a lista inteira** de campos customizados (verificado em produção com um contato de teste), então o fluxo lê os campos existentes e os reenvia junto com o de opt-out. Não repete se o campo já está preenchido. Falha do RD não afeta a página nem o estado do n8n. O `PUT` só é montado se o GET do contato trouxer a lista de campos (lista ausente não é lista vazia: na dúvida não escreve). Pela resposta, só um pedido explícito (a resposta começa por sair, saia, stop, unsubscribe, descadastrar/descadastre ou remova/remover) escreve no RD, e nunca no modo de teste; texto ambíguo ou ilegível apenas para a régua, porque o conteúdo da resposta é dado de terceiro e não deve comandar escrita no CRM. A base legal LGPD do RD (`legal_bases`) não é usada: nenhum contato tem esse campo preenchido e o formato não foi verificado.
+
+**Limites e riscos aceitos:**
+- O token viaja na URL do e-mail; quem encaminha o e-mail encaminha o poder de abrir a página de confirmação daquele contato. O dano é parar e-mails, o lado seguro.
+- O e-mail do lote em andamento ainda pode sair depois de o clique ser confirmado. Se a gravação do envio falhar depois de o Gmail enviar, o token daquele e-mail fica fora do estado e o link dele cai na página de erro; o pedido por SAIR continua valendo.
+- Confirmações simultâneas não são atômicas: podem gerar anotações duplicadas no RD e eventos repetidos; o resumo conta cada contato uma vez.
+- A resposta que não é pedido de saída grava só `respondeu_em` e nunca apaga um cancelamento. O e-mail do lote em andamento ainda pode sair depois de o clique ser confirmado.
+- Reativar um contato é editar a linha em `regua_estado`; o registro no RD continua lá.
+- O Gmail do n8n não permite cabeçalho `List-Unsubscribe`; o botão nativo de cancelar do Gmail não aparece.
+- E-mail de produção sem id de contato ou token no formato do link é recusado antes do envio; o de teste sai e o link dele cai na página de erro de propósito.
+- A API do RD não apaga contato nem negociação: os registros de teste "TESTE regua optout (apagar)" criados na verificação foram neutralizados (negociação perdida, contato sem e-mail) e devem ser apagados pela interface.
+
 ## Riscos aceitos
 
 - **Sem teto por contato:** um lead parado recebe e-mail a cada 3 dias até responder, sair ou fechar. Revisar em 30 dias com os dados do rastreio.
