@@ -102,12 +102,20 @@ const sem9 = t.length === 13 ? t.slice(0, 4) + t.slice(5) : t;
 return [...new Set(['+' + t, t.slice(2), '+' + sem9])].map((phone) => ({ json: { phone } }));"""
 
 JS_RD_CONTATO = r"""const itens = $input.all();
+const aceitos = new Set();
+for (const v of $('@@P@@ · variantes').all()) {
+  const digitos = String(v.json.phone || '').replace(/\D/g, '');
+  aceitos.add(digitos);
+  if (digitos.startsWith('55')) aceitos.add(digitos.slice(2));
+}
+const bate = (c) => (Array.isArray(c.phones) ? c.phones : []).some((f) => aceitos.has(String(f.phone || '').replace(/\D/g, '')));
 let contato = null;
 for (const item of itens) {
   const lista = item.json && Array.isArray(item.json.contacts) ? item.json.contacts : [];
-  if (lista.length) { contato = lista[0]; break; }
+  contato = lista.find(bate) || null;
+  if (contato) break;
 }
-const falhou = !contato && itens.length > 0 && itens.every((item) => item.json && item.json.error);
+const falhou = !contato && itens.some((item) => item.json && item.json.error);
 const abertos = contato && Array.isArray(contato.deals) ? contato.deals.filter((n) => !n.closed_at) : [];
 return [{ json: { conhecido: Boolean(contato), falhou, contatoId: contato ? String(contato._id || contato.id || '') : '', dealId: abertos.length ? String(abertos[0]._id || abertos[0].id || '') : '' } }];"""
 
@@ -115,37 +123,43 @@ JS_RD_PLANO = r"""@@DADOS@@
 const c = $('RD · contato').first().json;
 const ETAPAS = @@ETAPAS@@;
 const FONTES = @@FONTES@@;
-const alvo = ETAPAS[d.estagio] || '';
+const ORDEM = @@ORDEM@@;
+let alvo = ETAPAS[d.estagio] || '';
+if (alvo && d.teto && ORDEM.indexOf(alvo) > ORDEM.indexOf(ETAPAS[d.teto])) alvo = ETAPAS[d.teto];
 let acao = 'nada';
-if (!c.falhou) acao = !c.conhecido ? 'criar' : (c.dealId ? 'avaliar' : 'nada');
+if (!c.falhou) {
+  if (!c.conhecido) acao = 'criar';
+  else if (c.dealId && /^[a-f0-9]{24}$/.test(c.dealId) && d.canal === 'wa') acao = 'avaliar';
+}
 const contato = { name: d.nome, phones: [{ phone: '+' + d.telefone, type: 'cellphone' }] };
 if (d.email) contato.emails = [{ email: d.email }];
 const corpoCriar = { deal: { name: 'SDR · ' + d.nome, deal_stage_id: alvo || ETAPAS.novo }, contacts: [contato], deal_source: { _id: FONTES[d.canal] || FONTES.wa } };
-return [{ json: { acao, alvo, dealId: c.dealId, estagio: d.estagio, corpoCriar } }];"""
+return [{ json: { acao, alvo, dealId: c.dealId, estagio: d.estagio, anterior: d.anterior || '', corpoCriar } }];"""
 
 JS_RD_DECIDIR = r"""const plano = $('RD · plano').first().json;
 const ORDEM = @@ORDEM@@;
 const atual = $json.deal_stage ? String($json.deal_stage._id || $json.deal_stage.id || '') : '';
 const i = ORDEM.indexOf(atual);
 const j = ORDEM.indexOf(plano.alvo);
-return [{ json: { mover: i >= 0 && j > i, alvo: plano.alvo, dealId: plano.dealId, nota: plano.estagio === 'sem_interesse' } }];"""
+const aberta = i >= 0 && !$json.error && !$json.closed_at;
+return [{ json: { mover: aberta && j > i, alvo: plano.alvo, dealId: plano.dealId, nota: aberta && plano.estagio === 'sem_interesse' && plano.anterior !== 'sem_interesse' } }];"""
 
 
 def rd_http(F, nome, metodo, caminho, corpo=None, query=None):
     p = {'method': metodo, 'url': '=' + RD_URL + caminho, 'authentication': 'genericCredentialType',
-         'genericAuthType': 'httpQueryAuth', 'options': {}}
+         'genericAuthType': 'httpQueryAuth', 'options': {'timeout': 5000}}
     if query:
         p.update({'sendQuery': True, 'specifyQuery': 'keypair', 'queryParameters': {'parameters': [{'name': k, 'value': v} for k, v in query]}})
     if corpo:
         p.update({'sendBody': True, 'specifyBody': 'json', 'jsonBody': '={{ ' + corpo + ' }}'})
-    return F.no(nome, 'n8n-nodes-base.httpRequest', 4.2, p, cred=CRED['rd'], onError='continueRegularOutput',
-                retryOnFail=True, maxTries=2, waitBetweenTries=3000)
+    tentar = {'retryOnFail': True, 'maxTries': 2, 'waitBetweenTries': 3000} if metodo == 'PUT' else {}
+    return F.no(nome, 'n8n-nodes-base.httpRequest', 4.2, p, cred=CRED['rd'], onError='continueRegularOutput', **tentar)
 
 
 def rd_busca(F, prefixo, dados_js):
     variantes = F.codigo(prefixo + ' · variantes', JS_RD_VARIANTES.replace('@@DADOS@@', dados_js))
     buscar = rd_http(F, prefixo + ' · buscar contato', 'GET', 'contacts', query=[('phone', '={{ $json.phone }}'), ('limit', '5')])
-    contato = F.codigo(prefixo + ' · contato', JS_RD_CONTATO)
+    contato = F.codigo(prefixo + ' · contato', JS_RD_CONTATO.replace('@@P@@', prefixo))
     F.cadeia(variantes, buscar, contato)
     return variantes, contato
 
@@ -153,7 +167,7 @@ def rd_busca(F, prefixo, dados_js):
 def rd_sincronizar(F, dados_js):
     inicio, contato = rd_busca(F, 'RD', dados_js)
     plano = F.codigo('RD · plano', JS_RD_PLANO.replace('@@DADOS@@', dados_js).replace('@@ETAPAS@@', json.dumps(RD_ETAPAS))
-                     .replace('@@FONTES@@', json.dumps(RD_FONTES)))
+                     .replace('@@FONTES@@', json.dumps(RD_FONTES)).replace('@@ORDEM@@', json.dumps(RD_ORDEM)))
     criar_q = F.se('RD · criar?', '$json.acao === "criar"')
     criar = rd_http(F, 'RD · criar negociação', 'POST', 'deals', corpo='JSON.stringify($json.corpoCriar)')
     avaliar_q = F.se('RD · avaliar?', '$json.acao === "avaliar"')
@@ -355,31 +369,32 @@ A.ligar(ferramenta, agente, 0, 'ai_tool')
 preparar = A.codigo('Preparar resposta', JS_RESPOSTA)
 conting = A.codigo('Resposta de contingência', JS_CONTINGENCIA)
 enviar = A.omni('Responder no WhatsApp', '$json.resposta', '$json.telefone')
-salvar = A.tabela('Atualizar lead', T_LEADS, 'upsert', [('telefone', '={{ $("Preparar resposta").first().json.telefone }}')])
+salvar = A.tabela('Atualizar lead', T_LEADS, 'upsert', [('telefone', '={{ $("Resultado").first().json.telefone }}')])
 salvar_p = A.nos[-1]['parameters']
 salvar_p['columns'] = {'mappingMode': 'defineBelow', 'value': {
-    'telefone': '={{ $("Preparar resposta").first().json.telefone }}', 'nome': '={{ $("Preparar resposta").first().json.nome }}',
-    'email': '={{ $("Preparar resposta").first().json.email }}', 'estagio': '={{ $("Preparar resposta").first().json.estagio }}',
-    'reuniao_marcada': '={{ $("Preparar resposta").first().json.reuniao }}', 'atualizado_em': '={{ new Date().toISOString() }}'},
+    'telefone': '={{ $("Resultado").first().json.telefone }}', 'nome': '={{ $("Resultado").first().json.nome }}',
+    'email': '={{ $("Resultado").first().json.email }}', 'estagio': '={{ $("Resultado").first().json.estagio }}',
+    'reuniao_marcada': '={{ $("Resultado").first().json.reuniao }}', 'atualizado_em': '={{ new Date().toISOString() }}'},
     'matchingColumns': [], 'schema': [{'id': c, 'displayName': c, 'required': False, 'defaultMatch': False, 'display': True,
                                        'type': 'string', 'canBeUsedToMatch': True}
                                       for c in ('telefone', 'nome', 'email', 'estagio', 'reuniao_marcada', 'atualizado_em')]}
-humano = A.se('Chamar humano?', '$("Preparar resposta").first().json.humano === true')
+humano = A.se('Chamar humano?', '$("Resultado").first().json.humano === true')
 aviso = A.no('Avisar o time', 'n8n-nodes-base.gmail', 2.1, {
     'resource': 'message', 'operation': 'send', 'sendTo': EQUIPE_EMAIL,
-    'subject': '=[SDR] Lead pede atendimento humano: {{ $("Preparar resposta").first().json.nome }}',
+    'subject': '=[SDR] Lead pede atendimento humano: {{ $("Resultado").first().json.nome }}',
     'emailType': 'text',
-    'message': '=Lead: {{ $("Preparar resposta").first().json.nome }}\nWhatsApp: {{ $("Preparar resposta").first().json.telefone }}\nEstágio: {{ $("Preparar resposta").first().json.estagio }}',
+    'message': '=Lead: {{ $("Resultado").first().json.nome }}\nWhatsApp: {{ $("Resultado").first().json.telefone }}\nEstágio: {{ $("Resultado").first().json.estagio }}',
     'options': {}}, cred=CRED['gmail'])
 A.ligar(agente, preparar, 0)
 A.ligar(agente, conting, 1)
 for _n in A.nos:
     if _n['name'] in (salvar, humano, aviso):
         _n['executeOnce'] = True
-A.cadeia(preparar, enviar, salvar, humano)
-rd_sync_ini, _rd_sync_fim = rd_sincronizar(A, "const r = $('Preparar resposta').first().json; const d = { telefone: r.telefone, nome: r.nome, email: r.email || '', canal: 'wa', estagio: r.estagio };")
+resultado_a = A.codigo('Resultado', 'return $input.all();')
+A.cadeia(preparar, resultado_a, enviar, salvar, humano)
+rd_sync_ini, _rd_sync_fim = rd_sincronizar(A, "const r = $('Resultado').first().json; const d = { telefone: r.telefone, nome: r.nome, email: r.email || '', canal: 'wa', estagio: r.estagio, teto: 'interessado', anterior: $('Contexto').first().json.estagioAtual };")
 A.ligar(salvar, rd_sync_ini)
-A.ligar(conting, enviar)
+A.ligar(conting, resultado_a)
 A.ligar(humano, aviso, 0)
 A.salvar(PASTA + '/sdr-atendimento.json', '24/7 · SDR · Atendimento (WhatsApp)', 'SdrAtendimento0001')
 
@@ -512,7 +527,7 @@ for _n in C.nos:
     if _n['name'] in (c_resultado, c_busca, c_criar, c_humano, c_aviso):
         _n['executeOnce'] = True
 C.cadeia(c_resultado, c_responder, c_novo)
-rdc_sync_ini, _rdc_sync_fim = rd_sincronizar(C, "const r = $('Resultado').first().json; const d = { telefone: r.telefone, nome: r.nome, email: r.email || '', canal: 'site', estagio: r.estagio };")
+rdc_sync_ini, _rdc_sync_fim = rd_sincronizar(C, "const r = $('Resultado').first().json; const d = { telefone: r.telefone, nome: r.nome, email: r.email || '', canal: 'site', estagio: r.estagio, teto: 'interessado' };")
 C.ligar(c_responder, rdc_sync_ini)
 C.ligar(c_novo, c_criar, 0)
 C.ligar(c_novo, c_humano, 1)

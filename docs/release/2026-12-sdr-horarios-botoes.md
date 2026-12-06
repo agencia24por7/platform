@@ -9,7 +9,7 @@ Acompanha o merge `dev` → `main`. Sem Terraform, sem migração e sem corte de
 - O agente, nos dois canais, responde de forma curta, direta e elegante (até 2 frases por mensagem), mantendo o tom cordial.
 - Lead que já existe na tabela (mesmo telefone) é recebido com um cumprimento de reencontro, só na primeira mensagem da conversa. No site, o agente só sabe que o lead existe: nenhum dado, estágio ou conversa de outro canal chega a ele, e o nome vem do que a pessoa digitou. No WhatsApp o contexto já levava e-mail, estágio e reunião gravados (inclusive pelo site); o cumprimento usa o nome do perfil do WhatsApp, não o da tabela. No site, o `Buscar lead` passou a rodar antes do agente; se a leitura falhar, o chat segue e não cria lead duplicado.
 - Corrige a quebra de linha: a sequência barra e `n` vinda do modelo vira quebra real nos dois fluxos (`SdrAtendimento0001` e `SdrChatSite00001`).
-- RD Station CRM como base de leads nos dois canais (ADR 0090): busca por telefone antes do agente, criação de contato e negociação sem duplicar (fonte do canal) e movimentação de etapa só para frente (Sem contato → Contato feito → Identificação do interesse → Apresentação). O agendamento passa a usar a mesma sincronização.
+- RD Station CRM como base de leads nos dois canais (ADR 0090): busca por telefone antes do agente, criação de contato e negociação sem duplicar (fonte do canal) e movimentação de etapa só para frente (Sem contato → Contato feito → Identificação do interesse → Apresentação). Pelo site nunca se mexe em contato ou negociação existentes; nos fluxos de conversa o estágio do modelo vale até Identificação do interesse, e só o agendamento leva a Apresentação. O agendamento passa a usar a mesma sincronização.
 
 ## Ordem
 

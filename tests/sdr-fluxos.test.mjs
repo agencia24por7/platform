@@ -174,7 +174,7 @@ test('prompts do chat do site e do WhatsApp pedem respostas curtas, cordiais e s
 
 function rodar(fluxo, nomeNo, nos, entradas = [{ json: {} }]) {
   const codigo = no(fluxo, nomeNo).parameters.jsCode
-  const mock = (n) => ({ first: () => ({ json: nos[n] ?? {} }) })
+  const mock = (n) => ({ first: () => ({ json: Array.isArray(nos[n]) ? nos[n][0] : (nos[n] ?? {}) }), all: () => (Array.isArray(nos[n]) ? nos[n] : [nos[n] ?? {}]).map((json) => ({ json })) })
   return new Function('$', '$json', '$input', codigo)(mock, entradas[0].json, { first: () => entradas[0], all: () => entradas })
 }
 
@@ -199,42 +199,56 @@ test('reencontro no site e no WhatsApp: só sabe que existe, usa o nome digitado
   assert.match(no(chat, 'Lead novo?').parameters.conditions.conditions[0].leftValue, /json\.error/)
 })
 
-test('RD: telefone vira variantes de busca e o contato é consolidado sem negociação fechada', () => {
+test('RD: telefone vira variantes de busca e só vale o contato que tem mesmo aquele telefone, sem negociação fechada', () => {
   const { chat } = gerar()
   const v = rodar(chat, 'RD busca · variantes', { Normalizar: { telefone: '5581991412770' } }).map((i) => i.json.phone)
   assert.deepEqual(v, ['+5581991412770', '81991412770', '+558191412770'])
-  const consolidar = (itens) => rodar(chat, 'RD busca · contato', {}, itens.map((json) => ({ json })))[0].json
-  assert.deepEqual(consolidar([{ contacts: [] }, { contacts: [{ _id: 'c1', deals: [{ _id: 'd1', closed_at: '2026-01-01' }, { _id: 'd2' }] }] }]),
+  const consolidar = (itens) => rodar(chat, 'RD busca · contato', { 'RD busca · variantes': v.map((phone) => ({ phone })) }, itens.map((json) => ({ json })))[0].json
+  const dele = (extra) => ({ _id: 'c1', phones: [{ phone: '(81) 99141-2770' }], ...extra })
+  assert.deepEqual(consolidar([{ contacts: [] }, { contacts: [dele({ deals: [{ _id: 'd1', closed_at: '2026-01-01' }, { _id: 'd2' }] })] }]),
     { conhecido: true, falhou: false, contatoId: 'c1', dealId: 'd2' })
+  assert.equal(consolidar([{ contacts: [{ _id: 'x', phones: [{ phone: '+5511988887777' }] }] }]).conhecido, false)
+  assert.equal(consolidar([{ contacts: [{ _id: 'x', phones: [] }] }]).conhecido, false)
+  assert.equal(consolidar([{ contacts: [dele({ phones: [{ phone: '+55 81 9141-2770' }] })] }]).conhecido, true)
   assert.equal(consolidar([{ contacts: [] }, { contacts: [] }]).conhecido, false)
   assert.equal(consolidar([{ error: { message: 'x' } }, { error: { message: 'y' } }]).falhou, true)
+  assert.equal(consolidar([{ contacts: [] }, { error: { message: '429' } }, { contacts: [] }]).falhou, true)
+  assert.equal(consolidar([{ error: { message: '429' } }, { contacts: [dele()] }]).falhou, false)
 })
 
-test('RD: plano cria contato e negociação com a fonte do canal, só avalia quando já existe e não age se a busca falhou', () => {
+test('RD: plano cria com a fonte do canal, respeita o teto do modelo e nunca mexe em negociação existente pelo site', () => {
   const { chat, atendimento, agendar } = gerar()
-  const plano = (fluxo, dados, rd) => rodar(fluxo, 'RD · plano', { Resultado: dados, 'Preparar resposta': dados, 'Validar pedido': dados, 'RD · contato': rd })[0].json
-  const site = { ...dadosRd, estagio: 'novo' }
+  const plano = (fluxo, dados, rd) => rodar(fluxo, 'RD · plano', { Resultado: dados, 'Validar pedido': dados, 'RD · contato': rd })[0].json
+  const site = { ...dadosRd, canal: 'site', estagio: 'novo', teto: 'interessado' }
   const novo = plano(chat, site, { conhecido: false, falhou: false, dealId: '' })
   assert.equal(novo.acao, 'criar')
   assert.equal(novo.corpoCriar.deal.deal_stage_id, ETAPA.semContato)
   assert.equal(novo.corpoCriar.deal_source._id, FONTE.site)
   assert.deepEqual(novo.corpoCriar.contacts[0].phones, [{ phone: '+5581991412770', type: 'cellphone' }])
   assert.equal(plano(chat, { ...site, email: '' }, { conhecido: false }).corpoCriar.contacts[0].emails, undefined)
-  const wa = plano(atendimento, { ...dadosRd, estagio: 'interessado' }, { conhecido: false })
-  assert.equal(wa.corpoCriar.deal_source._id, FONTE.wa)
-  assert.equal(wa.corpoCriar.deal.deal_stage_id, ETAPA.interesse)
+  const wa = { ...dadosRd, canal: 'wa', estagio: 'interessado', teto: 'interessado' }
+  const criaWa = plano(atendimento, wa, { conhecido: false })
+  assert.equal(criaWa.corpoCriar.deal_source._id, FONTE.wa)
+  assert.equal(criaWa.corpoCriar.deal.deal_stage_id, ETAPA.interesse)
+  assert.equal(plano(atendimento, { ...wa, estagio: 'reuniao_marcada' }, { conhecido: false }).corpoCriar.deal.deal_stage_id, ETAPA.interesse)
   assert.equal(plano(chat, { ...site, estagio: 'chamar_humano' }, { conhecido: false }).corpoCriar.deal.deal_stage_id, ETAPA.semContato)
-  assert.equal(plano(chat, site, { conhecido: true, dealId: 'd1' }).acao, 'avaliar')
-  assert.equal(plano(chat, site, { conhecido: true, dealId: '' }).acao, 'nada')
-  assert.equal(plano(chat, site, { conhecido: false, falhou: true }).acao, 'nada')
-  const reuniao = plano(agendar, { ...dadosRd, canal: 'site' }, { conhecido: false })
-  assert.equal(reuniao.corpoCriar.deal.deal_stage_id, ETAPA.apresentacao)
-  assert.equal(reuniao.corpoCriar.deal_source._id, FONTE.site)
+  const id = 'aaaaaaaaaaaaaaaaaaaaaaaa'
+  assert.equal(plano(atendimento, wa, { conhecido: true, dealId: id }).acao, 'avaliar')
+  assert.equal(plano(atendimento, wa, { conhecido: true, dealId: 'abc/../x' }).acao, 'nada')
+  assert.equal(plano(chat, site, { conhecido: true, dealId: id }).acao, 'nada')
+  assert.equal(plano(atendimento, wa, { conhecido: true, dealId: '' }).acao, 'nada')
+  assert.equal(plano(atendimento, wa, { conhecido: false, falhou: true }).acao, 'nada')
+  const reuniao = { ...dadosRd, canal: 'site', estagio: 'reuniao_marcada' }
+  const criaB = plano(agendar, reuniao, { conhecido: false })
+  assert.equal(criaB.corpoCriar.deal.deal_stage_id, ETAPA.apresentacao)
+  assert.equal(criaB.corpoCriar.deal_source._id, FONTE.site)
+  assert.equal(plano(agendar, reuniao, { conhecido: true, dealId: id }).acao, 'nada')
+  assert.equal(plano(agendar, { ...reuniao, canal: 'wa' }, { conhecido: true, dealId: id }).acao, 'avaliar')
 })
 
 test('RD: só avança a negociação nas quatro etapas do SDR e anota quando o lead não tem interesse', () => {
   const { atendimento } = gerar()
-  const decidir = (atual, alvo, estagio) => rodar(atendimento, 'RD · decidir', { 'RD · plano': { alvo, dealId: 'd1', estagio } }, [{ json: { deal_stage: { _id: atual } } }])[0].json
+  const decidir = (atual, alvo, estagio, extra = {}, anterior = '') => rodar(atendimento, 'RD · decidir', { 'RD · plano': { alvo, dealId: 'd1', estagio, anterior } }, [{ json: { deal_stage: { _id: atual }, ...extra } }])[0].json
   assert.equal(decidir(ETAPA.contatoFeito, ETAPA.apresentacao, 'reuniao_marcada').mover, true)
   assert.equal(decidir(ETAPA.apresentacao, ETAPA.interesse, 'interessado').mover, false)
   assert.equal(decidir(ETAPA.apresentacao, ETAPA.apresentacao, 'reuniao_marcada').mover, false)
@@ -243,6 +257,11 @@ test('RD: só avança a negociação nas quatro etapas do SDR e anota quando o l
   assert.equal(decidir(ETAPA.semContato, '', 'chamar_humano').mover, false)
   assert.equal(decidir(ETAPA.semContato, '', 'sem_interesse').nota, true)
   assert.equal(decidir(ETAPA.semContato, ETAPA.interesse, 'interessado').nota, false)
+  assert.equal(decidir(ETAPA.proposta, '', 'sem_interesse').nota, false)
+  assert.equal(decidir(ETAPA.semContato, '', 'sem_interesse', {}, 'sem_interesse').nota, false)
+  assert.equal(decidir(ETAPA.semContato, ETAPA.apresentacao, 'reuniao_marcada', { closed_at: '2026-01-01' }).mover, false)
+  assert.equal(decidir(ETAPA.semContato, '', 'sem_interesse', { error: { message: '500' } }).nota, false)
+  assert.equal(decidir('6b15c677dc4279001f56017a', '', 'sem_interesse').nota, false)
 })
 
 test('RD: os três fluxos usam a mesma sincronização e o agendamento não cria mais contato por conta própria', () => {

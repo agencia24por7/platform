@@ -169,7 +169,9 @@
         "url": "=https://crm.rdstation.com/api/v1/contacts",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpQueryAuth",
-        "options": {},
+        "options": {
+          "timeout": 5000
+        },
         "sendQuery": true,
         "specifyQuery": "keypair",
         "queryParameters": {
@@ -191,10 +193,7 @@
           "name": "24/7 · RD Station CRM"
         }
       },
-      "onError": "continueRegularOutput",
-      "retryOnFail": true,
-      "maxTries": 2,
-      "waitBetweenTries": 3000
+      "onError": "continueRegularOutput"
     },
     {
       "id": "08-rdbuscacontato",
@@ -207,7 +206,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const itens = $input.all();\nlet contato = null;\nfor (const item of itens) {\n  const lista = item.json && Array.isArray(item.json.contacts) ? item.json.contacts : [];\n  if (lista.length) { contato = lista[0]; break; }\n}\nconst falhou = !contato && itens.length > 0 && itens.every((item) => item.json && item.json.error);\nconst abertos = contato && Array.isArray(contato.deals) ? contato.deals.filter((n) => !n.closed_at) : [];\nreturn [{ json: { conhecido: Boolean(contato), falhou, contatoId: contato ? String(contato._id || contato.id || '') : '', dealId: abertos.length ? String(abertos[0]._id || abertos[0].id || '') : '' } }];"
+        "jsCode": "const itens = $input.all();\nconst aceitos = new Set();\nfor (const v of $('RD busca · variantes').all()) {\n  const digitos = String(v.json.phone || '').replace(/\\D/g, '');\n  aceitos.add(digitos);\n  if (digitos.startsWith('55')) aceitos.add(digitos.slice(2));\n}\nconst bate = (c) => (Array.isArray(c.phones) ? c.phones : []).some((f) => aceitos.has(String(f.phone || '').replace(/\\D/g, '')));\nlet contato = null;\nfor (const item of itens) {\n  const lista = item.json && Array.isArray(item.json.contacts) ? item.json.contacts : [];\n  contato = lista.find(bate) || null;\n  if (contato) break;\n}\nconst falhou = !contato && itens.some((item) => item.json && item.json.error);\nconst abertos = contato && Array.isArray(contato.deals) ? contato.deals.filter((n) => !n.closed_at) : [];\nreturn [{ json: { conhecido: Boolean(contato), falhou, contatoId: contato ? String(contato._id || contato.id || '') : '', dealId: abertos.length ? String(abertos[0]._id || abertos[0].id || '') : '' } }];"
       }
     },
     {
@@ -639,7 +638,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const r = $('Resultado').first().json; const d = { telefone: r.telefone, nome: r.nome, email: r.email || '', canal: 'site', estagio: r.estagio };\nconst t = d.telefone;\nconst sem9 = t.length === 13 ? t.slice(0, 4) + t.slice(5) : t;\nreturn [...new Set(['+' + t, t.slice(2), '+' + sem9])].map((phone) => ({ json: { phone } }));"
+        "jsCode": "const r = $('Resultado').first().json; const d = { telefone: r.telefone, nome: r.nome, email: r.email || '', canal: 'site', estagio: r.estagio, teto: 'interessado' };\nconst t = d.telefone;\nconst sem9 = t.length === 13 ? t.slice(0, 4) + t.slice(5) : t;\nreturn [...new Set(['+' + t, t.slice(2), '+' + sem9])].map((phone) => ({ json: { phone } }));"
       }
     },
     {
@@ -656,7 +655,9 @@
         "url": "=https://crm.rdstation.com/api/v1/contacts",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpQueryAuth",
-        "options": {},
+        "options": {
+          "timeout": 5000
+        },
         "sendQuery": true,
         "specifyQuery": "keypair",
         "queryParameters": {
@@ -678,10 +679,7 @@
           "name": "24/7 · RD Station CRM"
         }
       },
-      "onError": "continueRegularOutput",
-      "retryOnFail": true,
-      "maxTries": 2,
-      "waitBetweenTries": 3000
+      "onError": "continueRegularOutput"
     },
     {
       "id": "24-rdcontato",
@@ -694,7 +692,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const itens = $input.all();\nlet contato = null;\nfor (const item of itens) {\n  const lista = item.json && Array.isArray(item.json.contacts) ? item.json.contacts : [];\n  if (lista.length) { contato = lista[0]; break; }\n}\nconst falhou = !contato && itens.length > 0 && itens.every((item) => item.json && item.json.error);\nconst abertos = contato && Array.isArray(contato.deals) ? contato.deals.filter((n) => !n.closed_at) : [];\nreturn [{ json: { conhecido: Boolean(contato), falhou, contatoId: contato ? String(contato._id || contato.id || '') : '', dealId: abertos.length ? String(abertos[0]._id || abertos[0].id || '') : '' } }];"
+        "jsCode": "const itens = $input.all();\nconst aceitos = new Set();\nfor (const v of $('RD · variantes').all()) {\n  const digitos = String(v.json.phone || '').replace(/\\D/g, '');\n  aceitos.add(digitos);\n  if (digitos.startsWith('55')) aceitos.add(digitos.slice(2));\n}\nconst bate = (c) => (Array.isArray(c.phones) ? c.phones : []).some((f) => aceitos.has(String(f.phone || '').replace(/\\D/g, '')));\nlet contato = null;\nfor (const item of itens) {\n  const lista = item.json && Array.isArray(item.json.contacts) ? item.json.contacts : [];\n  contato = lista.find(bate) || null;\n  if (contato) break;\n}\nconst falhou = !contato && itens.some((item) => item.json && item.json.error);\nconst abertos = contato && Array.isArray(contato.deals) ? contato.deals.filter((n) => !n.closed_at) : [];\nreturn [{ json: { conhecido: Boolean(contato), falhou, contatoId: contato ? String(contato._id || contato.id || '') : '', dealId: abertos.length ? String(abertos[0]._id || abertos[0].id || '') : '' } }];"
       }
     },
     {
@@ -708,7 +706,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const r = $('Resultado').first().json; const d = { telefone: r.telefone, nome: r.nome, email: r.email || '', canal: 'site', estagio: r.estagio };\nconst c = $('RD · contato').first().json;\nconst ETAPAS = {\"novo\": \"6aab79e3731f130028c05cbb\", \"qualificando\": \"6aab79e3731f130028c05cbc\", \"interessado\": \"6aab79e3731f130028c05cbd\", \"aguardando_email\": \"6aab79e3731f130028c05cbd\", \"reuniao_marcada\": \"6aab79e3731f130028c05cbe\"};\nconst FONTES = {\"wa\": \"6aab79e3731f130028c05caf\", \"site\": \"6aab79e3731f130028c05cae\"};\nconst alvo = ETAPAS[d.estagio] || '';\nlet acao = 'nada';\nif (!c.falhou) acao = !c.conhecido ? 'criar' : (c.dealId ? 'avaliar' : 'nada');\nconst contato = { name: d.nome, phones: [{ phone: '+' + d.telefone, type: 'cellphone' }] };\nif (d.email) contato.emails = [{ email: d.email }];\nconst corpoCriar = { deal: { name: 'SDR · ' + d.nome, deal_stage_id: alvo || ETAPAS.novo }, contacts: [contato], deal_source: { _id: FONTES[d.canal] || FONTES.wa } };\nreturn [{ json: { acao, alvo, dealId: c.dealId, estagio: d.estagio, corpoCriar } }];"
+        "jsCode": "const r = $('Resultado').first().json; const d = { telefone: r.telefone, nome: r.nome, email: r.email || '', canal: 'site', estagio: r.estagio, teto: 'interessado' };\nconst c = $('RD · contato').first().json;\nconst ETAPAS = {\"novo\": \"6aab79e3731f130028c05cbb\", \"qualificando\": \"6aab79e3731f130028c05cbc\", \"interessado\": \"6aab79e3731f130028c05cbd\", \"aguardando_email\": \"6aab79e3731f130028c05cbd\", \"reuniao_marcada\": \"6aab79e3731f130028c05cbe\"};\nconst FONTES = {\"wa\": \"6aab79e3731f130028c05caf\", \"site\": \"6aab79e3731f130028c05cae\"};\nconst ORDEM = [\"6aab79e3731f130028c05cbb\", \"6aab79e3731f130028c05cbc\", \"6aab79e3731f130028c05cbd\", \"6aab79e3731f130028c05cbe\"];\nlet alvo = ETAPAS[d.estagio] || '';\nif (alvo && d.teto && ORDEM.indexOf(alvo) > ORDEM.indexOf(ETAPAS[d.teto])) alvo = ETAPAS[d.teto];\nlet acao = 'nada';\nif (!c.falhou) {\n  if (!c.conhecido) acao = 'criar';\n  else if (c.dealId && /^[a-f0-9]{24}$/.test(c.dealId) && d.canal === 'wa') acao = 'avaliar';\n}\nconst contato = { name: d.nome, phones: [{ phone: '+' + d.telefone, type: 'cellphone' }] };\nif (d.email) contato.emails = [{ email: d.email }];\nconst corpoCriar = { deal: { name: 'SDR · ' + d.nome, deal_stage_id: alvo || ETAPAS.novo }, contacts: [contato], deal_source: { _id: FONTES[d.canal] || FONTES.wa } };\nreturn [{ json: { acao, alvo, dealId: c.dealId, estagio: d.estagio, anterior: d.anterior || '', corpoCriar } }];"
       }
     },
     {
@@ -758,7 +756,9 @@
         "url": "=https://crm.rdstation.com/api/v1/deals",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpQueryAuth",
-        "options": {},
+        "options": {
+          "timeout": 5000
+        },
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify($json.corpoCriar) }}"
@@ -769,10 +769,7 @@
           "name": "24/7 · RD Station CRM"
         }
       },
-      "onError": "continueRegularOutput",
-      "retryOnFail": true,
-      "maxTries": 2,
-      "waitBetweenTries": 3000
+      "onError": "continueRegularOutput"
     },
     {
       "id": "28-rdavaliar",
@@ -821,7 +818,9 @@
         "url": "=https://crm.rdstation.com/api/v1/deals/{{ $json.dealId }}",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpQueryAuth",
-        "options": {}
+        "options": {
+          "timeout": 5000
+        }
       },
       "credentials": {
         "httpQueryAuth": {
@@ -829,10 +828,7 @@
           "name": "24/7 · RD Station CRM"
         }
       },
-      "onError": "continueRegularOutput",
-      "retryOnFail": true,
-      "maxTries": 2,
-      "waitBetweenTries": 3000
+      "onError": "continueRegularOutput"
     },
     {
       "id": "30-rddecidir",
@@ -845,7 +841,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const plano = $('RD · plano').first().json;\nconst ORDEM = [\"6aab79e3731f130028c05cbb\", \"6aab79e3731f130028c05cbc\", \"6aab79e3731f130028c05cbd\", \"6aab79e3731f130028c05cbe\"];\nconst atual = $json.deal_stage ? String($json.deal_stage._id || $json.deal_stage.id || '') : '';\nconst i = ORDEM.indexOf(atual);\nconst j = ORDEM.indexOf(plano.alvo);\nreturn [{ json: { mover: i >= 0 && j > i, alvo: plano.alvo, dealId: plano.dealId, nota: plano.estagio === 'sem_interesse' } }];"
+        "jsCode": "const plano = $('RD · plano').first().json;\nconst ORDEM = [\"6aab79e3731f130028c05cbb\", \"6aab79e3731f130028c05cbc\", \"6aab79e3731f130028c05cbd\", \"6aab79e3731f130028c05cbe\"];\nconst atual = $json.deal_stage ? String($json.deal_stage._id || $json.deal_stage.id || '') : '';\nconst i = ORDEM.indexOf(atual);\nconst j = ORDEM.indexOf(plano.alvo);\nconst aberta = i >= 0 && !$json.error && !$json.closed_at;\nreturn [{ json: { mover: aberta && j > i, alvo: plano.alvo, dealId: plano.dealId, nota: aberta && plano.estagio === 'sem_interesse' && plano.anterior !== 'sem_interesse' } }];"
       }
     },
     {
@@ -895,7 +891,9 @@
         "url": "=https://crm.rdstation.com/api/v1/deals/{{ $json.dealId }}",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpQueryAuth",
-        "options": {},
+        "options": {
+          "timeout": 5000
+        },
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({ deal_stage_id: $json.alvo }) }}"
@@ -958,7 +956,9 @@
         "url": "=https://crm.rdstation.com/api/v1/activities",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpQueryAuth",
-        "options": {},
+        "options": {
+          "timeout": 5000
+        },
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({ activity: { deal_id: $(\"RD · decidir\").first().json.dealId, text: \"SDR: o lead disse que não tem interesse.\" } }) }}"
@@ -969,10 +969,7 @@
           "name": "24/7 · RD Station CRM"
         }
       },
-      "onError": "continueRegularOutput",
-      "retryOnFail": true,
-      "maxTries": 2,
-      "waitBetweenTries": 3000
+      "onError": "continueRegularOutput"
     },
     {
       "id": "35-rdfim",
