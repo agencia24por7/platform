@@ -11,18 +11,18 @@ const raiz = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 function gerar() {
   const pasta = mkdtempSync(join(tmpdir(), 'regua-'))
   execFileSync('python3', ['-I', join(raiz, 'n8n/geradores/regua.py'), pasta], { cwd: raiz })
-  const fluxo = JSON.parse(readFileSync(join(pasta, 'regua-nutricao.json'), 'utf8'))
+  const lido = { regua: JSON.parse(readFileSync(join(pasta, 'regua-nutricao.json'), 'utf8')), cancelamento: JSON.parse(readFileSync(join(pasta, 'regua-cancelamento.json'), 'utf8')) }
   rmSync(pasta, { recursive: true })
-  return fluxo
+  return lido
 }
 
-const fluxo = gerar()
-const no = (nome) => fluxo.nodes.find((n) => n.name === nome)
+const { regua: fluxo, cancelamento } = gerar()
+const no = (nome, f = fluxo) => f.nodes.find((n) => n.name === nome)
 
-function rodar(nomeNo, nos, json = {}, executados = []) {
+function rodar(nomeNo, nos, json = {}, executados = [], f = fluxo) {
   const itens = (n) => (Array.isArray(nos[n]) ? nos[n] : [nos[n] ?? {}]).map((j) => ({ json: j }))
   const mock = (n) => ({ first: () => itens(n)[0], all: () => itens(n), item: itens(n)[0], isExecuted: executados.includes(n) })
-  const codigo = no(nomeNo).parameters.jsCode
+  const codigo = no(nomeNo, f).parameters.jsCode
   return new Function('$', '$json', '$input', codigo)(mock, json, { first: () => ({ json }), all: () => [{ json }] })
 }
 
@@ -44,11 +44,244 @@ function planejar({ deals = [], ganhas = [], perdidas = [], estado = [], modo = 
   }).map((i) => i.json)
 }
 
-test('fluxo: dois gatilhos de agenda e um manual, credenciais 24/7 e nenhum webhook público', () => {
+const CAMPO_OPTOUT = '6b15e58df9a038001d6fb92d'
+const ID_RD = '6aab79e3731f130028c05c01'
+const TOKEN_A = 'a1'.repeat(16)
+const TOKEN_B = 'ee'.repeat(16)
+const conexoes = (f, de) => (f.connections[de]?.main ?? []).map((s) => s.map((l) => l.node))
+const webhookDe = (f) => f.nodes.find((n) => n.type === 'n8n-nodes-base.webhook').parameters.path
+
+test('cancelamento: fluxo próprio com um webhook GET e um POST no mesmo caminho, sem credencial, e a régua não expõe nenhum', () => {
+  assert.equal(cancelamento.name, '24/7 · Régua · Cancelamento')
+  assert.equal(fluxo.nodes.filter((n) => n.type === 'n8n-nodes-base.webhook').length, 0)
+  const webhooks = cancelamento.nodes.filter((n) => n.type === 'n8n-nodes-base.webhook')
+  assert.deepEqual(webhooks.map((n) => [n.name, n.parameters.httpMethod]).sort(), [['Confirmação de saída', 'POST'], ['Link de saída', 'GET']])
+  assert.equal(new Set(webhooks.map((n) => n.parameters.path)).size, 1)
+  assert.match(webhooks[0].parameters.path, /^regua-sair-[a-f0-9]{10}$/)
+  assert.equal(new Set(webhooks.map((n) => n.webhookId)).size, 2)
+  for (const w of webhooks) assert.equal(w.credentials, undefined)
+  assert.equal(no('Página de saída', cancelamento).parameters.options.responseCode, 200)
+  assert.equal(no('Página de erro', cancelamento).parameters.options.responseCode, 400)
+  assert.match(no('Página de saída', cancelamento).parameters.responseBody, /não receberá mais nossos e-mails/)
+  assert.ok(!cancelamento.nodes.some((n) => ['n8n-nodes-base.scheduleTrigger', 'n8n-nodes-base.gmail'].includes(n.type)))
+})
+
+test('cancelamento: abrir o link só mostra o botão, e só o POST cancela e escreve no RD', () => {
+  assert.deepEqual(conexoes(cancelamento, 'Link de saída'), [['Validar saída']])
+  assert.deepEqual(conexoes(cancelamento, 'Confirmação de saída'), [['Validar confirmação']])
+  assert.deepEqual(conexoes(cancelamento, 'Validar saída'), [['Pedido de saída válido?']])
+  assert.deepEqual(conexoes(cancelamento, 'Validar confirmação'), [['Pedido de saída válido?']])
+  assert.deepEqual(conexoes(cancelamento, 'Pedido de saída válido?'), [['Estado · buscar'], ['Página de erro']])
+  assert.deepEqual(conexoes(cancelamento, 'Estado · buscar'), [['Conhecido pela régua?']])
+  assert.deepEqual(conexoes(cancelamento, 'Conhecido pela régua?'), [['Já cancelou?'], ['Página de erro']])
+  assert.deepEqual(conexoes(cancelamento, 'Já cancelou?'), [['Página de saída (já cancelado)'], ['Confirmou o cancelamento?']])
+  assert.deepEqual(conexoes(cancelamento, 'Confirmou o cancelamento?'), [['Estado · saída'], ['Página de confirmação']])
+  assert.equal(conexoes(cancelamento, 'Página de confirmação').length, 0)
+  assert.equal(no('Confirmou o cancelamento?', cancelamento).parameters.conditions.conditions[0].leftValue, '={{ $("Pedido de saída válido?").item.json.metodo === "POST" }}')
+  assert.deepEqual(conexoes(cancelamento, 'Estado · saída'), [['Evento · saída'], ['Página de erro']])
+  assert.deepEqual(conexoes(cancelamento, 'Evento · saída'), [['Página de saída']])
+  assert.deepEqual(conexoes(cancelamento, 'Página de saída'), [['RD · contato (link)']])
+  assert.deepEqual(conexoes(cancelamento, 'Página de saída (já cancelado)'), [['Veio de confirmação?']])
+  assert.deepEqual(conexoes(cancelamento, 'Veio de confirmação?'), [['RD · contato (link)']])
+  assert.deepEqual(conexoes(cancelamento, 'RD · contato (link)'), [['RD · plano de opt-out (link)']])
+  assert.equal(no('Veio de confirmação?', cancelamento).parameters.conditions.conditions[0].leftValue, '={{ $("Pedido de saída válido?").item.json.metodo === "POST" }}')
+  assert.equal(no('RD · contato (link)', cancelamento).onError, 'continueRegularOutput')
+  const pagina = no('Página de confirmação', cancelamento).parameters.responseBody
+  assert.match(pagina, /<form method="post" action="https:\/\/n8n\.agencia24por7\.com\/webhook\/regua-sair-[a-f0-9]{10}"/)
+  assert.match(pagina, /name="c" value="\{\{ \$\('Pedido de saída válido\?'\)\.item\.json\.contato_id \}\}"/)
+  assert.match(pagina, /name="t" value="\{\{ \$\('Pedido de saída válido\?'\)\.item\.json\.token \}\}"/)
+})
+
+test('cancelamento: só vale com o token que a régua gravou no envio, e grava por update, nunca por upsert', () => {
+  assert.equal(no('Conhecido pela régua?', cancelamento).parameters.conditions.conditions[0].leftValue,
+    '={{ Boolean($json.ultimo_envio) && Boolean($json.token_saida) && $json.token_saida === $("Pedido de saída válido?").item.json.token }}')
+  const escrita = no('Estado · saída', cancelamento)
+  assert.equal(escrita.parameters.operation, 'update')
+  assert.deepEqual(Object.keys(escrita.parameters.columns.value), ['descadastrado'])
+  assert.equal(escrita.parameters.columns.value.descadastrado, 'sim')
+  assert.equal(escrita.alwaysOutputData, true)
+  assert.equal(escrita.onError, 'continueErrorOutput')
+  assert.equal(no('Evento · saída', cancelamento).onError, 'continueRegularOutput')
+  assert.ok(!cancelamento.nodes.some((n) => n.parameters?.operation === 'upsert'))
+  const busca = no('Estado · buscar', cancelamento)
+  assert.equal(busca.parameters.limit, 1)
+  assert.equal(busca.parameters.returnAll, false)
+  assert.equal(busca.onError, 'continueRegularOutput')
+  assert.equal(busca.parameters.filters.conditions[0].keyName, 'contato_id')
+})
+
+test('cancelamento: só aceita id de contato e token de 32 hexadecimais, no GET (query) e no POST (corpo)', () => {
+  const validarUrl = (query) => rodar('Validar saída', {}, { query }, [], cancelamento).json
+  const validarForm = (body) => rodar('Validar confirmação', {}, { body }, [], cancelamento).json
+  assert.equal(validarUrl({ c: ID_RD, t: TOKEN_A }).ok, true)
+  assert.equal(validarUrl({ c: ID_RD, t: TOKEN_A }).metodo, 'GET')
+  assert.equal(validarForm({ c: ID_RD, t: TOKEN_A }).ok, true)
+  assert.equal(validarForm({ c: ID_RD, t: TOKEN_A }).metodo, 'POST')
+  assert.equal(validarForm({ c: ID_RD, t: TOKEN_A }).contato_id, ID_RD)
+  for (const ruim of [{}, { c: ID_RD }, { t: TOKEN_A }, { c: 'x', t: TOKEN_A }, { c: ID_RD, t: 'abc' }, { c: ID_RD, t: TOKEN_A.toUpperCase() },
+    { c: [ID_RD], t: TOKEN_A }, { c: ID_RD, t: [TOKEN_A] }, { c: "6aab79e3731f130028c05c01'; drop", t: TOKEN_A }, { c: 'teste-1', t: TOKEN_A }, { c: ID_RD, t: TOKEN_A + 'a' }]) {
+    assert.equal(validarUrl(ruim).ok, false, JSON.stringify(ruim))
+    assert.equal(validarForm(ruim).ok, false, JSON.stringify(ruim))
+  }
+  assert.equal(rodar('Validar saída', {}, {}, [], cancelamento).json.ok, false)
+  assert.equal(rodar('Validar confirmação', {}, {}, [], cancelamento).json.ok, false)
+})
+
+test('token de saída: o Crypto gera o token uma vez por contato e o e-mail seguinte reaproveita o mesmo', () => {
+  const crypto = no('Gerar token')
+  assert.equal(crypto.type, 'n8n-nodes-base.crypto')
+  assert.deepEqual({ ...crypto.parameters }, { action: 'generate', encodingType: 'hex', stringLength: 32, dataPropertyName: 'tokenNovo' })
+  assert.deepEqual(conexoes(fluxo, 'Verificação ok?')[0], ['Gerar token'])
+  assert.deepEqual(conexoes(fluxo, 'Gerar token'), [['Preparar redator']])
+  const novo = validar(bom, { tokenSaida: '' })
+  assert.equal(novo.tokenSaida, TOKEN_A)
+  const mesmo = validar(bom, { tokenSaida: TOKEN_B })
+  assert.equal(mesmo.tokenSaida, TOKEN_B)
+  assert.ok(mesmo.html.includes('&t=' + TOKEN_B + '"'))
+  assert.equal(novo.emailHash, rodar('Tratar resposta', { 'Avaliar resposta': { contato_id: 'c1', email: 'ANA@exemplo.com', descadastrado: '' } }, { snippet: 'sair' }).json.emailHash)
+})
+
+test('token de saída: o envio grava token e hash do endereço, e um token inválido bloqueia o e-mail', () => {
+  const colunas = no('Estado · envio').parameters.columns.value
+  assert.equal(colunas.token_saida, '={{ $("Validar e montar").item.json.tokenSaida }}')
+  assert.equal(colunas.email_hash, '={{ $("Validar e montar").item.json.emailHash }}')
+  for (const ruim of ['curto', 'g'.repeat(32), TOKEN_A.toUpperCase(), TOKEN_A + 'a']) {
+    const r = validar(bom, { tokenSaida: ruim })
+    assert.equal(r.pode, false, ruim)
+    assert.equal(r.motivoReprovacao, 'token_saida_invalido')
+  }
+  const candidato = rodar('Planejar', {
+    Config: { modo: 'producao' }, 'RD · negociações': [{ deals: [negociacao('d1', ETAPA.feito, [contato(ID_RD)])] }],
+    'RD · ganhas': [{ deals: [] }], 'RD · perdidas': [{ deals: [] }], 'Eventos · hoje': [{}],
+    Estado: [{ contato_id: ID_RD, ultimo_envio: diasAtras(9), toques: '2', fases: 'd1:' + ETAPA.feito, token_saida: TOKEN_B }],
+  })
+  assert.equal(candidato[0].json.tokenSaida, TOKEN_B)
+})
+
+test('o link do e-mail leva só o id e o token, e esse link passa na validação do webhook', () => {
+  const r = validar(bom, { contatoId: ID_RD })
+  const link = r.html.match(/href="(https:\/\/n8n\.agencia24por7\.com\/webhook\/regua-sair-[a-f0-9]{10}\?c=[^"&]+&t=[a-f0-9]{32})"/)
+  assert.ok(link, 'link de saída no rodapé')
+  assert.match(r.html, /cancele o recebimento aqui<\/a> ou responda este e-mail com a palavra SAIR/)
+  const url = new URL(link[1])
+  assert.equal(url.searchParams.get('h'), null)
+  assert.equal(url.searchParams.get('c'), ID_RD)
+  assert.equal(url.searchParams.get('t'), TOKEN_A)
+  assert.equal(rodar('Validar saída', {}, { query: { c: url.searchParams.get('c'), t: url.searchParams.get('t') } }, [], cancelamento).json.ok, true)
+  assert.equal(url.pathname, '/webhook/' + webhookDe(cancelamento))
+})
+
+test('e-mail de produção com id de contato que o link recusaria não sai, e o de teste sai', () => {
+  for (const id of ['c1', '', 'teste-1', ID_RD.toUpperCase(), ID_RD + 'a']) {
+    const r = validar(bom, { contatoId: id })
+    assert.equal(r.pode, false, id)
+    assert.equal(r.motivoReprovacao, 'link_saida_invalido')
+  }
+  assert.equal(validar(bom, { contatoId: 'teste-1', modo: 'teste' }).pode, true)
+})
+
+test('opt-out no RD: campo no contato e anotação só nas negociações abertas, nos dois caminhos', () => {
+  const contato = {
+    _id: ID_RD, contact_custom_fields: [],
+    deals: [{ _id: '6aab79e3731f130028c05d01' }, { _id: '6aab79e3731f130028c05d02', closed_at: '2026-12-01' }, { _id: '6aab79e3731f130028c05d03', win: true }, { id: '6aab79e3731f130028c05d04', win: null }],
+  }
+  for (const [sufixo, origem, f] of [['link', 'link do e-mail', cancelamento], ['resposta', 'resposta ao e-mail', fluxo]]) {
+    const itens = rodar('RD · plano de opt-out (' + sufixo + ')', {}, contato, [], f).map((i) => i.json)
+    assert.equal(itens.length, 3, sufixo)
+    assert.equal(itens[0].metodo, 'PUT')
+    assert.equal(itens[0].caminho, 'contacts/' + ID_RD)
+    const campo = JSON.parse(itens[0].corpo).contact.contact_custom_fields[0]
+    assert.equal(campo.custom_field_id, CAMPO_OPTOUT)
+    assert.match(campo.value, new RegExp('^Cancelou o recebimento de e-mails em \\d{4}-\\d{2}-\\d{2} \\(' + origem + '\\)$'))
+    assert.deepEqual(itens.slice(1).map((i) => [i.metodo, i.caminho, JSON.parse(i.corpo).activity.deal_id]),
+      [['POST', 'activities', '6aab79e3731f130028c05d01'], ['POST', 'activities', '6aab79e3731f130028c05d04']])
+    assert.match(JSON.parse(itens[1].corpo).activity.text, /Não enviar mais e-mails da régua/)
+  }
+})
+
+test('opt-out no RD: o PUT preserva os outros campos do contato, porque o RD substitui a lista inteira', () => {
+  const contato = { _id: ID_RD, deals: [], contact_custom_fields: [
+    { custom_field_id: '6aad5a0900000000000000aa', value: 'mensagem do formulário', id: 'x', created_at: null },
+    { custom_field_id: CAMPO_OPTOUT, value: '' },
+    { custom_field_id: '6aad5a0900000000000000bb', value: 'outro valor' }] }
+  const campos = JSON.parse(rodar('RD · plano de opt-out (resposta)', {}, contato)[0].json.corpo).contact.contact_custom_fields
+  assert.deepEqual(campos.map((c) => c.custom_field_id), ['6aad5a0900000000000000aa', '6aad5a0900000000000000bb', CAMPO_OPTOUT])
+  assert.equal(campos[0].value, 'mensagem do formulário')
+  assert.deepEqual(Object.keys(campos[0]).sort(), ['custom_field_id', 'value'])
+})
+
+test('opt-out no RD: não repete o registro, e falha ou id inválido do RD não grava nada', () => {
+  const plano = (c) => rodar('RD · plano de opt-out (resposta)', {}, c)
+  const registrado = { _id: ID_RD, contact_custom_fields: [{ custom_field_id: CAMPO_OPTOUT, value: 'Cancelou o recebimento de e-mails em 2026-12-05 (link do e-mail)' }], deals: [{ _id: '6aab79e3731f130028c05d01' }] }
+  assert.equal(plano(registrado).length, 0)
+  assert.equal(plano({ error: { message: '404' } }).length, 0)
+  assert.equal(plano({ _id: '../x', deals: [] }).length, 0)
+  assert.equal(plano({ _id: ID_RD, contact_custom_fields: [], deals: [{ _id: 'não-é-id' }] }).length, 1)
+  assert.equal(plano({ _id: ID_RD, contact_custom_fields: [{ custom_field_id: 'outro', value: 'x' }] }).length, 1)
+  assert.equal(plano({ _id: ID_RD, deals: [{ _id: '6aab79e3731f130028c05d01' }] }).length, 0)
+  assert.equal(plano({ _id: ID_RD, contact_custom_fields: null, deals: [] }).length, 0)
+})
+
+test('opt-out no RD: a falha do RD não derruba nenhum caminho e a resposta só escreve no RD se o pedido for explícito', () => {
+  assert.deepEqual(conexoes(fluxo, 'Avisar o time'), [['Pediu para sair?']])
+  assert.deepEqual(conexoes(fluxo, 'Pediu para sair?'), [['RD · contato (resposta)']])
+  assert.deepEqual(conexoes(fluxo, 'RD · contato (resposta)'), [['RD · plano de opt-out (resposta)']])
+  assert.match(no('Pediu para sair?').parameters.conditions.conditions[0].leftValue, /pedidoExplicito === true && .*modo !== "teste"/)
+  for (const [f, sufixo] of [[cancelamento, 'link'], [fluxo, 'resposta']]) {
+    for (const nome of ['RD · registrar campo', 'RD · registrar anotação']) {
+      assert.equal(no(nome + ' (' + sufixo + ')', f).onError, 'continueRegularOutput', nome)
+      assert.equal(no(nome + ' (' + sufixo + ')', f).credentials.httpQueryAuth.name, '24/7 · RD Station CRM')
+    }
+    assert.deepEqual(conexoes(f, 'RD · campo? (' + sufixo + ')'), [['RD · registrar campo (' + sufixo + ')'], ['RD · registrar anotação (' + sufixo + ')']])
+    assert.equal(no('RD · registrar campo (' + sufixo + ')', f).parameters.method, 'PUT')
+    assert.equal(no('RD · registrar anotação (' + sufixo + ')', f).parameters.method, 'POST')
+  }
+  assert.equal(no('RD · contato (resposta)').onError, 'continueRegularOutput')
+})
+
+test('só o pedido explícito de saída escreve no RD; resposta ambígua ou ilegível apenas para a régua', () => {
+  const tratar = (corpo) => rodar('Tratar resposta', { 'Avaliar resposta': { contato_id: 'c1', email: 'a@e.com', descadastrado: '' } }, corpo).json
+  for (const frase of ['SAIR', 'Sair, por favor', 'stop', 'Unsubscribe', 'Descadastrar meu e-mail', 'Remova meu e-mail da lista']) {
+    const r = tratar({ snippet: frase })
+    assert.equal(r.tipoEvento, 'descadastro', frase)
+    assert.equal(r.pedidoExplicito, true, frase)
+  }
+  for (const frase of ['Pode cancelar a reunião de amanhã', 'Tire uma dúvida para mim', 'Não quero perder essa chance', 'O material chega amanhã', 'Quero um orçamento exclusivo', 'Removi o anúncio, podemos falar?', 'Removemos a campanha antiga', 'Descadastramos a conta antiga']) {
+    assert.equal(tratar({ snippet: frase }).pedidoExplicito, false, frase)
+  }
+  assert.equal(tratar({ error: { message: '500' } }).tipoEvento, 'descadastro')
+  assert.equal(tratar({ error: { message: '500' } }).pedidoExplicito, false)
+  assert.equal(tratar({ snippet: '' }).pedidoExplicito, false)
+  assert.equal(tratar({ snippet: 'me tire da lista' }).tipoEvento, 'descadastro')
+  assert.equal(tratar({ snippet: 'me tire da lista' }).pedidoExplicito, false)
+})
+
+test('resposta que não é pedido de saída só grava a data da resposta e nunca mexe no cancelamento', () => {
+  assert.deepEqual(conexoes(fluxo, 'Resposta é pedido de saída?'), [['Estado · saída por resposta'], ['Estado · resposta']])
+  assert.deepEqual(Object.keys(no('Estado · resposta').parameters.columns.value).sort(), ['contato_id', 'respondeu_em'])
+  const saiu = no('Estado · saída por resposta').parameters.columns.value
+  assert.equal(saiu.descadastrado, 'sim')
+  assert.ok(saiu.email_hash)
+  assert.deepEqual(conexoes(fluxo, 'Estado · saída por resposta'), [['Evento · resposta']])
+  assert.deepEqual(conexoes(fluxo, 'Estado · resposta'), [['Evento · resposta']])
+})
+
+test('resumo conta cada contato uma vez nos pedidos de saída, mesmo com cliques repetidos', () => {
+  const agora = new Date().toISOString()
+  const linhas = [
+    { data: agora, contato_id: 'c1', tipo: 'envio' },
+    { data: agora, contato_id: 'c1', tipo: 'descadastro' }, { data: agora, contato_id: 'c1', tipo: 'descadastro' }, { data: agora, contato_id: 'c1', tipo: 'descadastro' },
+  ]
+  const r = rodar('Resumir', { 'Eventos · ler': linhas })[0].json
+  assert.match(r.texto, /1 pedidos de saída/)
+  assert.match(r.texto, /Descadastros 1/)
+})
+
+test('fluxo: dois gatilhos de agenda e um manual, credenciais 24/7 e nenhum webhook (o cancelamento é outro fluxo)', () => {
   assert.equal(no('Agenda').parameters.rule.interval[0].expression, '0 9 * * 1-5')
   assert.equal(no('Agenda do resumo').parameters.rule.interval[0].expression, '0 18 * * 1-5')
   assert.equal(no('Teste manual').type, 'n8n-nodes-base.manualTrigger')
-  assert.ok(!fluxo.nodes.some((n) => /webhook/i.test(n.type)))
+  assert.equal(fluxo.nodes.filter((n) => n.type === 'n8n-nodes-base.webhook').length, 0)
   assert.equal(fluxo.name, '24/7 · Régua de nutrição')
   assert.equal(fluxo.settings.timezone, 'America/Recife')
   assert.equal(new Set(fluxo.nodes.map((n) => n.name)).size, fluxo.nodes.length)
@@ -175,7 +408,7 @@ test('resposta ilegível ou sem texto para a régua de vez, e o hash do endereç
   assert.notEqual(tratar({ snippet: 'sair' }).emailHash, '')
   assert.equal(tratar({ snippet: 'sair' }).emailHash, tratar({ snippet: 'parar' }).emailHash)
   assert.match(no('Avisar o time').parameters.message, /não foi possível ler a resposta/i)
-  assert.ok(no('Estado · resposta').parameters.columns.value.email_hash)
+  assert.ok(no('Estado · saída por resposta').parameters.columns.value.email_hash)
 })
 
 test('depois de uma resposta, a consulta só olha mensagens novas e a fase que muda não repete o aviso', () => {
@@ -245,7 +478,7 @@ test('resposta "sair" descadastra e qualquer outra resposta só pausa', () => {
 
 test('prompt do redator usa dados estruturados, a base e o site, e nunca o e-mail do contato', () => {
   const c = { email: 'segredo@exemplo.com', nome: 'Ana', negociacoes: [{ etapa: 'Contato feito' }, { etapa: 'Apresentação' }], etapaPrincipal: 'Apresentação', toque: 7, motivo: 'ciclo' }
-  const saida = rodar('Preparar redator', { 'Texto do site': { texto: 'Conteúdo do site X' } }, c).json
+  const saida = rodar('Preparar redator', { 'Avaliar resposta': c, 'Texto do site': { texto: 'Conteúdo do site X' } }, {}).json
   const corpo = JSON.stringify(saida.corpoRedator)
   assert.doesNotMatch(corpo, /segredo@exemplo/)
   assert.match(corpo, /Conteúdo do site X/)
@@ -253,7 +486,7 @@ test('prompt do redator usa dados estruturados, a base e o site, e nunca o e-mai
   assert.match(corpo, /varias_negociacoes\\":true/)
   assert.match(corpo, /Agência 24por7/)
   assert.equal(saida.contexto.angulo_deste_envio, saida.contexto.angulo_deste_envio)
-  assert.notEqual(rodar('Preparar redator', { 'Texto do site': { texto: '' } }, { ...c, toque: 1 }).json.contexto.angulo_deste_envio, saida.contexto.angulo_deste_envio)
+  assert.notEqual(rodar('Preparar redator', { 'Avaliar resposta': { ...c, toque: 1 }, 'Texto do site': { texto: '' } }, {}).json.contexto.angulo_deste_envio, saida.contexto.angulo_deste_envio)
 })
 
 test('revisor é publicitário e redator crítico e devolve a versão final', () => {
@@ -263,10 +496,10 @@ test('revisor é publicitário e redator crítico e devolve a versão final', ()
   assert.deepEqual(no('Preparar revisor').parameters.jsCode.includes('descartar'), true)
 })
 
-function validar(final, { rascunho = { assunto: 'x', paragrafos: [], convite: '' }, modo = 'producao', nome = 'Ana' } = {}) {
-  const c = { email: 'ana@exemplo.com', nome, modo, rascunho, contato_id: 'c1' }
+function validar(final, { rascunho = { assunto: 'x', paragrafos: [], convite: '' }, modo = 'producao', nome = 'Ana', contatoId = '6aab79e3731f130028c05c01', tokenSaida = 'a1'.repeat(16) } = {}) {
+  const c = { email: 'ana@exemplo.com', nome, modo, rascunho, contato_id: contatoId, tokenSaida: tokenSaida === 'a1'.repeat(16) ? '' : tokenSaida }
   const corpo = { candidates: [{ content: { parts: [{ text: typeof final === 'string' ? final : JSON.stringify(final) }] } }] }
-  return rodar('Validar e montar', { 'Preparar revisor': c }, corpo).json
+  return rodar('Validar e montar', { 'Preparar revisor': c, 'Gerar token': { tokenNovo: 'a1'.repeat(16) } }, corpo).json
 }
 
 const bom = { aprovado: true, descartar: false, motivo: 'ok', assunto: 'Seu próximo passo com a 24por7', paragrafos: ['Vimos que você quer mais clientes pelo digital.', 'O ciclo da 24por7 junta anúncios, atendimento e CRM.'], convite: 'Responda este e-mail e marcamos 30 minutos.' }
