@@ -108,7 +108,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const msg = $('Normalizar').first().json;\nconst nomeFinal = msg.nome;\nconst emailFinal = msg.email;\nconst leadConhecido = msg.primeira === true && Boolean(($('Buscar lead').first().json || {}).telefone);\nconst primeiroNome = nomeFinal.split(' ')[0];\nconst texto = msg.primeira ? msg.mensagem + ' (meu e-mail: ' + msg.email + ')' : msg.mensagem;\nconst entrada = [\n  `Dados do lead: nome ${nomeFinal} | WhatsApp ${msg.telefone}`,\n  `E-mail já coletado: ${emailFinal}`,\n  `Estágio atual: novo`,\n  `Reunião já marcada: não`,\n  ...(leadConhecido ? ['Lead já conhecido da agência: sim. Se a memória desta conversa ainda não tiver mensagens anteriores, cumprimente como quem reencontra a pessoa (por exemplo: que bom te ver de novo, ' + primeiroNome + ') e siga normalmente. Nunca revele dados, estágio nem conversas de outro canal.'] : []),\n  `Mensagem do lead (responda a ela): ${texto}`\n].join('\\n');\nreturn [{ json: { entrada, telefone: msg.telefone, nome: nomeFinal, nomeFinal, emailFinal, estagioAtual: 'novo', reuniaoAtual: '' } }];"
+        "jsCode": "const msg = $('Normalizar').first().json;\nconst nomeFinal = msg.nome;\nconst emailFinal = msg.email;\nconst leadConhecido = msg.primeira === true && (Boolean(($('Buscar lead').first().json || {}).telefone) || Boolean(($('RD busca · contato').first().json || {}).conhecido));\nconst primeiroNome = nomeFinal.split(' ')[0];\nconst texto = msg.primeira ? msg.mensagem + ' (meu e-mail: ' + msg.email + ')' : msg.mensagem;\nconst entrada = [\n  `Dados do lead: nome ${nomeFinal} | WhatsApp ${msg.telefone}`,\n  `E-mail já coletado: ${emailFinal}`,\n  `Estágio atual: novo`,\n  `Reunião já marcada: não`,\n  ...(leadConhecido ? ['Lead já conhecido da agência: sim. Se a memória desta conversa ainda não tiver mensagens anteriores, cumprimente como quem reencontra a pessoa (por exemplo: que bom te ver de novo, ' + primeiroNome + ') e siga normalmente. Nunca revele dados, estágio nem conversas de outro canal.'] : []),\n  `Mensagem do lead (responda a ela): ${texto}`\n].join('\\n');\nreturn [{ json: { entrada, telefone: msg.telefone, nome: nomeFinal, nomeFinal, emailFinal, estagioAtual: 'novo', reuniaoAtual: '' } }];"
       }
     },
     {
@@ -142,12 +142,80 @@
       "executeOnce": true
     },
     {
-      "id": "06-agentesdr",
+      "id": "06-rdbuscavariantes",
+      "name": "RD busca · variantes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const d = { telefone: $('Normalizar').first().json.telefone };\nconst t = d.telefone;\nconst sem9 = t.length === 13 ? t.slice(0, 4) + t.slice(5) : t;\nreturn [...new Set(['+' + t, t.slice(2), '+' + sem9])].map((phone) => ({ json: { phone } }));"
+      }
+    },
+    {
+      "id": "07-rdbuscabuscarcontato",
+      "name": "RD busca · buscar contato",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://crm.rdstation.com/api/v1/contacts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "options": {
+          "timeout": 5000
+        },
+        "sendQuery": true,
+        "specifyQuery": "keypair",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "phone",
+              "value": "={{ $json.phone }}"
+            },
+            {
+              "name": "limit",
+              "value": "5"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "httpQueryAuth": {
+          "id": "cmhYT19a3Pk9teQi",
+          "name": "24/7 · RD Station CRM"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "08-rdbuscacontato",
+      "name": "RD busca · contato",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const itens = $input.all();\nconst aceitos = new Set();\nfor (const v of $('RD busca · variantes').all()) {\n  const digitos = String(v.json.phone || '').replace(/\\D/g, '');\n  aceitos.add(digitos);\n  if (digitos.startsWith('55')) aceitos.add(digitos.slice(2));\n}\nconst bate = (c) => (Array.isArray(c.phones) ? c.phones : []).some((f) => aceitos.has(String(f.phone || '').replace(/\\D/g, '')));\nlet contato = null;\nfor (const item of itens) {\n  const lista = item.json && Array.isArray(item.json.contacts) ? item.json.contacts : [];\n  contato = lista.find(bate) || null;\n  if (contato) break;\n}\nconst falhou = !contato && itens.some((item) => item.json && item.json.error);\nconst abertos = contato && Array.isArray(contato.deals) ? contato.deals.filter((n) => !n.closed_at) : [];\nreturn [{ json: { conhecido: Boolean(contato), falhou, contatoId: contato ? String(contato._id || contato.id || '') : '', dealId: abertos.length ? String(abertos[0]._id || abertos[0].id || '') : '' } }];"
+      }
+    },
+    {
+      "id": "09-agentesdr",
       "name": "Agente SDR",
       "type": "@n8n/n8n-nodes-langchain.agent",
       "typeVersion": 3.1,
       "position": [
-        1440,
+        2160,
         0
       ],
       "parameters": {
@@ -162,12 +230,12 @@
       "onError": "continueErrorOutput"
     },
     {
-      "id": "07-gemini31flashlite",
+      "id": "10-gemini31flashlite",
       "name": "Gemini 3.1 Flash Lite",
       "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
       "typeVersion": 1,
       "position": [
-        1680,
+        2400,
         300
       ],
       "parameters": {
@@ -184,12 +252,12 @@
       }
     },
     {
-      "id": "08-memóriadaconversa",
+      "id": "11-memóriadaconversa",
       "name": "Memória da conversa",
       "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
       "typeVersion": 1.4,
       "position": [
-        1920,
+        2640,
         300
       ],
       "parameters": {
@@ -206,12 +274,12 @@
       }
     },
     {
-      "id": "09-formatodaresposta",
+      "id": "12-formatodaresposta",
       "name": "Formato da resposta",
       "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
       "typeVersion": 1.3,
       "position": [
-        2160,
+        2880,
         300
       ],
       "parameters": {
@@ -221,12 +289,12 @@
       }
     },
     {
-      "id": "10-agendarreuniao",
+      "id": "13-agendarreuniao",
       "name": "agendar_reuniao",
       "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
       "typeVersion": 2.2,
       "position": [
-        2400,
+        3120,
         300
       ],
       "parameters": {
@@ -321,12 +389,12 @@
       }
     },
     {
-      "id": "11-prepararresposta",
+      "id": "14-prepararresposta",
       "name": "Preparar resposta",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2640,
+        3360,
         0
       ],
       "parameters": {
@@ -335,12 +403,12 @@
       }
     },
     {
-      "id": "12-respostadecontingência",
+      "id": "15-respostadecontingência",
       "name": "Resposta de contingência",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2880,
+        3600,
         0
       ],
       "parameters": {
@@ -349,12 +417,12 @@
       }
     },
     {
-      "id": "13-resultado",
+      "id": "16-resultado",
       "name": "Resultado",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        3120,
+        3840,
         0
       ],
       "parameters": {
@@ -364,12 +432,12 @@
       "executeOnce": true
     },
     {
-      "id": "14-responderaosite",
+      "id": "17-responderaosite",
       "name": "Responder ao site",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.4,
       "position": [
-        3360,
+        4080,
         0
       ],
       "parameters": {
@@ -381,12 +449,12 @@
       }
     },
     {
-      "id": "15-leadnovo",
+      "id": "18-leadnovo",
       "name": "Lead novo?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        3600,
+        4320,
         0
       ],
       "parameters": {
@@ -399,7 +467,7 @@
           },
           "conditions": [
             {
-              "id": "c15",
+              "id": "c18",
               "leftValue": "={{ !$(\"Buscar lead\").first().json.telefone && !$(\"Buscar lead\").first().json.error }}",
               "rightValue": true,
               "operator": {
@@ -414,12 +482,12 @@
       }
     },
     {
-      "id": "16-criarlead",
+      "id": "19-criarlead",
       "name": "Criar lead",
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [
-        3840,
+        4560,
         0
       ],
       "parameters": {
@@ -500,12 +568,12 @@
       "executeOnce": true
     },
     {
-      "id": "17-chamarhumano",
+      "id": "20-chamarhumano",
       "name": "Chamar humano?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        4080,
+        4800,
         0
       ],
       "parameters": {
@@ -518,7 +586,7 @@
           },
           "conditions": [
             {
-              "id": "c17",
+              "id": "c20",
               "leftValue": "={{ $(\"Resultado\").first().json.humano === true }}",
               "rightValue": true,
               "operator": {
@@ -534,12 +602,12 @@
       "executeOnce": true
     },
     {
-      "id": "18-avisarotime",
+      "id": "21-avisarotime",
       "name": "Avisar o time",
       "type": "n8n-nodes-base.gmail",
       "typeVersion": 2.1,
       "position": [
-        4320,
+        5040,
         0
       ],
       "parameters": {
@@ -558,6 +626,364 @@
         }
       },
       "executeOnce": true
+    },
+    {
+      "id": "22-rdvariantes",
+      "name": "RD · variantes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5280,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const r = $('Resultado').first().json; const d = { telefone: r.telefone, nome: r.nome, email: r.email || '', canal: 'site', estagio: r.estagio, teto: 'interessado' };\nconst t = d.telefone;\nconst sem9 = t.length === 13 ? t.slice(0, 4) + t.slice(5) : t;\nreturn [...new Set(['+' + t, t.slice(2), '+' + sem9])].map((phone) => ({ json: { phone } }));"
+      }
+    },
+    {
+      "id": "23-rdbuscarcontato",
+      "name": "RD · buscar contato",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5520,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://crm.rdstation.com/api/v1/contacts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "options": {
+          "timeout": 5000
+        },
+        "sendQuery": true,
+        "specifyQuery": "keypair",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "phone",
+              "value": "={{ $json.phone }}"
+            },
+            {
+              "name": "limit",
+              "value": "5"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "httpQueryAuth": {
+          "id": "cmhYT19a3Pk9teQi",
+          "name": "24/7 · RD Station CRM"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "24-rdcontato",
+      "name": "RD · contato",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5760,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const itens = $input.all();\nconst aceitos = new Set();\nfor (const v of $('RD · variantes').all()) {\n  const digitos = String(v.json.phone || '').replace(/\\D/g, '');\n  aceitos.add(digitos);\n  if (digitos.startsWith('55')) aceitos.add(digitos.slice(2));\n}\nconst bate = (c) => (Array.isArray(c.phones) ? c.phones : []).some((f) => aceitos.has(String(f.phone || '').replace(/\\D/g, '')));\nlet contato = null;\nfor (const item of itens) {\n  const lista = item.json && Array.isArray(item.json.contacts) ? item.json.contacts : [];\n  contato = lista.find(bate) || null;\n  if (contato) break;\n}\nconst falhou = !contato && itens.some((item) => item.json && item.json.error);\nconst abertos = contato && Array.isArray(contato.deals) ? contato.deals.filter((n) => !n.closed_at) : [];\nreturn [{ json: { conhecido: Boolean(contato), falhou, contatoId: contato ? String(contato._id || contato.id || '') : '', dealId: abertos.length ? String(abertos[0]._id || abertos[0].id || '') : '' } }];"
+      }
+    },
+    {
+      "id": "25-rdplano",
+      "name": "RD · plano",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6000,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const r = $('Resultado').first().json; const d = { telefone: r.telefone, nome: r.nome, email: r.email || '', canal: 'site', estagio: r.estagio, teto: 'interessado' };\nconst c = $('RD · contato').first().json;\nconst ETAPAS = {\"novo\": \"6aab79e3731f130028c05cbb\", \"qualificando\": \"6aab79e3731f130028c05cbc\", \"interessado\": \"6aab79e3731f130028c05cbd\", \"aguardando_email\": \"6aab79e3731f130028c05cbd\", \"reuniao_marcada\": \"6aab79e3731f130028c05cbe\"};\nconst FONTES = {\"wa\": \"6aab79e3731f130028c05caf\", \"site\": \"6aab79e3731f130028c05cae\"};\nconst ORDEM = [\"6aab79e3731f130028c05cbb\", \"6aab79e3731f130028c05cbc\", \"6aab79e3731f130028c05cbd\", \"6aab79e3731f130028c05cbe\"];\nlet alvo = ETAPAS[d.estagio] || '';\nif (alvo && d.teto && ORDEM.indexOf(alvo) > ORDEM.indexOf(ETAPAS[d.teto])) alvo = ETAPAS[d.teto];\nlet acao = 'nada';\nif (!c.falhou) {\n  if (!c.conhecido) acao = 'criar';\n  else if (c.dealId && /^[a-f0-9]{24}$/.test(c.dealId) && d.canal === 'wa') acao = 'avaliar';\n}\nconst contato = { name: d.nome, phones: [{ phone: '+' + d.telefone, type: 'cellphone' }] };\nif (d.email) contato.emails = [{ email: d.email }];\nconst corpoCriar = { deal: { name: 'SDR · ' + d.nome, deal_stage_id: alvo || ETAPAS.novo }, contacts: [contato], deal_source: { _id: FONTES[d.canal] || FONTES.wa } };\nreturn [{ json: { acao, alvo, dealId: c.dealId, estagio: d.estagio, anterior: d.anterior || '', corpoCriar } }];"
+      }
+    },
+    {
+      "id": "26-rdcriar",
+      "name": "RD · criar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        6240,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c26",
+              "leftValue": "={{ $json.acao === \"criar\" }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "27-rdcriarnegociação",
+      "name": "RD · criar negociação",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        6480,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://crm.rdstation.com/api/v1/deals",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "options": {
+          "timeout": 5000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.corpoCriar) }}"
+      },
+      "credentials": {
+        "httpQueryAuth": {
+          "id": "cmhYT19a3Pk9teQi",
+          "name": "24/7 · RD Station CRM"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "28-rdavaliar",
+      "name": "RD · avaliar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        6720,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c28",
+              "leftValue": "={{ $json.acao === \"avaliar\" }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "29-rdobternegociação",
+      "name": "RD · obter negociação",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        6960,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://crm.rdstation.com/api/v1/deals/{{ $json.dealId }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "options": {
+          "timeout": 5000
+        }
+      },
+      "credentials": {
+        "httpQueryAuth": {
+          "id": "cmhYT19a3Pk9teQi",
+          "name": "24/7 · RD Station CRM"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "30-rddecidir",
+      "name": "RD · decidir",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        7200,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const plano = $('RD · plano').first().json;\nconst ORDEM = [\"6aab79e3731f130028c05cbb\", \"6aab79e3731f130028c05cbc\", \"6aab79e3731f130028c05cbd\", \"6aab79e3731f130028c05cbe\"];\nconst atual = $json.deal_stage ? String($json.deal_stage._id || $json.deal_stage.id || '') : '';\nconst i = ORDEM.indexOf(atual);\nconst j = ORDEM.indexOf(plano.alvo);\nconst aberta = i >= 0 && !$json.error && !$json.closed_at;\nreturn [{ json: { mover: aberta && j > i, alvo: plano.alvo, dealId: plano.dealId, nota: aberta && plano.estagio === 'sem_interesse' && plano.anterior !== 'sem_interesse' } }];"
+      }
+    },
+    {
+      "id": "31-rdmover",
+      "name": "RD · mover?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        7440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c31",
+              "leftValue": "={{ $json.mover === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "32-rdmoveretapa",
+      "name": "RD · mover etapa",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        7680,
+        0
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://crm.rdstation.com/api/v1/deals/{{ $json.dealId }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "options": {
+          "timeout": 5000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ deal_stage_id: $json.alvo }) }}"
+      },
+      "credentials": {
+        "httpQueryAuth": {
+          "id": "cmhYT19a3Pk9teQi",
+          "name": "24/7 · RD Station CRM"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "33-rdanotar",
+      "name": "RD · anotar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        7920,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c33",
+              "leftValue": "={{ $(\"RD · decidir\").first().json.nota === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "34-rdanotar",
+      "name": "RD · anotar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        8160,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://crm.rdstation.com/api/v1/activities",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "options": {
+          "timeout": 5000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ activity: { deal_id: $(\"RD · decidir\").first().json.dealId, text: \"SDR: o lead disse que não tem interesse.\" } }) }}"
+      },
+      "credentials": {
+        "httpQueryAuth": {
+          "id": "cmhYT19a3Pk9teQi",
+          "name": "24/7 · RD Station CRM"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "35-rdfim",
+      "name": "RD · fim",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        8400,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return $input.all();"
+      }
     }
   ],
   "connections": {
@@ -601,7 +1027,40 @@
         ]
       ]
     },
+    "RD busca · variantes": {
+      "main": [
+        [
+          {
+            "node": "RD busca · buscar contato",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RD busca · buscar contato": {
+      "main": [
+        [
+          {
+            "node": "RD busca · contato",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
     "Buscar lead": {
+      "main": [
+        [
+          {
+            "node": "RD busca · variantes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RD busca · contato": {
       "main": [
         [
           {
@@ -728,6 +1187,182 @@
         [
           {
             "node": "Lead novo?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "RD · variantes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RD · variantes": {
+      "main": [
+        [
+          {
+            "node": "RD · buscar contato",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RD · buscar contato": {
+      "main": [
+        [
+          {
+            "node": "RD · contato",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RD · contato": {
+      "main": [
+        [
+          {
+            "node": "RD · plano",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RD · plano": {
+      "main": [
+        [
+          {
+            "node": "RD · criar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RD · criar?": {
+      "main": [
+        [
+          {
+            "node": "RD · criar negociação",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "RD · avaliar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RD · criar negociação": {
+      "main": [
+        [
+          {
+            "node": "RD · fim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RD · avaliar?": {
+      "main": [
+        [
+          {
+            "node": "RD · obter negociação",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "RD · fim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RD · obter negociação": {
+      "main": [
+        [
+          {
+            "node": "RD · decidir",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RD · decidir": {
+      "main": [
+        [
+          {
+            "node": "RD · mover?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RD · mover?": {
+      "main": [
+        [
+          {
+            "node": "RD · mover etapa",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "RD · anotar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RD · mover etapa": {
+      "main": [
+        [
+          {
+            "node": "RD · anotar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RD · anotar?": {
+      "main": [
+        [
+          {
+            "node": "RD · anotar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "RD · fim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RD · anotar": {
+      "main": [
+        [
+          {
+            "node": "RD · fim",
             "type": "main",
             "index": 0
           }
