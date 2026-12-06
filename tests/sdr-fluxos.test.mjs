@@ -98,9 +98,10 @@ test('chat do site só sabe se o lead existe, sem ler dados nem sobrescrever; s�
   assert.ok(!contexto.includes('lead.'))
   const daValidacao = chat.connections['Pedido válido?'].main[0].map((d) => d.node)
   assert.deepEqual(daValidacao, ['Buscar lead'])
-  assert.deepEqual(chat.connections['Buscar lead'].main[0].map((d) => d.node), ['Contexto'])
+  assert.deepEqual(chat.connections['Buscar lead'].main[0].map((d) => d.node), ['RD busca · variantes'])
+  assert.deepEqual(chat.connections['RD busca · contato'].main[0].map((d) => d.node), ['Contexto'])
   assert.ok(!/estagio|reuniao_marcada|\.email|\.nome/.test(contexto.split('leadConhecido')[1].split('\n')[0]))
-  assert.match(contexto, /leadConhecido = msg\.primeira === true && Boolean\(\(\$\('Buscar lead'\)\.first\(\)\.json \|\| \{\}\)\.telefone\)/)
+  assert.match(contexto, /leadConhecido = msg\.primeira === true && \(Boolean\(\(\$\('Buscar lead'\)\.first\(\)\.json \|\| \{\}\)\.telefone\) \|\| Boolean\(\(\$\('RD busca · contato'\)\.first\(\)\.json \|\| \{\}\)\.conhecido\)\)/)
   assert.equal(no(chat, 'Criar lead').parameters.operation, undefined)
   assert.ok(chat.connections['Lead novo?'])
   assert.ok(!chat.nodes.some((n) => n.name === 'Atualizar lead'))
@@ -117,7 +118,7 @@ test('o agendamento confere o e-mail só na sessão exata e não manda WhatsApp 
   const sim = agendar.connections['Pedido veio do WhatsApp?'].main[0].map((d) => d.node)
   const nao = agendar.connections['Pedido veio do WhatsApp?'].main[1].map((d) => d.node)
   assert.deepEqual(sim, ['WhatsApp de confirmação'])
-  assert.deepEqual(nao, ['RD · criar negociação'])
+  assert.deepEqual(nao, ['RD · variantes'])
   const entradas = no(chat, 'agendar_reuniao').parameters.workflowInputs.value
   assert.equal(entradas.canal, 'site')
   assert.ok(entradas.sessao.includes('sessao'))
@@ -171,33 +172,91 @@ test('prompts do chat do site e do WhatsApp pedem respostas curtas, cordiais e s
   assert.doesNotMatch(whatsapp, /opcoes_de_horario, no formato/)
 })
 
-function contextoCom(fluxo, lead, prepara) {
-  const codigo = no(fluxo, 'Contexto').parameters.jsCode
-  return new Function('$', '$input', codigo)(prepara(lead), { first: () => ({ json: lead }) })[0].json.entrada
+function rodar(fluxo, nomeNo, nos, entradas = [{ json: {} }]) {
+  const codigo = no(fluxo, nomeNo).parameters.jsCode
+  const mock = (n) => ({ first: () => ({ json: nos[n] ?? {} }) })
+  return new Function('$', '$json', '$input', codigo)(mock, entradas[0].json, { first: () => entradas[0], all: () => entradas })
 }
 
-test('lead conhecido recebe cumprimento de reencontro sem dados nos dois canais', () => {
-  const { chat, atendimento } = gerar()
-  const corpoSite = { telefone: '5581900000001', nome: 'Ana Souza', email: 'a@e.com', mensagem: 'oi', primeira: true }
-  const site = (lead) => (nomeNo) => ({ first: () => ({ json: nomeNo === 'Buscar lead' ? lead : corpoSite }) })
-  const siteConhecido = contextoCom(chat, { telefone: '5581900000001', estagio: 'interessado', nome: 'Segredo' }, (lead) => (n) => site(lead)(n))
-  assert.match(siteConhecido, /que bom te ver de novo, Ana/)
-  assert.doesNotMatch(siteConhecido, /Segredo|interessado/)
-  assert.doesNotMatch(contextoCom(chat, {}, (lead) => (n) => site(lead)(n)), /te ver de novo/)
-  const wa = (lead) => () => ({ first: () => ({ json: { telefone: '5581900000001', nome: 'Ana', mensagem: 'oi' } }) })
-  assert.match(contextoCom(atendimento, { telefone: '5581900000001' }, wa), /Lead já conhecido da agência: sim/)
-  assert.doesNotMatch(contextoCom(atendimento, {}, wa), /te ver de novo/)
-})
+const ETAPA = { semContato: '6aab79e3731f130028c05cbb', contatoFeito: '6aab79e3731f130028c05cbc', interesse: '6aab79e3731f130028c05cbd', apresentacao: '6aab79e3731f130028c05cbe', proposta: '6aab79e3731f130028c05cbf' }
+const FONTE = { wa: '6aab79e3731f130028c05caf', site: '6aab79e3731f130028c05cae' }
+const dadosRd = { telefone: '5581991412770', nome: 'Ana Souza', email: 'a@e.com' }
 
-test('reencontro no site só na primeira mensagem; no WhatsApp o nome vem do perfil e a falha da leitura não cria lead', () => {
+test('reencontro no site e no WhatsApp: só sabe que existe, usa o nome digitado ou do perfil, e o site só na primeira mensagem', () => {
   const { chat, atendimento } = gerar()
-  const base = { telefone: '5581900000001', nome: 'Ana Souza', email: 'a@e.com', mensagem: 'oi' }
-  const site = (primeira) => (n) => ({ first: () => ({ json: n === 'Buscar lead' ? { telefone: '5581900000001' } : { ...base, primeira } }) })
-  assert.doesNotMatch(contextoCom(chat, { telefone: '5581900000001' }, () => site(false)), /te ver de novo/)
-  const wa = () => () => ({ first: () => ({ json: { telefone: '5581900000001', nome: 'Perfil Zap', mensagem: 'oi' } }) })
-  const texto = contextoCom(atendimento, { telefone: '5581900000001', nome: 'Maria da Tabela' }, wa)
-  assert.match(texto, /que bom te ver de novo, Perfil\)/)
-  assert.doesNotMatch(texto, /de novo, Maria/)
+  const site = (primeira, tabela, rd) => rodar(chat, 'Contexto', { Normalizar: { telefone: '5581991412770', nome: 'Ana Souza', email: 'a@e.com', mensagem: 'oi', primeira }, 'Buscar lead': tabela, 'RD busca · contato': rd })[0].json.entrada
+  assert.match(site(true, { telefone: '5581991412770', nome: 'Segredo', estagio: 'interessado' }, {}), /que bom te ver de novo, Ana/)
+  assert.doesNotMatch(site(true, { telefone: '5581991412770', nome: 'Segredo', estagio: 'interessado' }, {}), /Segredo|interessado/)
+  assert.match(site(true, {}, { conhecido: true }), /que bom te ver de novo, Ana/)
+  assert.doesNotMatch(site(true, {}, {}), /te ver de novo/)
+  assert.doesNotMatch(site(false, { telefone: '5581991412770' }, { conhecido: true }), /te ver de novo/)
+  const wa = (tabela, rd) => rodar(atendimento, 'Contexto', { Normalizar: { telefone: '5581991412770', nome: 'Perfil Zap', mensagem: 'oi' }, 'Buscar lead': tabela, 'RD busca · contato': rd })[0].json.entrada
+  assert.match(wa({ telefone: '5581991412770', nome: 'Maria da Tabela' }, {}), /que bom te ver de novo, Perfil\)/)
+  assert.doesNotMatch(wa({ telefone: '5581991412770', nome: 'Maria da Tabela' }, {}), /de novo, Maria/)
+  assert.match(wa({}, { conhecido: true }), /Lead já conhecido da agência: sim/)
+  assert.doesNotMatch(wa({}, {}), /te ver de novo/)
   assert.equal(no(chat, 'Buscar lead').onError, 'continueRegularOutput')
   assert.match(no(chat, 'Lead novo?').parameters.conditions.conditions[0].leftValue, /json\.error/)
+})
+
+test('RD: telefone vira variantes de busca e o contato é consolidado sem negociação fechada', () => {
+  const { chat } = gerar()
+  const v = rodar(chat, 'RD busca · variantes', { Normalizar: { telefone: '5581991412770' } }).map((i) => i.json.phone)
+  assert.deepEqual(v, ['+5581991412770', '81991412770', '+558191412770'])
+  const consolidar = (itens) => rodar(chat, 'RD busca · contato', {}, itens.map((json) => ({ json })))[0].json
+  assert.deepEqual(consolidar([{ contacts: [] }, { contacts: [{ _id: 'c1', deals: [{ _id: 'd1', closed_at: '2026-01-01' }, { _id: 'd2' }] }] }]),
+    { conhecido: true, falhou: false, contatoId: 'c1', dealId: 'd2' })
+  assert.equal(consolidar([{ contacts: [] }, { contacts: [] }]).conhecido, false)
+  assert.equal(consolidar([{ error: { message: 'x' } }, { error: { message: 'y' } }]).falhou, true)
+})
+
+test('RD: plano cria contato e negociação com a fonte do canal, só avalia quando já existe e não age se a busca falhou', () => {
+  const { chat, atendimento, agendar } = gerar()
+  const plano = (fluxo, dados, rd) => rodar(fluxo, 'RD · plano', { Resultado: dados, 'Preparar resposta': dados, 'Validar pedido': dados, 'RD · contato': rd })[0].json
+  const site = { ...dadosRd, estagio: 'novo' }
+  const novo = plano(chat, site, { conhecido: false, falhou: false, dealId: '' })
+  assert.equal(novo.acao, 'criar')
+  assert.equal(novo.corpoCriar.deal.deal_stage_id, ETAPA.semContato)
+  assert.equal(novo.corpoCriar.deal_source._id, FONTE.site)
+  assert.deepEqual(novo.corpoCriar.contacts[0].phones, [{ phone: '+5581991412770', type: 'cellphone' }])
+  assert.equal(plano(chat, { ...site, email: '' }, { conhecido: false }).corpoCriar.contacts[0].emails, undefined)
+  const wa = plano(atendimento, { ...dadosRd, estagio: 'interessado' }, { conhecido: false })
+  assert.equal(wa.corpoCriar.deal_source._id, FONTE.wa)
+  assert.equal(wa.corpoCriar.deal.deal_stage_id, ETAPA.interesse)
+  assert.equal(plano(chat, { ...site, estagio: 'chamar_humano' }, { conhecido: false }).corpoCriar.deal.deal_stage_id, ETAPA.semContato)
+  assert.equal(plano(chat, site, { conhecido: true, dealId: 'd1' }).acao, 'avaliar')
+  assert.equal(plano(chat, site, { conhecido: true, dealId: '' }).acao, 'nada')
+  assert.equal(plano(chat, site, { conhecido: false, falhou: true }).acao, 'nada')
+  const reuniao = plano(agendar, { ...dadosRd, canal: 'site' }, { conhecido: false })
+  assert.equal(reuniao.corpoCriar.deal.deal_stage_id, ETAPA.apresentacao)
+  assert.equal(reuniao.corpoCriar.deal_source._id, FONTE.site)
+})
+
+test('RD: só avança a negociação nas quatro etapas do SDR e anota quando o lead não tem interesse', () => {
+  const { atendimento } = gerar()
+  const decidir = (atual, alvo, estagio) => rodar(atendimento, 'RD · decidir', { 'RD · plano': { alvo, dealId: 'd1', estagio } }, [{ json: { deal_stage: { _id: atual } } }])[0].json
+  assert.equal(decidir(ETAPA.contatoFeito, ETAPA.apresentacao, 'reuniao_marcada').mover, true)
+  assert.equal(decidir(ETAPA.apresentacao, ETAPA.interesse, 'interessado').mover, false)
+  assert.equal(decidir(ETAPA.apresentacao, ETAPA.apresentacao, 'reuniao_marcada').mover, false)
+  assert.equal(decidir(ETAPA.proposta, ETAPA.apresentacao, 'reuniao_marcada').mover, false)
+  assert.equal(decidir('6b15c677dc4279001f56017a', ETAPA.apresentacao, 'reuniao_marcada').mover, false)
+  assert.equal(decidir(ETAPA.semContato, '', 'chamar_humano').mover, false)
+  assert.equal(decidir(ETAPA.semContato, '', 'sem_interesse').nota, true)
+  assert.equal(decidir(ETAPA.semContato, ETAPA.interesse, 'interessado').nota, false)
+})
+
+test('RD: os três fluxos usam a mesma sincronização e o agendamento não cria mais contato por conta própria', () => {
+  const { atendimento, chat, agendar } = gerar()
+  for (const fluxo of [atendimento, chat, agendar]) {
+    for (const nome of ['RD · variantes', 'RD · buscar contato', 'RD · contato', 'RD · plano', 'RD · criar negociação', 'RD · mover etapa', 'RD · fim']) assert.ok(no(fluxo, nome), nome)
+  }
+  assert.ok(!agendar.nodes.some((n) => ['RD · criar contato', 'RD · definir fonte'].includes(n.name)))
+  assert.ok(chat.connections['Responder ao site'].main[0].some((d) => d.node === 'RD · variantes'))
+  assert.ok(atendimento.connections['Atualizar lead'].main[0].some((d) => d.node === 'RD · variantes'))
+  for (const fluxo of [atendimento, chat, agendar]) {
+    for (const n of fluxo.nodes.filter((x) => x.name.startsWith('RD') && x.type === 'n8n-nodes-base.httpRequest')) {
+      assert.equal(n.onError, 'continueRegularOutput', n.name)
+      assert.equal(n.credentials.httpQueryAuth.id, 'cmhYT19a3Pk9teQi', n.name)
+    }
+  }
 })
