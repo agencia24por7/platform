@@ -722,6 +722,11 @@
             "node": "Agente SDR",
             "type": "ai_languageModel",
             "index": 0
+          },
+          {
+            "node": "Formato da resposta",
+            "type": "ai_languageModel",
+            "index": 0
           }
         ]
       ]
