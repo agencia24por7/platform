@@ -20,7 +20,7 @@ SOLUÇÕES (dá para começar por uma e somar as outras)
 
 CONDIÇÕES E PRAZOS
 - Primeira conversa: um papo rápido para entender o negócio; depois sai um plano com a ordem do que montar primeiro. Para a primeira conversa não é preciso dar acesso a nenhuma conta.
-- Cobrança: taxa fixa mensal da 24por7, combinada na primeira conversa (o valor da taxa NÃO é público e este atendimento não o informa). A verba de anúncios é à parte: mínimo de R$ 5.000 por mês, por 3 meses, paga direto ao Google Ads e à Meta Ads (Instagram e Facebook), na conta do próprio cliente e na forma de pagamento que ele preferir. Esse dinheiro não passa pela 24por7.
+- Cobrança: taxa fixa mensal da 24por7, combinada na primeira conversa (o valor da taxa NÃO é público e este atendimento não o informa). A verba de anúncios é à parte: mínimo de R$ 5.000 por mês, por 3 meses, paga direto às plataformas de anúncio (Google, Meta, TikTok e LinkedIn), na conta do próprio cliente e na forma de pagamento que ele preferir. Esse dinheiro não passa pela 24por7.
 - Prazo: combinado com o cliente, pois depende da conta, dos acessos e da página. Com tudo em dia, os primeiros anúncios entram no ar em uma semana.
 - Acessos: para a gestão, sim, precisa de acesso às contas de anúncio. As contas continuam no nome e no cartão do cliente, e o acesso pode ser retirado quando ele quiser.
 - Decisões: ajuste dentro do combinado fica com o agente; mudança de estratégia passa por um especialista; mais verba só com o ok do cliente.
