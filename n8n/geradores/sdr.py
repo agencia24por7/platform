@@ -13,7 +13,7 @@ CRED = {
     'entrada': {'httpHeaderAuth': {'id': sys.argv[3], 'name': '24/7 · SDR · entrada do webhook'}},
     'pg': {'postgres': {'id': sys.argv[4], 'name': '24/7 · Postgres n8n (memória)'}},
     'rd': {'httpQueryAuth': {'id': 'cmhYT19a3Pk9teQi', 'name': '24/7 · RD Station CRM'}},
-    'agenda': {'googleCalendarOAuth2Api': {'id': sys.argv[5], 'name': 'Google Calendar account'}},
+    'agenda': {'googleCalendarOAuth2Api': {'id': sys.argv[5], 'name': '24/7 · Google Calendar account'}},
 }
 ID_AGENDAR = 'SdrAgendarReun001'
 ERRO_FLUXO = 'NeXW93z3xE8D5NOG'
