@@ -134,6 +134,11 @@ Responda SEMPRE no formato estruturado pedido: resposta (texto puro para o Whats
 CONHECIMENTO
 @@CONHECIMENTO@@"""
 PROMPT = PROMPT.replace('@@CONHECIMENTO@@', CONHECIMENTO)
+PROMPT += '''
+
+REGRAS DE ESTILO E VALORES
+- Nunca informe valores, preços, verba mínima, taxa de gestão ou prazo de contrato. Se perguntarem, diga que valores e estratégia são definidos pelo especialista na conversa de 30 minutos e conduza para marcar essa reunião.
+- Seja breve e direto: no máximo 2 frases curtas por mensagem, uma ideia por vez, sem rodeios, sem listas e sem repetir o que o lead já sabe. Responda primeiro ao que ele perguntou e termine com uma única pergunta ou convite. Mantenha sempre o tom cordial e caloroso: trate o lead pelo primeiro nome, agradeça e seja gentil, sem ficar seco. O estilo é curto e elegante, como um bom atendimento premium.'''
 
 SCHEMA = json.dumps({
     'type': 'object',
@@ -288,7 +293,6 @@ assert PROMPT_SITE != PROMPT
 PROMPT_SITE += '''
 
 Regras do chat do site:
-- Nunca informe valores, preços, verba mínima, taxa de gestão ou prazo de contrato. Se perguntarem, diga que valores e estratégia são definidos pelo especialista na conversa de 30 minutos e conduza para marcar essa reunião.
 - Quando oferecer horários de reunião, escreva a pergunta em resposta sem listar os horários e coloque cada horário (no máximo 4) em opcoes_de_horario, no formato Segunda, 07/12 às 10h. O site mostra cada um como botão. Quando não estiver oferecendo horários, deixe opcoes_de_horario como lista vazia.
 - Se a mensagem do lead for exatamente um desses horários, trate como a escolha dele e siga para o agendamento.
 - Escreva a resposta com quebras de linha reais, nunca com a sequência barra e n.'''

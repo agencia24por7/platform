@@ -156,3 +156,14 @@ test('chat do site responde com opcoes e o prompt do site proíbe citar valores'
   assert.match(prompt, /Nunca informe valores/)
   assert.match(prompt, /opcoes_de_horario/)
 })
+
+test('prompts do chat do site e do WhatsApp pedem respostas curtas, cordiais e sem valores', () => {
+  const { chat, atendimento } = gerar()
+  const prompt = no(chat, 'Agente SDR').parameters.options.systemMessage
+  assert.match(prompt, /Seja breve e direto/)
+  assert.match(prompt, /cordial/)
+  const whatsapp = no(atendimento, 'Agente SDR').parameters.options.systemMessage
+  assert.match(whatsapp, /Seja breve e direto/)
+  assert.match(whatsapp, /Nunca informe valores/)
+  assert.doesNotMatch(whatsapp, /opcoes_de_horario, no formato/)
+})
