@@ -13,4 +13,4 @@ Acompanha o merge `dev` → `main`. Sem Terraform, sem migração e sem corte de
 
 ## Como desfazer
 
-Reverter o merge e rodar o deploy; o campo some e o script volta a preservar o estado atual do fluxo. Para desativar um fluxo, `POST /api/v1/workflows/<id>/deactivate`.
+Reverter o merge e rodar o deploy; o campo some e o script volta a preservar o estado atual do fluxo. Para manter desligado um fluxo com `ativar`, tire o campo do manifesto num PR: só o `POST /api/v1/workflows/<id>/deactivate` é desfeito pelo deploy seguinte.

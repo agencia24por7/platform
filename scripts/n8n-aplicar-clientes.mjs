@@ -339,13 +339,19 @@ async function ciclarAtivacao(api, caminho, rotulo, saida) {
   }
 }
 
-async function garantirAtivo(api, id, rotulo, saida) {
+async function garantirAtivo(api, entrada, rotulo, saida) {
+  const id = entrada.id;
   const caminho = `/workflows/${encodeURIComponent(id)}`;
   const antes = await api('GET', caminho);
+  if (ehDaPlataforma(antes) || antes.name !== entrada.nome) {
+    saida.error(`ERRO ${rotulo}: o alvo mudou desde o planejamento (tag da plataforma ou nome diferente do manifesto); nada foi ativado`);
+    return false;
+  }
   if (antes.active) return true;
   try {
     await api('POST', `${caminho}/activate`);
   } catch (erro) {
+    if (erro instanceof ErroDeConexao) throw erro;
     saida.error(`ERRO ${rotulo}: o manifesto manda ficar ativo, mas a ativação foi recusada (${erro.message})`);
     return false;
   }
@@ -525,7 +531,7 @@ export async function executar(argumentos, ambiente = process.env, saida = conso
       if (seguiu && entrada?.ativar === true && implantado) {
         if (!opcoes.aplicar) {
           if (!implantado.active) saida.log(`ativaria ${rotulo} (${plano.id}) porque o manifesto manda ficar ativo`);
-        } else if (!(await garantirAtivo(api, entrada.id, rotulo, saida))) {
+        } else if (!(await garantirAtivo(api, entrada, rotulo, saida))) {
           definitivas += 1;
         }
       }

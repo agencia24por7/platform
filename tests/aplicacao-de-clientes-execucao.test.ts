@@ -637,3 +637,16 @@ test('validarManifesto preserva ativar só quando verdadeiro', () => {
   assert.deepEqual(mapa.get('b.json'), { id: 'y', nome: 'B' });
   assert.deepEqual(mapa.get('c.json'), { id: 'z', nome: 'C' });
 });
+
+test('manifesto com ativar não ativa quando o alvo é recusado ou a aplicação falha', async () => {
+  const inexistente = await rodar({ implantados: [] }, MANIFESTO_ATIVAR, aplicar);
+  assert.equal(inexistente.codigo, 1);
+  assert.equal(inexistente.registros.filter((x) => x.caminho.endsWith('/activate')).length, 0);
+  const nomeDivergente = await rodar({ implantados: [fluxoImplantado({ active: false, name: 'Outro nome' })] }, MANIFESTO_ATIVAR, aplicar);
+  assert.equal(nomeDivergente.codigo, 1);
+  assert.equal(nomeDivergente.registros.filter((x) => x.caminho.endsWith('/activate')).length, 0);
+  const putRecusado = await rodar({ implantados: [fluxoImplantado({ active: false })], statusDoPut: 400 }, MANIFESTO_ATIVAR, aplicar, comMudanca);
+  assert.equal(putRecusado.codigo, 1);
+  assert.equal(putRecusado.registros.filter((x) => x.caminho.endsWith('/activate')).length, 0);
+  assert.equal(putRecusado.fluxos.get('w1')?.active, false);
+});
