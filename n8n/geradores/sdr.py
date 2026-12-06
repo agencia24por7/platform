@@ -93,7 +93,7 @@ class Fluxo:
 RD_ETAPAS = {'novo': '6aab79e3731f130028c05cbb', 'qualificando': '6aab79e3731f130028c05cbc', 'interessado': '6aab79e3731f130028c05cbc',
              'aguardando_email': '6aab79e3731f130028c05cbc', 'reuniao_marcada': '6aab79e3731f130028c05cbe'}
 RD_ORDEM = [RD_ETAPAS[k] for k in ('novo', 'qualificando', 'reuniao_marcada')]
-RD_FONTES = {'wa': '6aab79e3731f130028c05caf', 'site': '6aab79e3731f130028c05cae'}
+RD_FONTES = {'wa': '6b15d8f35e782f001d2d8688', 'site': '6b15d8f35e782f001d2d8688'}
 RD_URL = 'https://crm.rdstation.com/api/v1/'
 
 JS_RD_VARIANTES = r"""@@DADOS@@
@@ -450,7 +450,9 @@ const resposta = String(saida.resposta || '').replace(/\\n/g, '\n').trim();
 const estagio = saida.estagio || ctx.estagioAtual || 'qualificando';
 let partes = (resposta || 'Só um instante, já te respondo.').split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
 if (partes.length > 3) partes = [partes[0], partes[1], partes.slice(2).join('\n\n')];
-const opcoes = (Array.isArray(saida.opcoes_de_horario) ? saida.opcoes_de_horario : []).filter((o) => typeof o === 'string' && o.trim()).map((o) => o.trim().slice(0, 40)).slice(0, 4);
+let opcoes = (Array.isArray(saida.opcoes_de_horario) ? saida.opcoes_de_horario : []).filter((o) => typeof o === 'string' && o.trim()).map((o) => o.trim().slice(0, 40)).slice(0, 4);
+const ultima = partes[partes.length - 1] || '';
+if (!opcoes.length && /per[ií]odo/i.test(ultima) && ultima.includes('?')) opcoes = ['Manhã', 'Tarde', 'Noite'];
 return [{ json: {
   telefone: ctx.telefone, nome: ctx.nomeFinal, email: ctx.emailFinal, estagio,
   reuniao: estagio === 'reuniao_marcada' ? 'sim' : ctx.reuniaoAtual, humano: estagio === 'chamar_humano', respostas: partes, opcoes
