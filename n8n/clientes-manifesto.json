@@ -13,7 +13,8 @@
   },
   "agencia/sdr-agendar-reuniao.json": {
     "id": "SdrAgendarReun001",
-    "nome": "24/7 · SDR · Agendar reunião"
+    "nome": "24/7 · SDR · Agendar reunião",
+    "ativar": true
   },
   "agencia/sdr-atendimento.json": {
     "id": "SdrAtendimento0001",
