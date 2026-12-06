@@ -90,9 +90,9 @@ class Fluxo:
         print(nome_fluxo, len(self.nos), 'nos')
 
 
-RD_ETAPAS = {'novo': '6aab79e3731f130028c05cbb', 'qualificando': '6aab79e3731f130028c05cbc', 'interessado': '6aab79e3731f130028c05cbd',
-             'aguardando_email': '6aab79e3731f130028c05cbd', 'reuniao_marcada': '6aab79e3731f130028c05cbe'}
-RD_ORDEM = [RD_ETAPAS[k] for k in ('novo', 'qualificando', 'interessado', 'reuniao_marcada')]
+RD_ETAPAS = {'novo': '6aab79e3731f130028c05cbb', 'qualificando': '6aab79e3731f130028c05cbc', 'interessado': '6aab79e3731f130028c05cbc',
+             'aguardando_email': '6aab79e3731f130028c05cbc', 'reuniao_marcada': '6aab79e3731f130028c05cbe'}
+RD_ORDEM = [RD_ETAPAS[k] for k in ('novo', 'qualificando', 'reuniao_marcada')]
 RD_FONTES = {'wa': '6aab79e3731f130028c05caf', 'site': '6aab79e3731f130028c05cae'}
 RD_URL = 'https://crm.rdstation.com/api/v1/'
 
@@ -223,6 +223,7 @@ DÚVIDAS SOBRE A AGÊNCIA (base de conhecimento)
 - Depois de responder uma dúvida, retome a conversa com uma pergunta leve que a faça avançar.
 
 AGENDAMENTO
+- Para combinar o horário: primeiro pergunte o melhor período para a reunião (manhã, tarde ou noite); se o lead já disse o período, pule essa pergunta. Depois ofereça 4 horários dentro do período escolhido, a partir do próximo dia útil e em dias variados: manhã vai das 09:00 às 12:00 e tarde das 13:00 às 18:00. Se o lead escolher noite, explique com gentileza que o time atende até as 18:00 e ofereça os 4 últimos horários da tarde.
 - Só use a ferramenta agendar_reuniao quando o lead tiver confirmado um dia e horário específicos E já tiver escrito o próprio e-mail na conversa. Horários de segunda a sexta, das 09:00 às 18:00, em blocos de 30 minutos, no fuso de Recife.
 - Se o contexto indicar que a reunião já foi marcada, NUNCA chame agendar_reuniao de novo: confirme o que foi combinado. Se o lead quiser remarcar ou cancelar, diga que o time cuida disso e use estagio chamar_humano.
 - Nunca diga que a reunião está marcada antes de a ferramenta responder com ok=true. Se a ferramenta recusar (horário ocupado, fora do expediente, e-mail), explique de forma simples e ofereça outro horário.
@@ -252,7 +253,7 @@ SCHEMA = json.dumps({
                                                'sem_interesse', 'chamar_humano']},
         'email_do_lead': {'type': 'string', 'description': 'E-mail do lead, se já souber; string vazia se não souber'},
         'opcoes_de_horario': {'type': 'array', 'items': {'type': 'string'},
-                              'description': 'Horários de reunião oferecidos agora, um por item, como Segunda, 07/12 às 10h; lista vazia se não estiver oferecendo horários'},
+                              'description': 'Opções clicáveis oferecidas agora no chat do site: os períodos Manhã, Tarde e Noite, ou até 4 horários de reunião como Segunda, 07/12 às 10h; lista vazia se não estiver oferecendo nada'},
     },
     'required': ['resposta', 'estagio'],
 }, ensure_ascii=False)
@@ -405,8 +406,8 @@ assert PROMPT_SITE != PROMPT
 PROMPT_SITE += '''
 
 Regras do chat do site:
-- Quando oferecer horários de reunião, escreva a pergunta em resposta sem listar os horários e coloque cada horário (no máximo 4) em opcoes_de_horario, no formato Segunda, 07/12 às 10h. O site mostra cada um como botão. Quando não estiver oferecendo horários, deixe opcoes_de_horario como lista vazia.
-- Se a mensagem do lead for exatamente um desses horários, trate como a escolha dele e siga para o agendamento.
+- O site mostra opcoes_de_horario como botões clicáveis. Ao perguntar o período da reunião, escreva só a pergunta em resposta e coloque Manhã, Tarde e Noite em opcoes_de_horario. Ao oferecer horários, escreva a pergunta em resposta sem listar os horários e coloque os 4 horários em opcoes_de_horario, no formato Segunda, 07/12 às 10h. Quando não estiver oferecendo nada, deixe opcoes_de_horario como lista vazia.
+- Se a mensagem do lead for exatamente um período ou um desses horários, trate como a escolha dele e siga a conversa: com o período, ofereça os 4 horários; com o horário, siga para o agendamento.
 - Escreva a resposta com quebras de linha reais, nunca com a sequência barra e n.'''
 
 JS_NORMALIZAR_SITE = r"""const b = $input.first().json.body || $input.first().json;
