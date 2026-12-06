@@ -287,10 +287,29 @@ test('agendamento pergunta o período e oferece 4 horários; só o site usa bot�
   for (const prompt of [site, wa]) {
     assert.match(prompt, /primeiro pergunte o melhor período/)
     assert.match(prompt, /ofereça 4 horários/)
-    assert.match(prompt, /até as 18:00/)
+    assert.match(prompt, /noite das 18:00 às 21:00/)
+    assert.match(prompt, /o último começa às 21:00/)
   }
   assert.match(site, /Manhã, Tarde e Noite em opcoes_de_horario/)
   assert.doesNotMatch(wa, /opcoes_de_horario, no formato/)
   const esquema = JSON.parse(no(chat, 'Formato da resposta').parameters.inputSchema)
   assert.match(esquema.properties.opcoes_de_horario.description, /Manhã, Tarde e Noite/)
+})
+
+test('agendamento aceita início de 09:00 a 21:00 em dia útil e recusa fora disso', () => {
+  const { agendar } = gerar()
+  const validar = (iso) => rodar(agendar, 'Validar pedido', { 'Pedido do agente': { email: 'a@e.com', telefone: '5581991412770', inicio_iso: iso, nome: 'Ana', resumo: 'x', canal: 'site' } })[0].json
+  const futuro = (hora, minuto, dia = 3) => {
+    const d = new Date(Date.now() + 5 * 24 * 3600 * 1000)
+    while (d.getUTCDay() !== dia) d.setUTCDate(d.getUTCDate() + 1)
+    return `${d.toISOString().slice(0, 10)}T${String(hora).padStart(2, '0')}:${String(minuto).padStart(2, '0')}:00-03:00`
+  }
+  assert.equal(validar(futuro(9, 0)).ok, true)
+  assert.equal(validar(futuro(20, 30)).ok, true)
+  assert.equal(validar(futuro(21, 0)).ok, true)
+  assert.equal(validar(futuro(21, 30)).ok, false)
+  assert.equal(validar(futuro(22, 0)).ok, false)
+  assert.equal(validar(futuro(8, 30)).ok, false)
+  assert.equal(validar(futuro(10, 15)).ok, false)
+  assert.equal(validar(futuro(10, 0, 6)).ok, false)
 })
