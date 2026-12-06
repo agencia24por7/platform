@@ -11,7 +11,7 @@ Acompanha o merge `dev` → `main`. Sem Terraform, sem migração e sem corte de
 
 ## Alvo e precondição
 
-- Alvo: `SdrChatSite00001` e `SdrAgendarReun001`, pelo `scripts/n8n-aplicar-clientes.mjs`.
+- Alvo: `SdrChatSite00001`, `SdrAgendarReun001` e `SdrAtendimento0001` (este só ganha os campos `canal` e `sessao` na ferramenta de agendar), pelo `scripts/n8n-aplicar-clientes.mjs`.
 - Precondição provada: credencial `SdrChatSite0001` e o fluxo vazio e inativo `SdrChatSite00001` criados na VM antes do deploy (o script só atualiza ids existentes); `npm test` verde.
 
 ## Como desfazer
