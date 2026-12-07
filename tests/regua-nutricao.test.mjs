@@ -536,6 +536,16 @@ test('revisor reprova ou texto fora das regras não é enviado', () => {
     { ...bom, paragrafos: ['Custa dois mil reais por mês.', 'Segundo parágrafo normal.'] },
   ]
   for (const r of reprovados) assert.equal(validar(r).pode, false, JSON.stringify(r).slice(0, 80))
+  const motivoDe = (paragrafo, assunto) => validar({ ...bom, ...(assunto ? { assunto } : {}), paragrafos: [paragrafo, 'Segundo parágrafo normal.'] }).motivoReprovacao
+  assert.equal(motivoDe('Acesse https://exemplo.com agora'), 'proibido_link')
+  assert.equal(motivoDe('Fale com contato@agencia24por7.com hoje'), 'proibido_arroba')
+  assert.equal(motivoDe('Aumente suas vendas em 40% no primeiro mês.'), 'proibido_percentual')
+  assert.equal(motivoDe('Garantimos resultado em 30 dias.'), 'proibido_garantia')
+  assert.equal(motivoDe('Texto normal.', 'Oportunidade única!'), 'proibido_exclamacao')
+  assert.equal(motivoDe('Me chame no (81) 99999-0000 quando quiser.'), 'proibido_telefone')
+  assert.equal(motivoDe('Veja mais em exemplo.com.br/oferta hoje.'), 'proibido_dominio')
+  assert.equal(motivoDe('Os planos começam em 5 mil por mês.'), 'proibido_valor_por_extenso')
+  assert.doesNotMatch(motivoDe('Fale com contato@agencia24por7.com hoje'), /agencia24por7|contato@/)
   assert.equal(validar({ ...bom, descartar: true, motivo: 'Ana Souza não tem perfil' }).motivoReprovacao, 'descartado')
   assert.equal(validar('isto não é json').pode, false)
   assert.equal(validar(bom, { rascunho: null }).pode, false)
