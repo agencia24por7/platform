@@ -338,3 +338,15 @@ test('pergunta sobre o período ganha os botões Manhã, Tarde e Noite mesmo que
   assert.deepEqual(prepararResposta({ resposta: 'Esse período é bom para anúncios.', estagio: 'novo' }).opcoes, [])
   assert.deepEqual(prepararResposta({ resposta: 'Oi, tudo bem?', estagio: 'novo' }).opcoes, [])
 })
+
+test('a ferramenta de agendamento só aceita chamada dos dois fluxos de conversa do SDR', () => {
+  const { atendimento, agendar, chat } = gerar()
+  const manifesto = JSON.parse(readFileSync(join(raiz, 'n8n/clientes-manifesto.json'), 'utf8'))
+  const itens = manifesto.fluxos ?? manifesto
+  const idAtendimento = itens['agencia/sdr-atendimento.json'].id
+  const idChat = itens['agencia/sdr-chat-site.json'].id
+  assert.equal(agendar.settings.callerPolicy, 'workflowsFromAList')
+  assert.deepEqual(agendar.settings.callerIds.split(',').sort(), [idAtendimento, idChat].sort())
+  assert.equal(atendimento.settings.callerPolicy, undefined)
+  assert.equal(chat.settings.callerPolicy, undefined)
+})
