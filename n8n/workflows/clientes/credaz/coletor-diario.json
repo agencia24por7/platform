@@ -5,6 +5,8 @@
     "saveDataErrorExecution": "all",
     "saveDataSuccessExecution": "none",
     "saveManualExecutions": false,
+    "saveExecutionProgress": false,
+    "callerPolicy": "workflowsFromSameOwner",
     "timezone": "America/Recife",
     "errorWorkflow": "NeXW93z3xE8D5NOG",
     "executionTimeout": 7200
