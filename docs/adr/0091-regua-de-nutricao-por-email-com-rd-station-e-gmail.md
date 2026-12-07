@@ -77,3 +77,9 @@ E-mail validado por regex estrita (vírgula, ponto e vírgula e nome com `<>` s�
 ## Correção ao ADR 0090
 
 As fases reais do RD são Entrar em contato, Contato feito, Apresentação e Proposta enviada. "Sem contato" é "Entrar em contato", e não existe "Identificação do interesse" (`interessado` e `aguardando_email` mapeiam para Contato feito, como já está no gerador do SDR).
+
+## Adendo: título do banner e segunda tentativa de redação
+
+- O e-mail ganha um título logo abaixo da imagem do banner, no campo `titulo` do redator e do revisor (15 a 45 caracteres, mesmo tema do assunto). Passa pelas mesmas regras de conteúdo do texto. Sem título válido, o assunto é usado no lugar, para o envio não depender dele. O texto é escapado no HTML. A imagem do banner continua fixa: texto sobre imagem não é confiável em clientes de e-mail.
+- Quando a validação recusa o texto por regra de conteúdo ou de tamanho, o fluxo volta uma única vez ao redator com uma correção em palavras simples (frase fixa por regra, sem texto do modelo nem dado do contato). Limite de 2 tentativas por contato e rodada, o que acrescenta no máximo 2 chamadas ao Gemini por reprovação. Motivos que não se corrigem por reescrita (`descartado`, link ou token de saída inválido) vão direto ao registro. Só a reprovação final é gravada em `regua_eventos`.
+- Risco aceito: o laço é um ciclo no fluxo do n8n, com os nós referenciados por `$('nó').item`; o pareamento de itens foi coberto por teste de unidade e conferido em produção com dados fixados no Gemini.
