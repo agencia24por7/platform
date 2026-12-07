@@ -588,3 +588,9 @@ test('o pedido ao Gemini e ao Gmail usa as credenciais do n8n e falha sem derrub
   assert.equal(no('Estado').executeOnce, true)
   assert.equal(no('Gmail · enviar').parameters.options.appendAttribution, false)
 })
+
+test('redator e revisor sabem quais palavras o validador recusa, para não gastar o envio à toa', () => {
+  const texto = JSON.stringify(fluxo)
+  assert.match(texto, /PALAVRAS QUE O SISTEMA RECUSA[^"]*garantimos/)
+  assert.match(texto, /PALAVRAS RECUSADAS[^"]*garantimos/)
+})
