@@ -101,7 +101,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const negociacao = $('Buscar negociação no RD').first().json;\nconst preparo = $json;\nconst CAMPO_LEAD_ID = '6afe21ef2fbf58001fcfc746';\nconst FONTE_DIGITAL = '6afe1e7f7d2654001dbc1dc1';\nconst ETAPAS_QUE_VIRAM_EVENTO = { 'Novo lead': 'Novo lead', 'Definição do produto': 'Definição do produto', 'Análise de crédito': 'Análise de crédito', 'Condições comerciais': 'Condições comerciais', 'Coleta de dados': 'Coleta de dados', 'Proposta no banco': 'Proposta no banco', 'Aprovado': 'Aprovado' };\nconst campos = negociacao.deal_custom_fields || [];\nconst campoLead = campos.find((c) => c.custom_field_id === CAMPO_LEAD_ID || (c.custom_field || {})._id === CAMPO_LEAD_ID || (c.custom_field || {}).id === CAMPO_LEAD_ID);\nconst leadId = campoLead && campoLead.value ? String(campoLead.value) : '';\nconst fonte = String((negociacao.deal_source || {}).id || (negociacao.deal_source || {})._id || negociacao.deal_source_id || '');\nconst canal = leadId ? 'formulario' : fonte === FONTE_DIGITAL ? 'whatsapp' : 'fora_de_anuncio';\nif (canal === 'fora_de_anuncio') return { json: { enviar: false, motivo: 'fonte_fora_de_anuncio' } };\nif (canal === 'whatsapp' && !preparo.telefone) return { json: { enviar: false, motivo: 'whatsapp_sem_telefone' } };\nconst ganha = negociacao.win === true;\nconst etapa = (negociacao.deal_stage || {}).name || '';\nconst perdida = negociacao.win === false;\nconst nomeDoEvento = ganha ? 'Purchase' : perdida ? 'Perdido' : ETAPAS_QUE_VIRAM_EVENTO[etapa];\nif (!nomeDoEvento) return { json: { enviar: false, motivo: 'etapa_sem_evento' } };\nconst dealId = preparo.dealId;\nconst chave = `${dealId}:${nomeDoEvento}`;\nconst memoria = $getWorkflowStaticData('global');\nmemoria.enviados = memoria.enviados || {};\nif (memoria.enviados[chave]) return { json: { enviar: false, motivo: 'ja_enviado', chave } };\nconst quando = (ganha || perdida) && negociacao.closed_at ? new Date(negociacao.closed_at) : new Date();\nconst SEIS_DIAS_MS = 6 * 24 * 60 * 60 * 1000;\nif (perdida && Date.now() - quando.getTime() > SEIS_DIAS_MS) return { json: { enviar: false, motivo: 'perda_antiga', chave } };\nconst userData = { external_id: [preparo.externo] };\nif (preparo.telefone) userData.ph = [preparo.ph];\nif (leadId) userData.lead_id = Number(leadId);\nconst evento = {\n  event_name: nomeDoEvento,\n  event_time: Math.floor(quando.getTime() / 1000),\n  event_id: `rdcrm_${chave}`,\n  action_source: canal === 'formulario' ? 'system_generated' : 'chat',\n  user_data: userData,\n  custom_data: canal === 'formulario' ? { event_source: 'crm', lead_event_source: 'RD Station CRM' } : { lead_event_source: 'RD Station CRM' }\n};\nif (ganha) {\n  const COMISSAO_POR_PRODUTO = {\n    '6afe1dcd60a635001dd87b0d': 0.075,\n    '6afe1e0d7d2654001dbc1d82': 0.03,\n    '6afe1ddffcccaf001f5331ff': 0.2,\n    '6afe1e18b69550001ff07293': 0.1,\n    '6afe1e2214058c001fa1b07c': 0.095,\n    '6afe1e378558d70022a630d7': 0.03\n  };\n  const normalizar = (texto) => String(texto || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().trim();\n  const numeroDoRd = (valor) => {\n    if (typeof valor === 'number') return valor;\n    const texto = String(valor || '').replace(/[^0-9.,-]/g, '');\n    const soMilhar = /^-?\\d{1,3}(\\.\\d{3})+$/.test(texto);\n    const convertido = texto.includes(',') || soMilhar ? Number(texto.replace(/\\./g, '').replace(',', '.')) : Number(texto);\n    return Number.isFinite(convertido) ? convertido : 0;\n  };\n  const CAMPO_VALOR_LIBERADO = '6afe225670678a001d492675';\n  const campoLiberado = campos.find((c) => c.custom_field_id === CAMPO_VALOR_LIBERADO || (c.custom_field || {})._id === CAMPO_VALOR_LIBERADO || (c.custom_field || {}).id === CAMPO_VALOR_LIBERADO)\n    || campos.find((c) => normalizar((c.custom_field || {}).label || c.label).startsWith('valor liberado'));\n  const liberado = campoLiberado ? numeroDoRd(campoLiberado.value) : 0;\n  const produtos = Array.isArray(negociacao.deal_products) ? negociacao.deal_products : [];\n  const comissao = produtos.map((p) => COMISSAO_POR_PRODUTO[String(p.product_id || (p.product || {}).id || (p.product || {})._id || '')]).find((taxa) => taxa > 0) || 0;\n  if (!(liberado > 0)) return { json: { enviar: false, motivo: 'venda_sem_valor_liberado', chave } };\n  if (liberado > 500000) return { json: { enviar: false, motivo: 'valor_liberado_suspeito', chave } };\n  evento.custom_data.currency = 'BRL';\n  evento.custom_data.value = comissao > 0 ? Math.round(liberado * comissao * 100) / 100 : 0;\n}\nconst body = { data: [evento] };\nif (/^teste/i.test(String(negociacao.name || ''))) body.test_event_code = 'TEST24CAPI';\nreturn { json: { enviar: true, chave, canal, body } };"
+        "jsCode": "const negociacao = $('Buscar negociação no RD').first().json;\nconst preparo = $json;\nconst CAMPO_LEAD_ID = '6afe21ef2fbf58001fcfc746';\nconst FONTE_DIGITAL = '6afe1e7f7d2654001dbc1dc1';\nconst ETAPAS_QUE_VIRAM_EVENTO = { 'Novo lead': 'Novo lead', 'Definição do produto': 'Definição do produto', 'Análise de crédito': 'Análise de crédito', 'Condições comerciais': 'Condições comerciais', 'Coleta de dados': 'Coleta de dados', 'Proposta no banco': 'Proposta no banco', 'Aprovado': 'Aprovado' };\nconst campos = negociacao.deal_custom_fields || [];\nconst campoLead = campos.find((c) => c.custom_field_id === CAMPO_LEAD_ID || (c.custom_field || {})._id === CAMPO_LEAD_ID || (c.custom_field || {}).id === CAMPO_LEAD_ID);\nconst leadId = campoLead && campoLead.value ? String(campoLead.value) : '';\nconst fonte = String((negociacao.deal_source || {}).id || (negociacao.deal_source || {})._id || negociacao.deal_source_id || '');\nconst canal = leadId ? 'formulario' : fonte === FONTE_DIGITAL ? 'whatsapp' : 'fora_de_anuncio';\nif (canal === 'fora_de_anuncio') return { json: { enviar: false, motivo: 'fonte_fora_de_anuncio' } };\nif (canal === 'whatsapp' && !preparo.telefone) return { json: { enviar: false, motivo: 'whatsapp_sem_telefone' } };\nconst ganha = negociacao.win === true;\nconst etapa = (negociacao.deal_stage || {}).name || '';\nconst perdida = negociacao.win === false;\nconst nomeDoEvento = ganha ? 'Purchase' : perdida ? 'Perdido' : ETAPAS_QUE_VIRAM_EVENTO[etapa];\nif (!nomeDoEvento) return { json: { enviar: false, motivo: 'etapa_sem_evento' } };\nconst dealId = preparo.dealId;\nconst chave = `${dealId}:${nomeDoEvento}`;\nconst quando = (ganha || perdida) && negociacao.closed_at ? new Date(negociacao.closed_at) : new Date();\nconst SEIS_DIAS_MS = 6 * 24 * 60 * 60 * 1000;\nif (perdida && Date.now() - quando.getTime() > SEIS_DIAS_MS) return { json: { enviar: false, motivo: 'perda_antiga', chave } };\nconst userData = { external_id: [preparo.externo] };\nif (preparo.telefone) userData.ph = [preparo.ph];\nif (leadId) userData.lead_id = Number(leadId);\nconst evento = {\n  event_name: nomeDoEvento,\n  event_time: Math.floor(quando.getTime() / 1000),\n  event_id: `rdcrm_${chave}`,\n  action_source: canal === 'formulario' ? 'system_generated' : 'chat',\n  user_data: userData,\n  custom_data: canal === 'formulario' ? { event_source: 'crm', lead_event_source: 'RD Station CRM' } : { lead_event_source: 'RD Station CRM' }\n};\nif (ganha) {\n  const COMISSAO_POR_PRODUTO = {\n    '6afe1dcd60a635001dd87b0d': 0.075,\n    '6afe1e0d7d2654001dbc1d82': 0.03,\n    '6afe1ddffcccaf001f5331ff': 0.2,\n    '6afe1e18b69550001ff07293': 0.1,\n    '6afe1e2214058c001fa1b07c': 0.095,\n    '6afe1e378558d70022a630d7': 0.03\n  };\n  const normalizar = (texto) => String(texto || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().trim();\n  const numeroDoRd = (valor) => {\n    if (typeof valor === 'number') return valor;\n    const texto = String(valor || '').replace(/[^0-9.,-]/g, '');\n    const soMilhar = /^-?\\d{1,3}(\\.\\d{3})+$/.test(texto);\n    const convertido = texto.includes(',') || soMilhar ? Number(texto.replace(/\\./g, '').replace(',', '.')) : Number(texto);\n    return Number.isFinite(convertido) ? convertido : 0;\n  };\n  const CAMPO_VALOR_LIBERADO = '6afe225670678a001d492675';\n  const campoLiberado = campos.find((c) => c.custom_field_id === CAMPO_VALOR_LIBERADO || (c.custom_field || {})._id === CAMPO_VALOR_LIBERADO || (c.custom_field || {}).id === CAMPO_VALOR_LIBERADO)\n    || campos.find((c) => normalizar((c.custom_field || {}).label || c.label).startsWith('valor liberado'));\n  const liberado = campoLiberado ? numeroDoRd(campoLiberado.value) : 0;\n  const produtos = Array.isArray(negociacao.deal_products) ? negociacao.deal_products : [];\n  const comissao = produtos.map((p) => COMISSAO_POR_PRODUTO[String(p.product_id || (p.product || {}).id || (p.product || {})._id || '')]).find((taxa) => taxa > 0) || 0;\n  if (!(liberado > 0)) return { json: { enviar: false, motivo: 'venda_sem_valor_liberado', chave } };\n  if (liberado > 500000) return { json: { enviar: false, motivo: 'valor_liberado_suspeito', chave } };\n  evento.custom_data.currency = 'BRL';\n  evento.custom_data.value = comissao > 0 ? Math.round(liberado * comissao * 100) / 100 : 0;\n}\nconst body = { data: [evento] };\nif (/^teste/i.test(String(negociacao.name || ''))) body.test_event_code = 'TEST24CAPI';\nreturn { json: { enviar: true, chave, canal, body } };"
       },
       "id": "montar-evento",
       "name": "Montar evento da Meta",
@@ -162,7 +162,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        2208,
+        3104,
         -80
       ],
       "retryOnFail": true,
@@ -178,14 +178,14 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const montado = $('Montar evento da Meta').item.json;\nconst chave = montado.chave;\nconst evento = (montado.body && montado.body.data && montado.body.data[0]) || {};\nconst memoria = $getWorkflowStaticData('global');\nmemoria.enviados = memoria.enviados || {};\nmemoria.enviados[chave] = new Date().toISOString();\nreturn {\n  json: {\n    chave,\n    event_id: evento.event_id || `rdcrm_${chave}`,\n    deal_id: String(chave).split(':')[0],\n    evento: evento.event_name || String(chave).split(':').slice(1).join(':'),\n    canal: evento.action_source === 'chat' ? 'whatsapp' : 'formulario',\n    enviado_em: new Date().toISOString(),\n    status_http: `ok:eventos_recebidos=${$json.events_received}`,\n    eventos_recebidos: $json.events_received,\n    fbtrace_id: $json.fbtrace_id\n  }\n};"
+        "jsCode": "const montado = $('Comparar reservas').first().json;\nconst chave = montado.chave;\nconst evento = (montado.body && montado.body.data && montado.body.data[0]) || {};\nreturn {\n  json: {\n    reserva_status: montado.minha_reserva,\n    chave,\n    event_id: evento.event_id || `rdcrm_${chave}`,\n    deal_id: String(chave).split(':')[0],\n    evento: evento.event_name || String(chave).split(':').slice(1).join(':'),\n    canal: evento.action_source === 'chat' ? 'whatsapp' : 'formulario',\n    enviado_em: new Date().toISOString(),\n    status_http: `ok:eventos_recebidos=${$json.events_received}`,\n    eventos_recebidos: $json.events_received,\n    fbtrace_id: $json.fbtrace_id\n  }\n};"
       },
       "id": "registrar-envio",
       "name": "Registrar envio",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2432,
+        3328,
         -80
       ]
     },
@@ -261,10 +261,20 @@
     },
     {
       "parameters": {
+        "operation": "update",
         "dataTableId": {
           "__rl": true,
           "mode": "id",
           "value": "7Uv41HEzJ0rY1j38"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "status_http",
+              "keyValue": "={{ $json.reserva_status }}"
+            }
+          ]
         },
         "columns": {
           "mappingMode": "defineBelow",
@@ -341,8 +351,260 @@
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [
+        3552,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "rowNotExists",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "7Uv41HEzJ0rY1j38"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "event_id",
+              "keyValue": "={{ $json.body.data[0].event_id }}"
+            }
+          ]
+        }
+      },
+      "id": "ainda-nao-enviado",
+      "name": "Ainda não enviado?",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2208,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "7Uv41HEzJ0rY1j38"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "event_id": "={{ $('Montar evento da Meta').first().json.body.data[0].event_id }}",
+            "deal_id": "={{ String($('Montar evento da Meta').first().json.chave).split(':')[0] }}",
+            "evento": "={{ $('Montar evento da Meta').first().json.body.data[0].event_name }}",
+            "canal": "={{ $('Montar evento da Meta').first().json.canal }}",
+            "enviado_em": "={{ $now.toISO() }}",
+            "status_http": "={{ 'reservado:' + $execution.id }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "event_id",
+              "displayName": "event_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "deal_id",
+              "displayName": "deal_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "evento",
+              "displayName": "evento",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "canal",
+              "displayName": "canal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "enviado_em",
+              "displayName": "enviado_em",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status_http",
+              "displayName": "status_http",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "reservar-envio",
+      "name": "Reservar envio",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2432,
+        -80
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "7Uv41HEzJ0rY1j38"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "event_id",
+              "keyValue": "={{ $('Montar evento da Meta').first().json.body.data[0].event_id }}"
+            }
+          ]
+        },
+        "returnAll": true
+      },
+      "id": "ver-reservas-do-envio",
+      "name": "Ver reservas do envio",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
         2656,
         -80
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const minhaReserva = `reservado:${$execution.id}`;\nconst linhas = $input.all().map((item) => item.json).filter((linha) => linha.id !== undefined).sort((a, b) => Number(a.id) - Number(b.id));\nconst primeiro = linhas.length > 0 && linhas[0].status_http === minhaReserva;\nreturn [{ json: { ...$('Montar evento da Meta').first().json, primeiro, minha_reserva: minhaReserva } }];"
+      },
+      "id": "comparar-reservas",
+      "name": "Comparar reservas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2768,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.primeiro }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "sou-o-primeiro",
+      "name": "Sou o primeiro a enviar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2880,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "amount": 1,
+        "unit": "seconds"
+      },
+      "id": "esperar-reserva",
+      "name": "Esperar a reserva assentar",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        2544,
+        -80
+      ],
+      "webhookId": "a3b1c9d2-5e47-4f08-9a16-7c2d8e4b6f10"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "7Uv41HEzJ0rY1j38"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "status_http",
+              "keyValue": "={{ $json.minha_reserva }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status_http": "={{ 'descartado:' + $execution.id }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "status_http",
+              "displayName": "status_http",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "descartar-reserva",
+      "name": "Descartar reserva",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        3104,
+        100
       ],
       "onError": "continueRegularOutput"
     }
@@ -408,7 +670,7 @@
       "main": [
         [
           {
-            "node": "Enviar à API de Conversões",
+            "node": "Ainda não enviado?",
             "type": "main",
             "index": 0
           }
@@ -476,6 +738,79 @@
         [
           {
             "node": "Gravar no log de auditoria",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ainda não enviado?": {
+      "main": [
+        [
+          {
+            "node": "Reservar envio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reservar envio": {
+      "main": [
+        [
+          {
+            "node": "Esperar a reserva assentar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ver reservas do envio": {
+      "main": [
+        [
+          {
+            "node": "Comparar reservas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Esperar a reserva assentar": {
+      "main": [
+        [
+          {
+            "node": "Ver reservas do envio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Comparar reservas": {
+      "main": [
+        [
+          {
+            "node": "Sou o primeiro a enviar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sou o primeiro a enviar?": {
+      "main": [
+        [
+          {
+            "node": "Enviar à API de Conversões",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Descartar reserva",
             "type": "main",
             "index": 0
           }
