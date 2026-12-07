@@ -18,6 +18,8 @@ CRED = {
     'chatsite': {'httpHeaderAuth': {'id': sys.argv[6] if len(sys.argv) > 6 else 'SdrChatSite0001', 'name': '24/7 · SDR · entrada do chat do site'}},
 }
 ID_AGENDAR = 'SdrAgendarReun001'
+ID_ATENDIMENTO = 'SdrAtendimento0001'
+ID_CHAT_SITE = 'SdrChatSite00001'
 ERRO_FLUXO = 'NeXW93z3xE8D5NOG'
 T_LEADS, T_MSGS, T_REUNIOES = 'YK61hq0UANOvTJGt', 'mwVAfWzwqLhJUrlq', 'bQg29ZOopYVZzPN8'
 AGENDA_EMAIL = 'bruno.abreu@agencia24por7.com'
@@ -79,10 +81,14 @@ class Fluxo:
             'sendBody': True, 'specifyBody': 'json', 'jsonBody': corpo, 'options': {'batching': {'batch': {'batchSize': 1, 'batchInterval': 1800}}}},
             cred=CRED['omni'], retryOnFail=True, maxTries=3, waitBetweenTries=3000)
 
-    def salvar(self, destino, nome_fluxo, id_fluxo):
-        wf = {'name': nome_fluxo, 'settings': {'executionOrder': 'v1', 'saveDataErrorExecution': 'all',
-                                                'saveDataSuccessExecution': 'none', 'saveManualExecutions': False,
-                                                'timezone': 'America/Recife', 'errorWorkflow': ERRO_FLUXO},
+    def salvar(self, destino, nome_fluxo, id_fluxo, chamadores=None):
+        settings = {'executionOrder': 'v1', 'saveDataErrorExecution': 'all',
+                    'saveDataSuccessExecution': 'none', 'saveManualExecutions': False,
+                    'timezone': 'America/Recife', 'errorWorkflow': ERRO_FLUXO}
+        if chamadores:
+            settings['callerPolicy'] = 'workflowsFromAList'
+            settings['callerIds'] = ','.join(chamadores)
+        wf = {'name': nome_fluxo, 'settings': settings,
               'nodes': self.nos, 'connections': self.lig}
         with open(destino, 'w') as f:
             json.dump(wf, f, ensure_ascii=False, indent=2)
@@ -401,7 +407,7 @@ rd_sync_ini, _rd_sync_fim = rd_sincronizar(A, "const r = $('Resultado').first().
 A.ligar(salvar, rd_sync_ini)
 A.ligar(conting, resultado_a)
 A.ligar(humano, aviso, 0)
-A.salvar(PASTA + '/sdr-atendimento.json', '24/7 · SDR · Atendimento (WhatsApp)', 'SdrAtendimento0001')
+A.salvar(PASTA + '/sdr-atendimento.json', '24/7 · SDR · Atendimento (WhatsApp)', ID_ATENDIMENTO)
 
 PROMPT_SITE = PROMPT.replace(
     'assistente de atendimento da Agência 24por7 no WhatsApp.',
@@ -540,7 +546,7 @@ C.ligar(c_novo, c_criar, 0)
 C.ligar(c_novo, c_humano, 1)
 C.ligar(c_criar, c_humano)
 C.ligar(c_humano, c_aviso, 0)
-C.salvar(PASTA + '/sdr-chat-site.json', '24/7 · SDR · Chat do site', 'SdrChatSite00001')
+C.salvar(PASTA + '/sdr-chat-site.json', '24/7 · SDR · Chat do site', ID_CHAT_SITE)
 
 # ---------------- Fluxo B: agendar reunião ----------------
 B = Fluxo()
@@ -670,4 +676,4 @@ rdb_ini, rdb_fim = rd_sincronizar(B, "const r = $('Validar pedido').first().json
 B.ligar(zap, rdb_ini)
 B.ligar(canal_wa, rdb_ini, 1)
 B.ligar(rdb_fim, final)
-B.salvar(PASTA + '/sdr-agendar-reuniao.json', '24/7 · SDR · Agendar reunião', ID_AGENDAR)
+B.salvar(PASTA + '/sdr-agendar-reuniao.json', '24/7 · SDR · Agendar reunião', ID_AGENDAR, chamadores=[ID_ATENDIMENTO, ID_CHAT_SITE])
