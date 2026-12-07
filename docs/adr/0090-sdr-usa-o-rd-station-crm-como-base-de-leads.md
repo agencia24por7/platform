@@ -28,7 +28,7 @@ Quem digita no site o telefone de outra pessoa pode descobrir, pelo cumprimento 
 
 - Pelo site, um script com telefones aleatórios cria um contato e uma negociação por número, como já fazia a tabela interna, e consome a cota do RD. Mitigação futura: limite de taxa no webhook do site, ou criar só depois que o lead passar de `novo`.
 - Duas mensagens simultâneas de um número novo podem criar duas negociações (sem trava por telefone).
-- Os erros do RD não ficam gravados, porque as execuções de erro não são salvas. A primeira execução em produção deve ser conferida.
+- Os erros do RD ficam gravados nas execuções com erro por 14 dias (ADR 0092, que superou a regra de não salvar execuções); as execuções de sucesso do SDR não são salvas.
 
 ## Consequências
 
