@@ -178,7 +178,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const montado = $('Sou o primeiro a enviar?').first().json;\nconst chave = montado.chave;\nconst evento = (montado.body && montado.body.data && montado.body.data[0]) || {};\nreturn {\n  json: {\n    reserva_id: montado.reserva_id,\n    chave,\n    event_id: evento.event_id || `rdcrm_${chave}`,\n    deal_id: String(chave).split(':')[0],\n    evento: evento.event_name || String(chave).split(':').slice(1).join(':'),\n    canal: evento.action_source === 'chat' ? 'whatsapp' : 'formulario',\n    enviado_em: new Date().toISOString(),\n    status_http: `ok:eventos_recebidos=${$json.events_received}`,\n    eventos_recebidos: $json.events_received,\n    fbtrace_id: $json.fbtrace_id\n  }\n};"
+        "jsCode": "const montado = $('Comparar reservas').first().json;\nconst chave = montado.chave;\nconst evento = (montado.body && montado.body.data && montado.body.data[0]) || {};\nreturn {\n  json: {\n    reserva_status: montado.minha_reserva,\n    chave,\n    event_id: evento.event_id || `rdcrm_${chave}`,\n    deal_id: String(chave).split(':')[0],\n    evento: evento.event_name || String(chave).split(':').slice(1).join(':'),\n    canal: evento.action_source === 'chat' ? 'whatsapp' : 'formulario',\n    enviado_em: new Date().toISOString(),\n    status_http: `ok:eventos_recebidos=${$json.events_received}`,\n    eventos_recebidos: $json.events_received,\n    fbtrace_id: $json.fbtrace_id\n  }\n};"
       },
       "id": "registrar-envio",
       "name": "Registrar envio",
@@ -271,8 +271,8 @@
         "filters": {
           "conditions": [
             {
-              "keyName": "id",
-              "keyValue": "={{ $json.reserva_id }}"
+              "keyName": "status_http",
+              "keyValue": "={{ $json.reserva_status }}"
             }
           ]
         },
@@ -353,8 +353,7 @@
       "position": [
         3552,
         -80
-      ],
-      "onError": "continueRegularOutput"
+      ]
     },
     {
       "parameters": {
@@ -502,16 +501,112 @@
     },
     {
       "parameters": {
-        "jsCode": "const minhaReserva = `reservado:${$execution.id}`;\nconst linhas = $input.all().map((item) => item.json).filter((linha) => linha.id !== undefined).sort((a, b) => Number(a.id) - Number(b.id));\nif (!linhas.length || linhas[0].status_http !== minhaReserva) return [];\nreturn [{ json: { ...$('Montar evento da Meta').first().json, reserva_id: linhas[0].id } }];"
+        "jsCode": "const minhaReserva = `reservado:${$execution.id}`;\nconst linhas = $input.all().map((item) => item.json).filter((linha) => linha.id !== undefined).sort((a, b) => Number(a.id) - Number(b.id));\nconst primeiro = linhas.length > 0 && linhas[0].status_http === minhaReserva;\nreturn [{ json: { ...$('Montar evento da Meta').first().json, primeiro, minha_reserva: minhaReserva } }];"
       },
-      "id": "sou-o-primeiro-a-enviar",
-      "name": "Sou o primeiro a enviar?",
+      "id": "comparar-reservas",
+      "name": "Comparar reservas",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
+      "position": [
+        2768,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.primeiro }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "sou-o-primeiro",
+      "name": "Sou o primeiro a enviar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
       "position": [
         2880,
         -80
       ]
+    },
+    {
+      "parameters": {
+        "amount": 1,
+        "unit": "seconds"
+      },
+      "id": "esperar-reserva",
+      "name": "Esperar a reserva assentar",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        2544,
+        -80
+      ],
+      "webhookId": "a3b1c9d2-5e47-4f08-9a16-7c2d8e4b6f10"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "7Uv41HEzJ0rY1j38"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "status_http",
+              "keyValue": "={{ $json.minha_reserva }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status_http": "={{ 'descartado:' + $execution.id }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "status_http",
+              "displayName": "status_http",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "descartar-reserva",
+      "name": "Descartar reserva",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        3104,
+        100
+      ],
+      "onError": "continueRegularOutput"
     }
   ],
   "connections": {
@@ -664,7 +759,7 @@
       "main": [
         [
           {
-            "node": "Ver reservas do envio",
+            "node": "Esperar a reserva assentar",
             "type": "main",
             "index": 0
           }
@@ -672,6 +767,28 @@
       ]
     },
     "Ver reservas do envio": {
+      "main": [
+        [
+          {
+            "node": "Comparar reservas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Esperar a reserva assentar": {
+      "main": [
+        [
+          {
+            "node": "Ver reservas do envio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Comparar reservas": {
       "main": [
         [
           {
@@ -687,6 +804,13 @@
         [
           {
             "node": "Enviar à API de Conversões",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Descartar reserva",
             "type": "main",
             "index": 0
           }

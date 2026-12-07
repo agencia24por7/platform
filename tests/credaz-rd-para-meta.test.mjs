@@ -16,9 +16,12 @@ test('a trava contra reenvio não usa a memória do fluxo, que começa vazia em 
 test('nenhum evento chega à API de Conversões sem passar pelo log e pela reserva', () => {
   assert.deepEqual(proximo('Enviar?'), ['Ainda não enviado?']);
   assert.deepEqual(proximo('Ainda não enviado?'), ['Reservar envio']);
-  assert.deepEqual(proximo('Reservar envio'), ['Ver reservas do envio']);
-  assert.deepEqual(proximo('Ver reservas do envio'), ['Sou o primeiro a enviar?']);
+  assert.deepEqual(proximo('Reservar envio'), ['Esperar a reserva assentar']);
+  assert.deepEqual(proximo('Esperar a reserva assentar'), ['Ver reservas do envio']);
+  assert.deepEqual(proximo('Ver reservas do envio'), ['Comparar reservas']);
+  assert.deepEqual(proximo('Comparar reservas'), ['Sou o primeiro a enviar?']);
   assert.deepEqual(proximo('Sou o primeiro a enviar?'), ['Enviar à API de Conversões']);
+  assert.deepEqual(fluxo.connections['Sou o primeiro a enviar?'].main[1].map((ligacao) => ligacao.node), ['Descartar reserva']);
   const quemEnvia = Object.entries(fluxo.connections)
     .filter(([, saidas]) => saidas.main.some((saida) => saida.some((ligacao) => ligacao.node === 'Enviar à API de Conversões')))
     .map(([origem]) => origem);
@@ -34,25 +37,34 @@ test('a consulta, a reserva e a confirmação usam a tabela do log de auditoria 
   assert.match(no('Reservar envio').parameters.columns.value.status_http, /'reservado:' \+ \$execution\.id/);
   const confirmacao = no('Gravar no log de auditoria');
   assert.equal(confirmacao.parameters.operation, 'update');
-  assert.deepEqual(confirmacao.parameters.filters.conditions, [{ keyName: 'id', keyValue: '={{ $json.reserva_id }}' }]);
+  assert.deepEqual(confirmacao.parameters.filters.conditions, [{ keyName: 'status_http', keyValue: '={{ $json.reserva_status }}' }]);
+  assert.equal(confirmacao.onError, undefined);
+  const descarte = no('Descartar reserva');
+  assert.equal(descarte.parameters.operation, 'update');
+  assert.deepEqual(descarte.parameters.filters.conditions, [{ keyName: 'status_http', keyValue: '={{ $json.minha_reserva }}' }]);
+  assert.match(descarte.parameters.columns.value.status_http, /'descartado:' \+ \$execution\.id/);
 });
 
-function rodarSouOPrimeiro(execucao, linhas) {
+function rodarComparacao(execucao, linhas) {
   const montado = { enviar: true, chave: 'abc:Perdido', canal: 'formulario', body: { data: [{ event_id: 'rdcrm_abc:Perdido' }] } };
-  const codigo = new Function('$execution', '$input', '$', no('Sou o primeiro a enviar?').parameters.jsCode);
-  return codigo({ id: execucao }, { all: () => linhas.map((json) => ({ json })) }, () => ({ first: () => ({ json: montado }) }));
+  const codigo = new Function('$execution', '$input', '$', no('Comparar reservas').parameters.jsCode);
+  const saida = codigo({ id: execucao }, { all: () => linhas.map((json) => ({ json })) }, () => ({ first: () => ({ json: montado }) }));
+  assert.equal(saida.length, 1);
+  return saida[0].json;
 }
 
-test('só a execução com a reserva mais antiga envia; a concorrente e o reenvio de evento já enviado param', () => {
+test('só a execução com a reserva mais antiga envia; a concorrente e o reenvio de evento já enviado descartam a própria reserva', () => {
   const linhas = [
     { id: 41, status_http: 'reservado:900' },
     { id: 40, status_http: 'reservado:899' },
   ];
-  assert.deepEqual(rodarSouOPrimeiro('900', linhas), []);
-  const enviado = rodarSouOPrimeiro('899', linhas);
-  assert.equal(enviado.length, 1);
-  assert.equal(enviado[0].json.reserva_id, 40);
-  assert.equal(enviado[0].json.body.data[0].event_id, 'rdcrm_abc:Perdido');
-  assert.deepEqual(rodarSouOPrimeiro('901', [{ id: 7, status_http: 'migrado:memoria do n8n antigo' }, { id: 50, status_http: 'reservado:901' }]), []);
-  assert.deepEqual(rodarSouOPrimeiro('902', []), []);
+  const perdedora = rodarComparacao('900', linhas);
+  assert.equal(perdedora.primeiro, false);
+  assert.equal(perdedora.minha_reserva, 'reservado:900');
+  const vencedora = rodarComparacao('899', linhas);
+  assert.equal(vencedora.primeiro, true);
+  assert.equal(vencedora.minha_reserva, 'reservado:899');
+  assert.equal(vencedora.body.data[0].event_id, 'rdcrm_abc:Perdido');
+  assert.equal(rodarComparacao('901', [{ id: 7, status_http: 'migrado:memoria do n8n antigo' }, { id: 50, status_http: 'reservado:901' }]).primeiro, false);
+  assert.equal(rodarComparacao('902', []).primeiro, false);
 });
