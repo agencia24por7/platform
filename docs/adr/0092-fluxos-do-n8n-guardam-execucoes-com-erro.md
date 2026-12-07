@@ -14,7 +14,7 @@ A revisão de segurança mostrou que `all` em todos os fluxos grava, por 14 dias
 
 1. `saveDataErrorExecution: all` em todos os fluxos de `n8n/workflows/clientes/` e `agencia/` e nos geradores `n8n/geradores/sdr.py` e `regua.py`. É o que permite depurar uma falha.
 2. `saveDataSuccessExecution: all` só em `alertas-de-falha`, que já era assim e não carrega dado de lead. Os demais ficam em `none`: eles recebem, devolvem ou consultam dados de leads, ou segredos na saída de algum nó.
-3. `saveManualExecutions: false` e `saveExecutionProgress` ausente em todos. Isto mantém o item `saveManualExecutions: false` do ADR 0053 §4, que este ADR não supera, e evita a escrita da execução inteira após cada nó.
+3. `saveManualExecutions: false` e `saveExecutionProgress` nunca verdadeiro em todos (o coletor da Credaz o declara `false`, com `callerPolicy: workflowsFromSameOwner`, porque o n8n guarda essas duas chaves nele desde que o fluxo foi salvo pela interface e a conferência do deploy as compara). Isto mantém o item `saveManualExecutions: false` do ADR 0053 §4, que este ADR não supera, e evita a escrita da execução inteira após cada nó.
 4. Quem precisar de uma execução de sucesso para investigar liga o salvamento do fluxo por PR, olha e desliga por outro PR. Ninguém edita o fluxo pelo editor do n8n (ADR 0053 §2).
 
 Este ADR supera a parte do ADR 0053 que tratava o salvamento de execuções como `none` nos fluxos com telefone, trocando-a pela regra de erro acima. O resto do ADR 0053 continua valendo.

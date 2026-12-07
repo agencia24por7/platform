@@ -497,7 +497,7 @@ test('salvamento de execuções segue o ADR 0092 em todos os fluxos de clientes 
     assert.equal(w.settings?.saveDataErrorExecution, 'all', arquivo);
     assert.equal(w.settings?.saveDataSuccessExecution, guardaSucesso, arquivo);
     assert.equal(w.settings?.saveManualExecutions, false, arquivo);
-    assert.equal(w.settings?.saveExecutionProgress, undefined, arquivo);
+    assert.notEqual(w.settings?.saveExecutionProgress, true, arquivo);
   }
 });
 
