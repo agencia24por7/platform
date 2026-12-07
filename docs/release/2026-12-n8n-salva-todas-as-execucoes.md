@@ -14,7 +14,7 @@ Acompanha o merge `dev` → `main`. Sem Terraform, sem migração e sem corte de
 
 - Uma execução com erro guarda os dados dos nós até a falha, por 14 dias (`EXECUTIONS_DATA_MAX_AGE=336`), inclusive dado de lead e, nos fluxos do SDR e no coletor, eventualmente cabeçalho de autenticação ou token de página. O ADR 0092 registra o aceite.
 - Snapshots de disco e dumps do Postgres levam `execution_data`: a retenção efetiva passa dos 14 dias.
-- A API pública do n8n continua alcançável pelo Caddy para quem tem a chave; bloquear `/api/v1/*` fora da VM é mudança futura.
+- A API pública do n8n continua alcançável pelo Caddy para quem tem a chave; o bloqueio de `/api/v1/*` fora da VM está no ADR 0093.
 
 ## Alvo e precondição
 

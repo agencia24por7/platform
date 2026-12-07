@@ -21,6 +21,7 @@
 
 	@webhooks path /webhook/*
 	@editor not path /webhook/*
+	@api path /api/v1 /api/v1/*
 
 	request_body @webhooks {
 		max_size 1MB
@@ -29,6 +30,8 @@
 	request_body @editor {
 		max_size 16MB
 	}
+
+	respond @api 404
 
 	reverse_proxy n8n:5678 {
 		header_up X-Forwarded-Proto https
