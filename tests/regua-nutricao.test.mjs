@@ -594,3 +594,62 @@ test('redator e revisor sabem quais palavras o validador recusa, para não gasta
   assert.match(texto, /PALAVRAS QUE O SISTEMA RECUSA[^"]*garantimos/)
   assert.match(texto, /PALAVRAS RECUSADAS[^"]*garantimos/)
 })
+
+test('banner: o título do e-mail vem do modelo, aparece logo abaixo da imagem e passa pelas mesmas regras', () => {
+  const r = validar({ ...bom, titulo: 'Seu próximo passo em anúncios' })
+  assert.equal(r.pode, true)
+  assert.equal(r.titulo, 'Seu próximo passo em anúncios')
+  assert.ok(r.html.indexOf('og-24por7') < r.html.indexOf('Seu próximo passo em anúncios'))
+  assert.ok(r.html.indexOf('Seu próximo passo em anúncios') < r.html.indexOf('Olá, Ana'))
+  assert.equal(validar({ ...bom, titulo: 'Fale já, é grátis' }).motivoReprovacao, 'proibido_gratis')
+  assert.equal(validar({ ...bom, titulo: 'Vamos conversar!' }).motivoReprovacao, 'proibido_exclamacao')
+  assert.match(validar({ ...bom, titulo: '<b>x</b> titulo longo aqui' }).motivoReprovacao, /^proibido_marcacao$/)
+})
+
+test('banner: sem título válido do modelo, o assunto vira o título e o e-mail ainda sai', () => {
+  for (const titulo of [undefined, '', 'curto', 'x'.repeat(80)]) {
+    const r = validar({ ...bom, ...(titulo === undefined ? {} : { titulo }) })
+    assert.equal(r.pode, true, String(titulo))
+    assert.equal(r.titulo, 'Seu próximo passo com a 24por7')
+  }
+})
+
+test('segunda tentativa: motivo recusável volta ao redator uma vez, com a correção, e o resto vai direto ao registro', () => {
+  assert.deepEqual(conexoes(fluxo, 'Pode enviar?'), [['Gmail · enviar'], ['Tentar de novo?']])
+  assert.deepEqual(conexoes(fluxo, 'Tentar de novo?'), [['Nova tentativa'], ['Evento · reprovado']])
+  assert.deepEqual(conexoes(fluxo, 'Nova tentativa'), [['Preparar redator']])
+  const cond = no('Tentar de novo?').parameters.conditions.conditions[0].leftValue
+  const decide = (motivoReprovacao, tentativa) => new Function('$json', 'return ' + cond.replace(/^=\{\{|\}\}$/g, ''))({ motivoReprovacao, tentativa })
+  assert.equal(decide('proibido_garantia', 1), true)
+  assert.equal(decide('proibido_valor_por_extenso', undefined), true)
+  assert.equal(decide('assunto_tamanho', 1), true)
+  assert.equal(decide('proibido_garantia', 2), false)
+  assert.equal(decide('descartado', 1), false)
+  assert.equal(decide('link_saida_invalido', 1), false)
+  assert.equal(decide('token_saida_invalido', 1), false)
+})
+
+test('segunda tentativa: a correção diz a regra em palavras simples e entra no pedido ao redator', () => {
+  const dica = (motivoReprovacao) => rodar('Nova tentativa', {}, { motivoReprovacao, tentativa: 1 }).json
+  assert.match(dica('proibido_garantia').dicaCorrecao, /garantia/)
+  assert.match(dica('proibido_valor_por_extenso').dicaCorrecao, /R\$ 5\.000 por mês/)
+  assert.equal(dica('proibido_garantia').tentativa, 1)
+  assert.ok(dica('motivo_desconhecido').dicaCorrecao.length > 10)
+  const preparar = (extra) => rodar('Preparar redator', {
+    'Avaliar resposta': { contato_id: 'x', nome: 'Ana', negociacoes: [{ etapa: 'Entrar em contato' }], etapaPrincipal: 'Entrar em contato', toque: 1, motivo: 'primeiro' },
+    'Texto do site': { texto: 'site' },
+  }, extra).json
+  const primeira = preparar({})
+  assert.equal(primeira.tentativa, 1)
+  assert.doesNotMatch(primeira.corpoRedator.contents[0].parts[0].text, /CORREÇÃO OBRIGATÓRIA/)
+  const segunda = preparar({ tentativa: 1, dicaCorrecao: 'Não use garantia.' })
+  assert.equal(segunda.tentativa, 2)
+  assert.match(segunda.corpoRedator.contents[0].parts[0].text, /CORREÇÃO OBRIGATÓRIA[^]*Não use garantia\./)
+})
+
+test('prompts: formato do valor e título do banner estão nas instruções do redator e do revisor', () => {
+  const texto = JSON.stringify(fluxo)
+  assert.match(texto, /titulo: o título do banner/)
+  assert.match(texto, /TÍTULO DO BANNER/)
+  assert.match(texto, /escreva exatamente .{1,12}R\$ 5\.000 por mês/)
+})
