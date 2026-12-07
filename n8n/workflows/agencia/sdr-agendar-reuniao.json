@@ -6,7 +6,9 @@
     "saveDataSuccessExecution": "none",
     "saveManualExecutions": false,
     "timezone": "America/Recife",
-    "errorWorkflow": "NeXW93z3xE8D5NOG"
+    "errorWorkflow": "NeXW93z3xE8D5NOG",
+    "callerPolicy": "workflowsFromAList",
+    "callerIds": "SdrAtendimento0001,SdrChatSite00001"
   },
   "nodes": [
     {

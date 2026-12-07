@@ -20,6 +20,7 @@ const CHAVES_DE_CONFIGURACAO = [
   'errorWorkflow',
   'timezone',
   'callerPolicy',
+  'callerIds',
 ];
 
 const USO = `uso: node scripts/n8n-aplicar-clientes.mjs [pasta-dos-workflows] [opções]
