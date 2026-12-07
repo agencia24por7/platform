@@ -366,12 +366,13 @@ const assunto = String(final.assunto).replace(/\s+/g, ' ').trim();
 const paragrafos = final.paragrafos.map((p) => String(p).replace(/\s+/g, ' ').trim()).filter(Boolean);
 const convite = String(final.convite).replace(/\s+/g, ' ').trim();
 const todo = [assunto, ...paragrafos, convite].join('\n');
-const proibido = /https?:|www\.|@|<|>|\bgarant|\d+\s?%|\bgr[aá]tis|de gra[cç]a|[úu]ltima chance|promo[cç][aã]o|desconto|!|\(?\d{2}\)?\s?\d{4,5}-?\d{4}|\b[a-z0-9-]+\.(com|br|net|io|ly|me|app|org)\b|\d+\s?mil\b|\breais\b/i;
+const regrasProibidas = [['link', /https?:|www\./i], ['arroba', /@/], ['marcacao', /<|>/], ['garantia', /\bgarant/i], ['percentual', /\d+\s?%/], ['gratis', /\bgr[aá]tis|de gra[cç]a/i], ['urgencia', /[úu]ltima chance/i], ['promocao', /promo[cç][aã]o|desconto/i], ['exclamacao', /!/], ['telefone', /\(?\d{2}\)?\s?\d{4,5}-?\d{4}/], ['dominio', /\b[a-z0-9-]+\.(com|br|net|io|ly|me|app|org)\b/i], ['valor_por_extenso', /\d+\s?mil\b|\breais\b/i]];
 const valores = (todo.match(/R\$\s?[\d.,]+/g) || []).map((v) => v.replace(/\s/g, ''));
 if (assunto.length < 8 || assunto.length > 70) return reprova('assunto_tamanho');
 if (paragrafos.length < 2 || paragrafos.length > 4) return reprova('paragrafos_quantidade');
 if (paragrafos.some((p) => p.length > 480) || paragrafos.join('').length > 1300 || convite.length < 5 || convite.length > 160) return reprova('texto_tamanho');
-if (proibido.test(todo)) return reprova('conteudo_proibido');
+const regraViolada = regrasProibidas.find(([, r]) => r.test(todo));
+if (regraViolada) return reprova('proibido_' + regraViolada[0]);
 if (valores.some((v) => v !== 'R$5.000')) return reprova('valor_nao_permitido');
 if (todo.toLowerCase().includes(String(c.email).toLowerCase())) return reprova('cita_email');
 
