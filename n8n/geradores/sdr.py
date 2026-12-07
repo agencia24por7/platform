@@ -117,7 +117,8 @@ for (const item of itens) {
 }
 const falhou = !contato && itens.some((item) => item.json && item.json.error);
 const abertos = contato && Array.isArray(contato.deals) ? contato.deals.filter((n) => !n.closed_at) : [];
-return [{ json: { conhecido: Boolean(contato), falhou, contatoId: contato ? String(contato._id || contato.id || '') : '', dealId: abertos.length ? String(abertos[0]._id || abertos[0].id || '') : '' } }];"""
+const emails = contato && Array.isArray(contato.emails) ? contato.emails.map((e) => String((e && e.email) || '').trim().toLowerCase()).filter(Boolean) : [];
+return [{ json: { conhecido: Boolean(contato), falhou, contatoId: contato ? String(contato._id || contato.id || '') : '', dealId: abertos.length ? String(abertos[0]._id || abertos[0].id || '') : '', emails } }];"""
 
 JS_RD_PLANO = r"""@@DADOS@@
 const c = $('RD · contato').first().json;
@@ -126,10 +127,11 @@ const FONTES = @@FONTES@@;
 const ORDEM = @@ORDEM@@;
 let alvo = ETAPAS[d.estagio] || '';
 if (alvo && d.teto && ORDEM.indexOf(alvo) > ORDEM.indexOf(ETAPAS[d.teto])) alvo = ETAPAS[d.teto];
+const emailConfere = d.canal === 'site' && d.exigeEmail === true && Boolean(d.email) && Array.isArray(c.emails) && c.emails.includes(String(d.email).trim().toLowerCase());
 let acao = 'nada';
 if (!c.falhou) {
   if (!c.conhecido) acao = 'criar';
-  else if (c.dealId && /^[a-f0-9]{24}$/.test(c.dealId) && d.canal === 'wa') acao = 'avaliar';
+  else if (c.dealId && /^[a-f0-9]{24}$/.test(c.dealId) && (d.canal === 'wa' || emailConfere)) acao = 'avaliar';
 }
 const contato = { name: d.nome, phones: [{ phone: '+' + d.telefone, type: 'cellphone' }] };
 if (d.email) contato.emails = [{ email: d.email }];
@@ -664,7 +666,7 @@ B.ligar(okl, recusar3, 1)
 canal_wa = B.se('Pedido veio do WhatsApp?', '$("Validar pedido").first().json.canal === "wa"')
 B.cadeia(evento, guardar, mail, canal_wa)
 B.ligar(canal_wa, zap, 0)
-rdb_ini, rdb_fim = rd_sincronizar(B, "const r = $('Validar pedido').first().json; const d = { telefone: r.telefone, nome: r.nome, email: r.email || '', canal: r.canal === 'wa' ? 'wa' : 'site', estagio: 'reuniao_marcada' };")
+rdb_ini, rdb_fim = rd_sincronizar(B, "const r = $('Validar pedido').first().json; const d = { telefone: r.telefone, nome: r.nome, email: r.email || '', canal: r.canal === 'wa' ? 'wa' : 'site', estagio: 'reuniao_marcada', exigeEmail: true };")
 B.ligar(zap, rdb_ini)
 B.ligar(canal_wa, rdb_ini, 1)
 B.ligar(rdb_fim, final)

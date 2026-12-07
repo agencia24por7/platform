@@ -206,7 +206,8 @@ test('RD: telefone vira variantes de busca e só vale o contato que tem mesmo aq
   const consolidar = (itens) => rodar(chat, 'RD busca · contato', { 'RD busca · variantes': v.map((phone) => ({ phone })) }, itens.map((json) => ({ json })))[0].json
   const dele = (extra) => ({ _id: 'c1', phones: [{ phone: '(81) 99141-2770' }], ...extra })
   assert.deepEqual(consolidar([{ contacts: [] }, { contacts: [dele({ deals: [{ _id: 'd1', closed_at: '2026-01-01' }, { _id: 'd2' }] })] }]),
-    { conhecido: true, falhou: false, contatoId: 'c1', dealId: 'd2' })
+    { conhecido: true, falhou: false, contatoId: 'c1', dealId: 'd2', emails: [] })
+  assert.deepEqual(consolidar([{ contacts: [dele({ emails: [{ email: ' Ana@E.com ' }, { email: '' }, {}] })] }]).emails, ['ana@e.com'])
   assert.equal(consolidar([{ contacts: [{ _id: 'x', phones: [{ phone: '+5511988887777' }] }] }]).conhecido, false)
   assert.equal(consolidar([{ contacts: [{ _id: 'x', phones: [] }] }]).conhecido, false)
   assert.equal(consolidar([{ contacts: [dele({ phones: [{ phone: '+55 81 9141-2770' }] })] }]).conhecido, true)
@@ -216,7 +217,7 @@ test('RD: telefone vira variantes de busca e só vale o contato que tem mesmo aq
   assert.equal(consolidar([{ error: { message: '429' } }, { contacts: [dele()] }]).falhou, false)
 })
 
-test('RD: plano cria com a fonte do canal, respeita o teto do modelo e nunca mexe em negociação existente pelo site', () => {
+test('RD: plano cria com a fonte do canal, respeita o teto do modelo e só mexe em negociação existente pelo site com a prova de e-mail do agendamento', () => {
   const { chat, atendimento, agendar } = gerar()
   const plano = (fluxo, dados, rd) => rodar(fluxo, 'RD · plano', { Resultado: dados, 'Validar pedido': dados, 'RD · contato': rd })[0].json
   const site = { ...dadosRd, canal: 'site', estagio: 'novo', teto: 'interessado' }
@@ -243,6 +244,20 @@ test('RD: plano cria com a fonte do canal, respeita o teto do modelo e nunca mex
   assert.equal(criaB.corpoCriar.deal.deal_stage_id, ETAPA.apresentacao)
   assert.equal(criaB.corpoCriar.deal_source._id, FONTE.site)
   assert.equal(plano(agendar, reuniao, { conhecido: true, dealId: id }).acao, 'nada')
+  const prova = { ...reuniao, exigeEmail: true }
+  assert.equal(plano(agendar, prova, { conhecido: true, dealId: id, emails: ['a@e.com'] }).acao, 'avaliar')
+  assert.equal(plano(agendar, { ...prova, email: ' A@E.COM ' }, { conhecido: true, dealId: id, emails: ['a@e.com'] }).acao, 'avaliar')
+  assert.equal(plano(agendar, prova, { conhecido: true, dealId: id, emails: ['outra@e.com'] }).acao, 'nada')
+  assert.equal(plano(agendar, prova, { conhecido: true, dealId: id, emails: [] }).acao, 'nada')
+  assert.equal(plano(agendar, prova, { conhecido: true, dealId: id }).acao, 'nada')
+  assert.equal(plano(agendar, { ...prova, email: '' }, { conhecido: true, dealId: id, emails: [''] }).acao, 'nada')
+  assert.equal(plano(agendar, prova, { conhecido: true, dealId: 'abc/../x', emails: ['a@e.com'] }).acao, 'nada')
+  assert.equal(plano(agendar, prova, { conhecido: true, falhou: true, dealId: id, emails: ['a@e.com'] }).acao, 'nada')
+  assert.equal(plano(chat, { ...site, exigeEmail: 'sim' }, { conhecido: true, dealId: id, emails: ['a@e.com'] }).acao, 'nada')
+  assert.equal(plano(chat, { ...site, email: 'a@e.com' }, { conhecido: true, dealId: id, emails: ['a@e.com'] }).acao, 'nada')
+  const codigo = (fluxo) => fluxo.nodes.find((n) => n.name === 'RD · plano').parameters.jsCode
+  assert.ok(!codigo(chat).includes('exigeEmail: true'), 'a conversa do site nunca pede prova de e-mail')
+  assert.ok(!codigo(atendimento).includes('exigeEmail: true'))
   assert.equal(plano(agendar, { ...reuniao, canal: 'wa' }, { conhecido: true, dealId: id }).acao, 'avaliar')
 })
 
