@@ -488,12 +488,16 @@ test('o manifesto versionado existe e é válido', () => {
   validarManifesto(bruto);
 });
 
-test('todos os fluxos de clientes e da agência têm saveManualExecutions false', () => {
+test('salvamento de execuções segue o ADR 0092 em todos os fluxos de clientes e da agência', () => {
   const arquivos: string[] = listarArquivos(join(process.cwd(), 'n8n/workflows'));
   assert.ok(arquivos.length >= 6, 'a listagem de fluxos não pode vir vazia');
   for (const arquivo of arquivos) {
     const w = JSON.parse(readFileSync(arquivo, 'utf8'));
+    const guardaSucesso = arquivo.endsWith('/alertas-de-falha.json') ? 'all' : 'none';
+    assert.equal(w.settings?.saveDataErrorExecution, 'all', arquivo);
+    assert.equal(w.settings?.saveDataSuccessExecution, guardaSucesso, arquivo);
     assert.equal(w.settings?.saveManualExecutions, false, arquivo);
+    assert.equal(w.settings?.saveExecutionProgress, undefined, arquivo);
   }
 });
 

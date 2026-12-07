@@ -105,7 +105,7 @@ A simulação não grava, então rodá-la duas vezes não prova nada. O procedim
   encerram o script e disparam o `EXIT`), nunca na linha de comando. Enquanto o contêiner existir, a chave também fica no
   `Config.Env` dele, visível a root na VM (`docker inspect`), até a remoção do contêiner.
 - O smoke pós-deploy roda mesmo se esse passo falhar (o job continua falhando).
-- `saveManualExecutions: false` está em todos os fluxos de `clientes/` e `agencia/`; um teste percorre a listagem de fluxos.
+- Salvamento de execuções (ADR 0092): `saveDataErrorExecution: all` em todos os fluxos de `clientes/` e `agencia/`; `saveDataSuccessExecution: all` só em `alertas-de-falha`; `saveManualExecutions: false` e sem `saveExecutionProgress` em todos. Um teste percorre a listagem de fluxos.
 
 ## Estado pendente e trava presa
 
