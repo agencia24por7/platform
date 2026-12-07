@@ -134,7 +134,7 @@ class Fluxo:
         return self.no(nome, 'n8n-nodes-base.dataTable', 1.1, p, **extra)
 
     def salvar(self, destino, nome_fluxo):
-        wf = {'name': nome_fluxo, 'settings': {'executionOrder': 'v1', 'saveDataErrorExecution': 'none',
+        wf = {'name': nome_fluxo, 'settings': {'executionOrder': 'v1', 'saveDataErrorExecution': 'all',
                                                 'saveDataSuccessExecution': 'none', 'saveManualExecutions': False,
                                                 'timezone': 'America/Recife', 'errorWorkflow': ERRO_FLUXO},
               'nodes': self.nos, 'connections': self.lig}

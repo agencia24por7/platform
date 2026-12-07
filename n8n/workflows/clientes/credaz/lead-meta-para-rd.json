@@ -2,7 +2,7 @@
   "name": "Credaz · Lead Meta → RD",
   "settings": {
     "executionOrder": "v1",
-    "saveDataErrorExecution": "none",
+    "saveDataErrorExecution": "all",
     "saveDataSuccessExecution": "none",
     "saveManualExecutions": false,
     "timezone": "America/Recife",
