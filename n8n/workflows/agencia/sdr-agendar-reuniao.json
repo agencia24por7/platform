@@ -60,7 +60,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "return [{ json: { canalId: '01A2470B078E754AA4C8208356B931D3' } }];"
+        "jsCode": "return [{ json: { canalId: '01A25CD0F6727C8D9414ACA4A4C55AB0' } }];"
       }
     },
     {
