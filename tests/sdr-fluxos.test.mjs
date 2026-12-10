@@ -354,9 +354,14 @@ test('a ferramenta de agendamento só aceita chamada dos dois fluxos de conversa
 function normalizarWhatsapp(corpo, envelope = 'body') {
   const { atendimento } = gerar()
   const codigo = no(atendimento, 'Normalizar').parameters.jsCode
-  const executar = new Function('$input', codigo)
+  const executar = new Function('$input', '$', codigo)
   const entrada = envelope === 'body' ? { body: corpo } : corpo
-  return executar({ first: () => ({ json: entrada }) })[0].json
+  const saidaDoConfig = { first: () => ({ json: { canalId: 'CANAL' } }) }
+  const doNo = (nome) => {
+    assert.equal(nome, 'WhatsApp (Omni)')
+    return { first: () => ({ json: entrada }) }
+  }
+  return executar(saidaDoConfig, doNo)[0].json
 }
 
 function mensagemOmni({ tipo = 'TEXT', texto = 'oi', minha = false, grupo = false, evento = 'ReceivedCallback' } = {}) {
