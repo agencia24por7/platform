@@ -350,3 +350,64 @@ test('a ferramenta de agendamento só aceita chamada dos dois fluxos de conversa
   assert.equal(atendimento.settings.callerPolicy, undefined)
   assert.equal(chat.settings.callerPolicy, undefined)
 })
+
+function normalizarWhatsapp(corpo, envelope = 'body') {
+  const { atendimento } = gerar()
+  const codigo = no(atendimento, 'Normalizar').parameters.jsCode
+  const executar = new Function('$input', codigo)
+  const entrada = envelope === 'body' ? { body: corpo } : corpo
+  return executar({ first: () => ({ json: entrada }) })[0].json
+}
+
+function mensagemOmni({ tipo = 'TEXT', texto = 'oi', minha = false, grupo = false, evento = 'ReceivedCallback' } = {}) {
+  return {
+    message: {
+      _id: '01A25DB69E487820976AF59D011ED254',
+      metadata: { from_me: minha, middleware: 'Z_API_WHATSAPP' },
+      sender: { identifier: '558199141277', name: 'Ana' },
+      recipient: { identifier: '558192944339', name: '' },
+      contents: [{
+        type: tipo,
+        message: texto,
+        external_information: { webhook_type: evento, from_me: minha, status: 'RECEIVED' },
+        internal_information: grupo ? { group_id: '120363430845284251-group', group_name: 'Grupo' } : { chat_lid: '1@lid' },
+      }],
+    },
+  }
+}
+
+test('WhatsApp: mensagem de texto no formato padrão do Omni vira conversa do lead', () => {
+  const ok = normalizarWhatsapp(mensagemOmni({ texto: ' oi ' }))
+  assert.equal(ok.ignorar, false)
+  assert.equal(ok.telefone, '558199141277')
+  assert.equal(ok.mensagem, 'oi')
+  assert.equal(ok.message_id, '01A25DB69E487820976AF59D011ED254')
+  assert.equal(ok.nome, 'Ana')
+})
+
+test('WhatsApp: formato padrão do Omni ignora o que não é conversa do lead', () => {
+  assert.equal(normalizarWhatsapp(mensagemOmni({ minha: true })).ignorar, true)
+  assert.equal(normalizarWhatsapp(mensagemOmni({ grupo: true })).ignorar, true)
+  assert.equal(normalizarWhatsapp(mensagemOmni({ evento: 'MessageStatusCallback' })).ignorar, true)
+  assert.equal(normalizarWhatsapp(mensagemOmni({ texto: '   ' })).ignorar, true)
+  assert.equal(normalizarWhatsapp({ message: { contents: [] } }).ignorar, true)
+  assert.equal(normalizarWhatsapp({ status: 'DELIVERED', ids: ['1'] }).ignorar, true)
+})
+
+test('WhatsApp: áudio e imagem sem legenda pedem que o lead escreva', () => {
+  const audio = normalizarWhatsapp(mensagemOmni({ tipo: 'AUDIO', texto: '' }))
+  assert.equal(audio.ignorar, false)
+  assert.ok(audio.mensagem.includes('um áudio'))
+  const imagem = normalizarWhatsapp(mensagemOmni({ tipo: 'IMAGE', texto: 'olha isso' }))
+  assert.equal(imagem.mensagem, 'olha isso')
+})
+
+test('WhatsApp: o formato clássico da Z-API continua aceito', () => {
+  const classico = { type: 'ReceivedCallback', phone: '558199141277', messageId: 'ABC', text: { message: 'oi' }, senderName: 'Ana' }
+  const ok = normalizarWhatsapp(classico)
+  assert.equal(ok.ignorar, false)
+  assert.equal(ok.telefone, '558199141277')
+  assert.equal(normalizarWhatsapp({ ...classico, fromMe: true }).ignorar, true)
+  assert.equal(normalizarWhatsapp({ ...classico, isGroup: true }).ignorar, true)
+  assert.equal(normalizarWhatsapp({ ...classico, type: 'MessageStatusCallback' }).ignorar, true)
+})

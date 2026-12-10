@@ -21,4 +21,4 @@ Só informa o que está na base; o que não está vai para o especialista. Nunca
 
 ## Antes de ativar
 
-Definir o `canalId` do Omni, cadastrar o webhook no Omni com a chave `X-API-Key` e testar uma conversa real.
+Definir o `canalId` do Omni, cadastrar o webhook no Omni com a chave `X-API-Key` (mesmo valor da credencial de entrada) e testar uma conversa real. O fluxo lê o formato padrão do Omni e o clássico da Z-API (ADR 0096).
