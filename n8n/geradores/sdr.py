@@ -269,15 +269,25 @@ SCHEMA = json.dumps({
 }, ensure_ascii=False)
 
 JS_NORMALIZAR = """const b = $input.first().json.body || $input.first().json;
-const textoDigitado = b.text && b.text.message ? String(b.text.message).trim() : '';
-const midia = b.audio ? 'um áudio' : b.image ? 'uma imagem' : b.video ? 'um vídeo' : b.document ? 'um documento' : '';
+const omni = b.message && Array.isArray(b.message.contents) ? b.message : null;
+const conteudo = omni ? (omni.contents[0] || {}) : {};
+const interno = conteudo.internal_information || {};
+const tipoEvento = omni ? (conteudo.external_information || {}).webhook_type : b.type;
+const legenda = omni && typeof conteudo.message === 'string' ? conteudo.message.trim() : '';
+const textoDigitado = omni ? legenda : (b.text && b.text.message ? String(b.text.message).trim() : '');
+const tipoMidia = omni ? ({ AUDIO: 'um áudio', IMAGE: 'uma imagem', VIDEO: 'um vídeo', STICKER: 'uma figurinha' })[conteudo.type] : '';
+const midia = omni ? (tipoMidia || '') : b.audio ? 'um áudio' : b.image ? 'uma imagem' : b.video ? 'um vídeo' : b.document ? 'um documento' : '';
 const texto = textoDigitado || (midia ? '[O lead enviou ' + midia + ', que você não consegue abrir. Responda de forma simpática pedindo que ele escreva a mensagem em texto.]' : '');
-const telefone = String(b.phone || '').replace(/\\D/g, '');
-const messageId = String(b.messageId || '');
-const ignorar = b.fromMe === true || b.isGroup === true || b.isNewsletter === true || b.broadcast === true
-  || b.type !== 'ReceivedCallback' || !texto || telefone.length < 10 || !messageId;
+const remetente = omni ? (omni.sender || {}) : {};
+const telefone = String(omni ? remetente.identifier : b.phone || '').replace(/\\D/g, '');
+const messageId = String(omni ? omni._id : b.messageId || '');
+const minha = omni ? (omni.metadata || {}).from_me === true : b.fromMe === true;
+const grupo = omni ? Boolean(interno.group_id || interno.group_name) : b.isGroup === true;
+const ignorar = minha || grupo || b.isNewsletter === true || b.broadcast === true
+  || tipoEvento !== 'ReceivedCallback' || !texto || telefone.length < 10 || !messageId;
+const nome = omni ? remetente.name : (b.senderName || b.chatName);
 return [{ json: {
-  ignorar, telefone, nome: String(b.senderName || b.chatName || '').slice(0, 80),
+  ignorar, telefone, nome: String(nome || '').slice(0, 80),
   mensagem: texto.slice(0, 2000), message_id: messageId, recebido_em: new Date().toISOString()
 } }];"""
 
