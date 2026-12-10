@@ -5,6 +5,7 @@ Acompanha o merge `dev` → `main`. Sem Terraform, sem migração e sem corte de
 ## O que entra
 
 - O nó "Normalizar" do fluxo `24/7 · SDR · Atendimento (WhatsApp)` passa a ler o formato padrão do Omni e continua aceitando o formato clássico da Z-API (ADR 0096). Antes, toda mensagem do WhatsApp era descartada em silêncio.
+- O `Normalizar` passa a ler o corpo pelo nó do webhook: o `Config` entre os dois devolvia só o `canalId`, e por isso o SDR do WhatsApp ficava mudo mesmo com o formato certo.
 - Só `n8n/workflows/agencia/sdr-atendimento.json` muda, gerado por `n8n/geradores/sdr.py`.
 
 ## Alvo e precondição

@@ -268,7 +268,8 @@ SCHEMA = json.dumps({
     'required': ['resposta', 'estagio'],
 }, ensure_ascii=False)
 
-JS_NORMALIZAR = """const b = $input.first().json.body || $input.first().json;
+JS_NORMALIZAR = """const entrada = $('WhatsApp (Omni)').first().json;
+const b = entrada.body || entrada;
 const omni = b.message && Array.isArray(b.message.contents) ? b.message : null;
 const conteudo = omni ? (omni.contents[0] || {}) : {};
 const interno = conteudo.internal_information || {};
