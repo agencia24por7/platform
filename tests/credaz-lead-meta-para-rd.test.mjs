@@ -25,6 +25,13 @@ test('quem não é titular ou está com a conta atrasada chega marcado no nome d
   assert.equal(resultado.body.deal.name, 'João Lima · Crédito na conta de energia (Celpe) · CLT · ⚠ não é titular da conta · ⚠ conta de luz atrasada');
 });
 
+test('a conciliação de hora em hora também busca os leads do formulário de luz qualificado', () => {
+  const conciliacao = JSON.parse(readFileSync('n8n/workflows/clientes/credaz/conciliacao-leads.json', 'utf8'));
+  const lista = conciliacao.nodes.find((item) => item.name === 'Formulários de lead').parameters.jsCode;
+  const formularios = new Function(lista)().map((item) => item.json.form_id);
+  assert.deepEqual(formularios, ['2394588564644506', '1100619493022566', '1480850270150176']);
+});
+
 test('o formulário antigo, com a pergunta de produto, continua igual', () => {
   const resultado = montar({ produto: 'consignado_inss', nome_completo: 'Ana Reis', telefone: '81999990000' });
   assert.equal(resultado.produtoId, '6afe1dcd60a635001dd87b0d');

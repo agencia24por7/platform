@@ -22,6 +22,7 @@ Pela API, a Meta não permite encerrar o formulário conforme a resposta: não h
 
 ## Consequências
 
-- Só `lead-meta-para-rd.json` muda. O deploy aplica o fluxo pelo manifesto (ADR 0053).
+- Mudam `lead-meta-para-rd.json` e a lista fixa de formulários de `conciliacao-leads.json`, que passa a incluir o 1480850270150176. Sem isso, um lead do formulário novo perdido pelo webhook nunca seria recuperado. O deploy aplica os fluxos pelo manifesto (ADR 0053).
+- Todo formulário novo da Credaz precisa entrar nessa lista da conciliação.
 - Até o deploy, o lead do formulário novo chega ao RD sem produto e só com o nome. As respostas continuam na Meta e podem ser relidas pelo id do lead.
 - O teste `tests/credaz-lead-meta-para-rd.test.mjs` fixa os três casos: qualificado, com alertas e formulário antigo.
