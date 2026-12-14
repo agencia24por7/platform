@@ -38,3 +38,27 @@ test('o formulário antigo, com a pergunta de produto, continua igual', () => {
   assert.equal(resultado.qualificado, true);
   assert.equal(resultado.body.deal.name, 'Ana Reis · Consignado INSS');
 });
+
+const CAMPO_TITULAR = '6b1f40b03dd703001d2c9477';
+const CAMPO_CONTA_EM_DIA = '6b1f40b003070f001f73605d';
+const CAMPO_OCUPACAO = '6b1f40b1f634d8001dc4d3a5';
+const camposDe = (resultado) => Object.fromEntries(resultado.body.deal.deal_custom_fields.map((campo) => [campo.custom_field_id, campo.value]));
+
+test('as respostas do formulário de luz preenchem os campos da negociação', () => {
+  const casos = [
+    [{ titular_conta: 'sim', conta_em_dia: 'em_dia', ocupacao: 'aposentado' }, ['Sim', 'Em dia', 'Aposentado ou pensionista']],
+    [{ titular_conta: 'nao', conta_em_dia: 'atrasada', ocupacao: 'clt' }, ['Não', 'Atrasada', 'CLT']],
+    [{ titular_conta: 'sim', conta_em_dia: 'em_dia', ocupacao: 'servidor' }, ['Sim', 'Em dia', 'Servidor público']],
+    [{ titular_conta: 'sim', conta_em_dia: 'em_dia', ocupacao: 'autonomo' }, ['Sim', 'Em dia', 'Autônomo ou informal']],
+    [{ titular_conta: 'sim', conta_em_dia: 'em_dia', ocupacao: 'sem_renda' }, ['Sim', 'Em dia', 'Sem renda fixa']]
+  ];
+  for (const [respostas, esperado] of casos) {
+    const campos = camposDe(montar({ ...respostas, nome_completo: 'Maria Souza', telefone: '81999990000' }));
+    assert.deepEqual([campos[CAMPO_TITULAR], campos[CAMPO_CONTA_EM_DIA], campos[CAMPO_OCUPACAO]], esperado);
+  }
+});
+
+test('o formulário antigo não envia os campos do formulário de luz', () => {
+  const campos = camposDe(montar({ produto: 'consignado_inss', nome_completo: 'Ana Reis', telefone: '81999990000' }));
+  assert.deepEqual(Object.keys(campos), ['6afe21ef2fbf58001fcfc746', '6afe22183d2fa7001f66c56c', '6afe222b525dfe001d864664']);
+});
