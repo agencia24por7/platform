@@ -68,3 +68,49 @@ test('só a execução com a reserva mais antiga envia; a concorrente e o reenvi
   assert.equal(rodarComparacao('901', [{ id: 7, status_http: 'migrado:memoria do n8n antigo' }, { id: 50, status_http: 'reservado:901' }]).primeiro, false);
   assert.equal(rodarComparacao('902', []).primeiro, false);
 });
+
+const LUZ = { id: '6afe1e2214058c001fa1b07c', nome: 'Crédito na conta de energia (Celpe)' };
+const CARTAO = { id: '6afe1e378558d70022a630d7', nome: 'Empréstimo no cartão de crédito' };
+
+function montarVenda({ liberado = null, valor = null, produto = null, vinculados = [] }) {
+  const negociacao = {
+    id: '6b1c00000000000000000001',
+    name: 'Cliente',
+    win: true,
+    closed_at: '2026-12-14T12:03:00-03:00',
+    deal_stage: { name: 'Aprovado' },
+    deal_source: { _id: '6afe1e7f7d2654001dbc1dc1' },
+    deal_products: vinculados.map((id) => ({ product_id: id })),
+    deal_custom_fields: [
+      { custom_field_id: '6afe225670678a001d492675', value: liberado },
+      { custom_field_id: '6b0e135c8b0bd0001f99d933', value: valor },
+      { custom_field_id: '6b0e13444cba98001f6f0ffd', value: produto }
+    ]
+  };
+  const preparo = { dealId: negociacao.id, telefone: '5581999990000', ph: 'a', externo: 'b' };
+  const codigo = new Function('$', '$json', no('Montar evento da Meta').parameters.jsCode);
+  return codigo(() => ({ first: () => ({ json: negociacao }) }), preparo).json;
+}
+const valorEnviado = (venda) => montarVenda(venda).body.data[0].custom_data.value;
+
+test('a venda preenchida em "Valor" e "Produto", sem produto vinculado, é enviada com a comissão certa', () => {
+  const saida = montarVenda({ valor: '1700', produto: [LUZ.nome] });
+  assert.equal(saida.enviar, true);
+  assert.equal(saida.body.data[0].event_name, 'Purchase');
+  assert.equal(saida.body.data[0].custom_data.currency, 'BRL');
+  assert.equal(saida.body.data[0].custom_data.value, 161.5);
+});
+
+test('"Valor liberado" e o produto vinculado têm prioridade sobre "Valor" e "Produto"', () => {
+  assert.equal(valorEnviado({ liberado: '1000', valor: '1700', produto: [LUZ.nome], vinculados: [CARTAO.id] }), 30);
+});
+
+test('a venda sem nenhum valor continua sem envio e a venda sem produto sai com valor zero', () => {
+  assert.deepEqual([montarVenda({ produto: [LUZ.nome] }).enviar, montarVenda({ produto: [LUZ.nome] }).motivo], [false, 'venda_sem_valor_liberado']);
+  assert.equal(valorEnviado({ valor: '1700' }), 0);
+});
+
+test('toda opção com comissão do campo "Produto" do RD é reconhecida pelo nome', () => {
+  const esperado = { 'Antecipação FGTS': 200, 'Consignado CLT': 30, 'Consignado INSS': 75, [LUZ.nome]: 95, 'Empréstimo Bolsa Família': 100, [CARTAO.nome]: 30, 'Empréstimo pessoal': 0 };
+  for (const [nome, valor] of Object.entries(esperado)) assert.equal(valorEnviado({ valor: '1000', produto: [nome] }), valor, nome);
+});
