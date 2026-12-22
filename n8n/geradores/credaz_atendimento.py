@@ -1055,6 +1055,15 @@ const outraOpcaoMostrada = (pzs, prazo, t) => {
   if (prazosCitados.some((n) => n !== prazo)) return true;
   return pzs.some(([pz, parc]) => pz !== prazo && (temNumero(String(pz))(limpo) || temValor(parc)(limpo)));
 };
+const paraNumero = (t) => Number(String(t).replace(/\./g, '').replace(',', '.'));
+const igual = (a, b) => Math.abs(Number(a) - Number(b)) < 0.005;
+const ofertaInequivoca = (t, valor, prazo, parcela, parcelasAceitas) => {
+  const limpo = semAcento(t);
+  const reaisCitados = [...limpo.matchAll(/r\$\s*(\d[\d.]*(,\d{1,2})?)/g)].map((m) => paraNumero(m[1]));
+  const pares = [...limpo.matchAll(/(\d+)\s*(x|vezes|parcelas)\s*(de\s*)?r\$\s*(\d[\d.]*(,\d{1,2})?)/g)].map((m) => [Number(m[1]), paraNumero(m[4])]);
+  return reaisCitados.every((v) => igual(v, valor) || parcelasAceitas.some((pc) => igual(v, pc)))
+    && pares.every(([n, v]) => n !== prazo || igual(v, parcela));
+};
 const confirmado = (regra, exigeNoMostrado, aceita, prazoEscolhido) => {
   if (!Number.isFinite(prazoEscolhido) || prazoEscolhido <= 0) return { casou: false, registro: null };
   const c = $('Confirmação do lead').isExecuted ? $('Confirmação do lead').first().json || {} : {};
@@ -1176,9 +1185,11 @@ switch (e.acao) {
     if (est.sel && est.sel.ok === true && est.sel.v === est.sim.v && est.sel.pz === prazo) return recusa('Essa oferta já foi confirmada. Siga para os documentos.');
     const aceiteOferta = confirmado('a última mensagem enviada ao lead mostrou valor, prazo e parcela desta oferta, e a resposta do lead foi o próprio prazo (ou só um sim curto quando nenhum outro prazo ou parcela foi citado), e as mensagens anteriores dele desde então são só saudação ou concordância',
       [temValor(est.sim.v), temPar(prazo, opcao[1])],
-      (r, mostrado) => r.curta && r.numeros.every((n) => n === prazo) && (r.numeros.includes(prazo) || (r.sim && !outraOpcaoMostrada(est.sim.pz, prazo, mostrado))),
+      (r, mostrado) => r.curta && r.numeros.every((n) => n === prazo) && (r.numeros.includes(prazo)
+        ? ofertaInequivoca(mostrado, est.sim.v, prazo, opcao[1], est.sim.pz.map(([, pc]) => pc))
+        : r.sim && !outraOpcaoMostrada(est.sim.pz, prazo, mostrado) && ofertaInequivoca(mostrado, est.sim.v, prazo, opcao[1], [opcao[1]])),
       prazo);
-    if (!aceiteOferta.casou) return recusa(`Antes de selecionar, mostre ao lead ${reais(est.sim.v)} em ${prazo}x de ${reais(opcao[1])} e espere a resposta. A resposta dele precisa dizer o prazo escolhido (ou ser só um sim se você mostrou uma única opção); pergunta, ressalva ou outro prazo não valem.`);
+    if (!aceiteOferta.casou) return recusa(`Antes de selecionar, mostre ao lead ${reais(est.sim.v)} em ${prazo}x de ${reais(opcao[1])} e espere a resposta. Não cite outro valor de empréstimo na mesma mensagem. A resposta dele precisa dizer o prazo escolhido (ou ser só um sim se você mostrou uma única opção); pergunta, ressalva ou outro prazo não valem.`);
     const leitura = dataIso(e.data_leitura);
     const uc = so(e.unidade_consumidora);
     const dados = [];
@@ -1221,8 +1232,9 @@ switch (e.acao) {
     if (est.sim && (est.sel.v !== est.sim.v || !est.sim.pz.some(([pz, parc]) => pz === est.sel.pz && parc === est.sel.parc))) return recusa('O valor mudou depois da oferta escolhida. Refaça simular_oferta e selecionar_oferta antes de finalizar.');
     if (est.proc && est.proc.acao === 'finalizar_proposta') return recusa('A proposta já foi enviada e está em processamento. Aguarde a mensagem automática.');
     const aceiteResumo = confirmado('a última mensagem enviada ao lead mostrou valor, prazo e parcela da oferta escolhida, e a última resposta dele foi um sim ou confirmo explícito, sem pergunta nem ressalva',
-      [temValor(est.sel.v), temPar(est.sel.pz, est.sel.parc)], (r) => r.curta && r.simForte && r.numeros.length === 0, Number(est.sel.pz));
-    if (!aceiteResumo.casou) return recusa(`Antes de finalizar, mostre ao lead o resumo com ${reais(est.sel.v)} em ${est.sel.pz}x de ${reais(est.sel.parc)} e os dados principais, e peça que ele responda só "sim" para confirmar.`);
+      [temValor(est.sel.v), temPar(est.sel.pz, est.sel.parc)], (r, mostrado) => r.curta && r.simForte && r.numeros.length === 0 && !outraOpcaoMostrada((est.sim && est.sim.pz) || [], Number(est.sel.pz), mostrado)
+        && ofertaInequivoca(mostrado, est.sel.v, Number(est.sel.pz), est.sel.parc, [est.sel.parc]), Number(est.sel.pz));
+    if (!aceiteResumo.casou) return recusa(`Antes de finalizar, mostre ao lead o resumo com ${reais(est.sel.v)} em ${est.sel.pz}x de ${reais(est.sel.parc)} e os dados principais, sem citar outros prazos ou valores em reais, e peça que ele responda só "sim" para confirmar.`);
     const obrigatorios = (Array.isArray(est.docsReq) && est.docsReq.length ? est.docsReq.filter((d) => d.obrig).map((d) => d.id) : [1, 30]);
     const enviados = (Array.isArray(est.docs) ? est.docs : []).map((d) => d.id);
     const faltaDoc = obrigatorios.filter((id) => !enviados.includes(id));
