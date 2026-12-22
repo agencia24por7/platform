@@ -643,6 +643,14 @@ test('aceite no código: selecionar e finalizar só com o sim do lead à oferta 
   assert.equal(sel('sim', UMA, ['não quero essa']).ok, false, 'ressalva numa mensagem anterior sem resposta derruba o aceite')
   assert.equal(sel('20x', MOSTRADO, ['24x']).ok, false, 'outro prazo numa mensagem anterior derruba o aceite')
   assert.equal(sel('sim', UMA, ['oi', 'tudo bem']).chamar, true)
+  assert.equal(sel('sim', UMA, ['Bom dia!']).chamar, true)
+  for (const antes of ['quero cancelar', 'mudei de ideia', 'estou pensando', 'vou trocar', 'deixa eu verificar', 'minha conta é 12345', 'aguarda']) {
+    assert.equal(sel('sim', UMA, [antes]).ok, false, antes)
+  }
+  assert.equal(sel('cancelado', UMA).ok, false)
+  assert.equal(sel('sim', 'Fica R$ 1.800,00 em 20x de R$ 279,40, ou em 24 vezes se preferir.').ok, false, 'outra opção com outra redação')
+  assert.equal(sel('sim', 'Fica R$ 1.800,00 em 20x de R$ 279,40 (ou parcelas de R$ 270,57).').ok, false, 'outra parcela citada')
+  assert.equal(sel('20x', 'Fica R$ 1.800,00 em 20x de R$ 279,40, ou em 24 vezes se preferir.').chamar, true, 'dizendo o prazo, passa')
   assert.deepEqual(sel('sim', UMA, ['oi']).confirmacao.respostas_sem_resposta, ['oi', 'sim'])
   assert.equal(sel('sim', 'Para R$ 1.800,00: 20x ou 24x, parcela de R$ 279,40').ok, false, 'prazo e parcela precisam aparecer juntos')
   assert.equal(sel('20 vezes', MOSTRADO).chamar, true)
@@ -670,6 +678,9 @@ test('aceite no código: selecionar e finalizar só com o sim do lead à oferta 
   assert.ok(fin('sim?', RESUMO).mensagem.includes('resumo'))
   assert.ok(fin('sim', RESUMO.replace(' de R$ 279,40', '')).mensagem.includes('resumo'), 'o resumo precisa ter a parcela')
   assert.ok(fin('sim', RESUMO, ['qual a taxa?']).mensagem.includes('resumo'), 'pergunta anterior sem resposta derruba o aceite')
+  assert.ok(fin('sim', RESUMO, ['24x']).mensagem.includes('resumo'), 'outro prazo antes do sim derruba o aceite')
+  assert.ok(fin('sim', RESUMO, ['cancelei o cartão']).mensagem.includes('resumo'))
+  assert.ok(!fin('sim', RESUMO, ['oi']).mensagem.includes('resumo'))
   const sql = no(fluxos.ferramentas, 'Confirmação do lead').parameters.query
   assert.ok(sql.includes("envio_com_erro") && sql.includes('json_agg(coalesce(m.texto'), 'todas as respostas sem resposta e só mensagem entregue')
 })

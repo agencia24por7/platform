@@ -59,8 +59,8 @@ Uma revisão completa dos 8 fluxos da Credaz foi conferida contra a documentaç�
    - **Aceite conferido no código:** `selecionar_oferta` e `finalizar_proposta` leem a última mensagem enviada ao lead e todas as mensagens dele depois dela.
      - Uma mensagem que falhou no envio não conta como mostrada.
      - A mensagem mostrada precisa ter o valor e o par prazo e parcela ("20x de R$ 279,40") exatos da oferta (da simulação vigente, para selecionar; da oferta escolhida, para finalizar). Uma oferta simulada depois daquela mensagem tem outros números e não passa.
-     - A última resposta precisa ser curta (até 60 caracteres), sem pergunta, sem ressalva ("não", "mas", "antes", "qual", "mais", "menos", "outra"…) e sem nada além de palavras de concordância. As mensagens anteriores, ainda sem resposta, não podem ter pergunta, ressalva nem outro prazo. Todas ficam no registro do aceite.
-       - Para selecionar, a resposta precisa dizer o prazo ("20x"). Um "sim" sozinho só vale quando a mensagem mostrou uma única opção. Outro número recusa.
+     - A última resposta precisa ser curta (até 60 caracteres), sem pergunta, sem ressalva ("não", "mas", "antes", "qual", "mais", "menos", "outra"…) e sem nada além de palavras de concordância. Palavras de ressalva valem em qualquer flexão ("cancelar", "mudei", "pensando"). As mensagens anteriores, ainda sem resposta, só podem ser saudação ou concordância curta com o mesmo prazo; qualquer outra coisa recusa. Todas ficam no registro do aceite.
+       - Para selecionar, a resposta precisa dizer o prazo ("20x"). Um "sim" sozinho só vale quando a mensagem não citou nenhum outro prazo nem outra parcela da simulação, em qualquer redação. Outro número recusa.
        - Para finalizar, só "sim", "confirmo", "aceito", "correto" ou "pode seguir/enviar", sem números.
      - Se a regra não for cumprida, a ferramenta recusa e pede ao agente que mostre a oferta e espere. Se ela for cumprida, o aceite é gravado com o texto mostrado, a resposta e a regra aplicada.
    - **Finalizar exige:**
