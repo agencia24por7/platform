@@ -1061,16 +1061,19 @@ const ofertaInequivoca = (t, valor, prazo, parcela, parcelasAceitas, prazosDaSim
   const limpo = semAcento(t);
   const reaisCitados = [...limpo.matchAll(/r\$\s*(\d[\d.]*(,\d{1,2})?)/g)].map((m) => paraNumero(m[1]));
   const pares = [...limpo.matchAll(/(\d+)\s*(x|vezes|parcelas)\s*(de\s*)?r\$\s*(\d[\d.]*(,\d{1,2})?)/g)].map((m) => [Number(m[1]), paraNumero(m[4])]);
-  const semReais = limpo.replace(/r\$\s*\d[\d.]*(,\d{1,2})?/g, ' ');
-  const explicado = semReais
-    .replace(/\d+([.,]\d+)?\s*%/g, ' ')
-    .replace(/\d{1,2}\/\d{1,2}(\/\d{2,4})?/g, ' ')
-    .replace(/\d+(?=\s*(x|vezes|parcelas|meses|prestacoes|mensais)(?![a-z]))/g, (n) => (prazosDaSimulacao.includes(Number(n)) ? ' ' : n));
-  const numeroSobrando = (explicado.match(/\d[\d.,]*/g) || []).some((n) => Number(n.replace(/[.,]/g, '')) >= 100);
-  const prazoForaDaSimulacao = (explicado.match(/\d+(?=\s*(x|vezes|parcelas|meses|prestacoes|mensais)(?![a-z]))/g) || []).length > 0;
-  const valorPorExtenso = /(^|[^a-z])(cem|cento|duzent|trezent|quatrocent|quinhent|seiscent|setecent|oitocent|novecent|mil|milhao|milhoes|reais|real|conto|contos|k)([^a-z]|$)/.test(explicado);
+  const semReais = limpo.replace(/r\$\s*\d[\d.]*(,\d{1,2})?/g, '§');
   const numeroDepoisDoPrazo = /(x|vezes|parcelas?|prestac[a-z]*|mensais|mensal|por mes)\s*(de|por|a|com)?\s*\d/.test(semReais);
-  const dinheiroSemPrefixo = numeroSobrando || prazoForaDaSimulacao || valorPorExtenso || numeroDepoisDoPrazo;
+  const explicado = semReais
+    .replace(/\*{2,}\d{1,4}/g, '¤')
+    .replace(/\d+([.,]\d+)?\s*%/g, '¤')
+    .replace(/\d{1,2}\/\d{1,2}(\/\d{2,4})?/g, '¤')
+    .replace(/\d{1,2}\s*[ªº°]/g, '¤')
+    .replace(/(^|[^a-z])dia\s+\d{1,2}(?!\d)/g, '$1¤')
+    .replace(/\d{1,3}\s*dias(?![a-z])/g, '¤')
+    .replace(/\d+(?=\s*(x|vezes|parcelas|meses|prestacoes|mensais)(?![a-z]))/g, (n) => (prazosDaSimulacao.includes(Number(n)) ? '¤' : n));
+  const numeroSobrando = /\d/.test(explicado);
+  const valorPorExtenso = /(^|[^a-z])(cem|cento|duzent|trezent|quatrocent|quinhent|seiscent|setecent|oitocent|novecent|mil|milhao|milhoes|reais|real|conto|contos|k)([^a-z]|$)/.test(explicado);
+  const dinheiroSemPrefixo = numeroSobrando || valorPorExtenso || numeroDepoisDoPrazo;
   return !dinheiroSemPrefixo && reaisCitados.some((v) => igual(v, valor)) && reaisCitados.some((v) => igual(v, parcela))
     && reaisCitados.every((v) => igual(v, valor) || parcelasAceitas.some((pc) => igual(v, pc)))
     && pares.every(([n, v]) => n !== prazo || igual(v, parcela));
