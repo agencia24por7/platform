@@ -342,6 +342,7 @@ class Fluxo:
                  {'name': 'Accept', 'value': 'application/json'}]},
              'options': {'timeout': 30000, 'response': {'response': {'fullResponse': True, 'neverError': True}}}}
         if corpo_expr:
+            p['headerParameters']['parameters'].append({'name': 'Content-Type', 'value': 'application/json'})
             p.update({'sendBody': True, 'specifyBody': 'json', 'jsonBody': '={{ ' + corpo_expr + ' }}'})
         return self.no(nome, 'n8n-nodes-base.httpRequest', 4.2, p, onError='continueRegularOutput')
 
@@ -1612,8 +1613,17 @@ const pedido = {};
 for (const [k, v] of Object.entries(e)) if (v !== '' && v != null && !['telefone', 'acao'].includes(k)) pedido[k] = ABERTOS.includes(k) ? mascararTexto(v) : '***' + String(v).slice(-2);
 const estado = (i && i.estado) || p.estado || s.estado || {};
 const oferta = estado.sel ? { valor: estado.sel.v, prazo: estado.sel.pz, parcela: estado.sel.parc, texto: textoDaOferta(estado) } : null;
+function erroDaFinanceira(c) {
+  if (!c || Number(c.statusCode || 0) < 400) return null;
+  const b = c.body;
+  if (b && typeof b === 'object') {
+    const partes = [...(Array.isArray(b.errors) ? b.errors : b.errors && typeof b.errors === 'object' ? Object.entries(b.errors).map(([k, v]) => k + ': ' + [].concat(v).join(', ')) : []), b.title, b.detail, b.message].filter(Boolean);
+    return mascararTexto(partes.map(String).join(' | ').slice(0, 500)) || null;
+  }
+  return b ? mascararTexto(String(b).slice(0, 500)) : null;
+}
 const conteudo = { acao: e.acao, pedido, chamou_financeira: Boolean(chamada), http: chamada ? Number(chamada.statusCode || 0) : null, metodo: p.metodo || '', caminho: p.caminho || '',
-  ok: r.ok === true, resposta_ao_agente: r.mensagem, processo: i ? i.processo || '' : '', situacao_operacao: i ? i.situacaoOperacao || '' : '' };
+  ok: r.ok === true, resposta_ao_agente: r.mensagem, erro_financeira: erroDaFinanceira(chamada), processo: i ? i.processo || '' : '', situacao_operacao: i ? i.situacaoOperacao || '' : '' };
 const aceite = ['selecionar_oferta', 'finalizar_proposta'].includes(e.acao) && Boolean(chamada) && i && i.ok === true && p.confirmacao
   ? { acao: e.acao, oferta, mensagem_do_lead_id: e.mensagem_id || '', ...p.confirmacao } : null;
 return [{ json: { conteudo, aceite, proposta: String(estado.p || ''), dealId: String(s.dealId || '') } }];"""

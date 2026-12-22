@@ -873,3 +873,19 @@ test('transbordo: só quando o lead pede uma pessoa; tarefa diz o motivo e ningu
   const codigo = no(fluxos.atendimento, 'Tarefa para o time').parameters.jsCode
   assert.ok(codigo.includes('falha técnica') && codigo.includes('o lead pediu uma pessoa'))
 })
+
+test('CFZ: chamada com corpo manda Content-Type JSON explícito e o erro da financeira vai mascarado para a auditoria', () => {
+  for (const nome of ['CFZ · chamada', 'CFZ · cidades']) {
+    const cabecalhos = no(fluxos.ferramentas, nome).parameters.headerParameters.parameters
+    assert.ok(cabecalhos.some((h) => h.name === 'Content-Type' && h.value === 'application/json'), nome)
+  }
+  assert.ok(!no(fluxos.ferramentas, 'CFZ · situação atual').parameters.headerParameters.parameters.some((h) => h.name === 'Content-Type'))
+  const registrar = (chamada) => rodar(fluxos.ferramentas, 'Registro da ferramenta', { 'Pedido do agente': { acao: 'criar_pre_analise', telefone: TEL, cpf: '52998224725' },
+    Resposta: { ok: false, mensagem: 'A financeira recusou: erro 415.' }, Planejar: { metodo: 'POST', caminho: 'propostas/pre-analise' },
+    Interpretar: { ok: false, estado: {} }, 'CFZ · chamada': chamada, Estado: {} })[0].json.conteudo
+  const problema = registrar({ statusCode: 415, body: { title: 'Unsupported Media Type', status: 415 } })
+  assert.equal(problema.http, 415)
+  assert.equal(problema.erro_financeira, 'Unsupported Media Type')
+  assert.match(registrar({ statusCode: 400, body: { success: false, errors: ['CPF 52998224725 inválido'] } }).erro_financeira, /^CPF (?!52998224725)/)
+  assert.equal(registrar({ statusCode: 202, body: { success: true } }).erro_financeira, null)
+})
