@@ -834,3 +834,17 @@ test('trava de promessa: número do lead só passa como eco de simulação, nunc
   bloqueia('Vou simular R$ 2.000,00 e dá pra pegar mais.', 'quero 2 mil')
   passa('Mande 2 fotos: frente e verso do RG. O vencimento é 18/12/2026, dia 18, em 12x.', 'ok')
 })
+
+test('SQL: parâmetro que pode vir vazio só é convertido via nullif, porque o n8n injeta o valor como literal e o Postgres converte antes do CASE/WHERE', () => {
+  for (const [nomeFluxo, fluxo] of Object.entries(fluxos)) {
+    for (const n of fluxo.nodes.filter((x) => typeof x.parameters?.query === 'string')) {
+      const q = n.parameters.query
+      for (const [, num] of q.matchAll(/(?<!nullif\()\$(\d+)::(?!text\b)[a-z]+/g)) {
+        const podeVirVazio = new RegExp('\\$' + num + "\\s*(=|<>)\\s*''").test(q)
+        assert.ok(!podeVirVazio, nomeFluxo + ' · ' + n.name + ': $' + num + " é comparado com '' e convertido sem nullif")
+      }
+    }
+  }
+  assert.match(no(fluxos.atendimento, 'Guardar cópia da pausa').parameters.query, /to_timestamp\(nullif\(\$2, ''\)::bigint/)
+  assert.match(no(fluxos.atendimento, 'Guardar histórico em cache').parameters.query, /nullif\(\$2, ''\)::jsonb/)
+})
