@@ -607,7 +607,7 @@ test('auditoria: schema credaz só de inclusão, cada fala, ferramenta e aceite 
   assert.equal(fluxos.atendimento.connections['Mensagem nova?'].main[0][0].node, 'Auditar mensagem do lead')
   assert.ok(no(fluxos.atendimento, 'Auditar resposta').parameters.options.queryReplacement.includes('models/'))
   const plano = planejar('selecionar_oferta', UC, OFERTA, { situacao: situacaoCfz('Seleção Oferta'),
-    confirmacao: { respostas: JSON.stringify(['sim, pode ser 20x']), mostrado: JSON.stringify(['R$ 1.800,00 em 20x de R$ 279,40, ok? Instalação 0000166003']) } })
+    confirmacao: { respostas: JSON.stringify(['sim, pode ser 20x']), mostrado: JSON.stringify(['R$ 1.800,00 em 20x de R$ 279,40, ok? Instalação ***03']) } })
   assert.equal(plano.confirmacao.confirmacao_conferida, true)
   const reg = rodar(fluxos.ferramentas, 'Registro da ferramenta', {
     'Pedido do agente': { acao: 'selecionar_oferta', telefone: TEL, mensagem_id: 'M9', cpf: '52998224725', conta: '123456', nascimento: '10/07/1980', nome_mae: 'Ana Souza', email: 'a@b.com', prazo: '20' },
@@ -654,7 +654,7 @@ test('aceite no código: selecionar e finalizar só com o sim do lead à oferta 
   assert.equal(sel('20x', 'Para R$ 1.800,00: 20x de R$ 279,40. Para R$ 2.000,00: 20x de R$ 310,00.').ok, false, 'outra oferta com o mesmo prazo')
   assert.equal(sel('sim', 'R$ 1.800,00 em 20x de R$ 279,40, ou R$ 2.000,00 também em 20x.').ok, false, 'outro valor de empréstimo')
   assert.equal(sel('20x', MOSTRADO).chamar, true, 'várias opções do mesmo valor, com o prazo dito, passa')
-  for (const outra of ['ou 2.000 em 20x de 310,00', 'ou 20x de 310,00', 'ou 2 mil reais em 20x', 'ou 2000 reais', 'ou 20 vezes de 310']) {
+  for (const outra of ['ou 2.000 em 20x de 310,00', 'ou 20x de 310,00', 'ou 2 mil reais em 20x', 'ou 2000 reais', 'ou 20 vezes de 310', 'ou 2000 em 20x', 'ou 20x por 310', 'ou dois mil em 20x', 'ou cento e dez por mês', 'ou 18x']) {
     assert.equal(sel('20x', 'Para R$ 1.800,00: 20x de R$ 279,40, ' + outra + '.').ok, false, outra)
   }
   assert.equal(sel('20x', 'Para 1.800,00: 20x de R$ 279,40.').ok, false, 'valor sem R$ não vale')
