@@ -806,7 +806,7 @@ CAMPOS_FERRAMENTA = {
     'nascimento': 'Data de nascimento no formato DD/MM/AAAA',
     'cidade': 'Cidade, escrita com acentos (ex.: Gravatá)',
     'uf': 'Sigla do estado (ex.: PE)',
-    'cep': 'CEP, só números',
+    'cep': 'CEP, só números, exatamente como o lead escreveu. Nunca invente nem use um CEP genérico da cidade: deixe vazio se o lead não informou',
     'ocupacao': 'Ocupação: aposentado, pensionista, clt, servidor, autonomo, liberal, empresario ou outros. Vazio se o CONTEXTO já tiver a ocupação',
     'valor': 'Valor em reais que o lead quer, só o número (ex.: 1800)',
     'prazo': 'Quantidade de parcelas escolhida, só o número (ex.: 20)',
@@ -1620,7 +1620,7 @@ function erroDaFinanceira(c, estado) {
   const partes = [...(Array.isArray(b.errors) ? b.errors : b.errors && typeof b.errors === 'object' ? Object.entries(b.errors).map(([k, v]) => k + ': ' + [].concat(v).join(', ')) : []), b.title, b.detail, b.message].filter(Boolean);
   const sigilosos = [...Object.entries(e).filter(([k]) => !ABERTOS.includes(k) && !['acao'].includes(k)).map(([, v]) => v), estado && estado.nome]
     .map((v) => String(v == null ? '' : v).trim()).filter((v) => v.length >= 3).sort((x, y) => y.length - x.length);
-  let texto = partes.map(String).join(' | ');
+  let texto = partes.length ? partes.map(String).join(' | ') : JSON.stringify(b);
   for (const v of sigilosos) texto = texto.split(v).join('***');
   return mascararTexto(texto).slice(0, 500) || null;
 }
