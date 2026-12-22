@@ -607,7 +607,7 @@ test('auditoria: schema credaz só de inclusão, cada fala, ferramenta e aceite 
   assert.equal(fluxos.atendimento.connections['Mensagem nova?'].main[0][0].node, 'Auditar mensagem do lead')
   assert.ok(no(fluxos.atendimento, 'Auditar resposta').parameters.options.queryReplacement.includes('models/'))
   const plano = planejar('selecionar_oferta', UC, OFERTA, { situacao: situacaoCfz('Seleção Oferta'),
-    confirmacao: { respostas: JSON.stringify(['sim, pode ser 20x']), mostrado: JSON.stringify(['R$ 1.800,00 em 20x de R$ 279,40, ok? Instalação ***03']) } })
+    confirmacao: { respostas: JSON.stringify(['sim, pode ser 20x']), mostrado: JSON.stringify(['R$ 1.800,00 em 20x de R$ 279,40, ok?']) } })
   assert.equal(plano.confirmacao.confirmacao_conferida, true)
   const reg = rodar(fluxos.ferramentas, 'Registro da ferramenta', {
     'Pedido do agente': { acao: 'selecionar_oferta', telefone: TEL, mensagem_id: 'M9', cpf: '52998224725', conta: '123456', nascimento: '10/07/1980', nome_mae: 'Ana Souza', email: 'a@b.com', prazo: '20' },
@@ -621,7 +621,7 @@ test('auditoria: schema credaz só de inclusão, cada fala, ferramenta e aceite 
   assert.equal(reg.conteudo.pedido.email, '***om')
   assert.equal(reg.completo, undefined)
   assert.equal(reg.aceite.resposta_do_lead, 'sim, pode ser 20x')
-  assert.equal(reg.aceite.mostrado_ao_lead, 'R$ 1.800,00 em 20x de R$ 279,40, ok? Instalação ***03')
+  assert.equal(reg.aceite.mostrado_ao_lead, 'R$ 1.800,00 em 20x de R$ 279,40, ok?')
   assert.equal(reg.aceite.confirmacao_conferida, true)
   assert.equal(reg.aceite.oferta.prazo, 20)
   assert.equal(rodar(fluxos.ferramentas, 'Registro da ferramenta', { 'Pedido do agente': { acao: 'selecionar_oferta', telefone: TEL }, Resposta: { ok: true }, Planejar: { metodo: 'PUT' },
@@ -655,8 +655,8 @@ test('aceite no código: selecionar e finalizar só com o sim do lead à oferta 
   assert.equal(sel('sim', 'R$ 1.800,00 em 20x de R$ 279,40, ou R$ 2.000,00 também em 20x.').ok, false, 'outro valor de empréstimo')
   assert.equal(sel('20x', MOSTRADO).chamar, true, 'várias opções do mesmo valor, com o prazo dito, passa')
   assert.equal(sel('20x', 'Para R$ 1.800,00:\n20x de R$ 279,40\n24x de R$ 270,57').chamar, true, 'opções em linhas separadas')
-  assert.equal(sel('sim', 'R$ 1.800,00 em 20x de R$ 279,40. A 1ª parcela vence dia 10, em até 30 dias. Instalação ***03. Pode ser?').chamar, true, 'contextos permitidos')
-  for (const outra of ['ou 2.000 em 20x de 310,00', 'ou 20x de 310,00', 'ou 2 mil reais em 20x', 'ou 2000 reais', 'ou 20 vezes de 310', 'ou 2000 em 20x', 'ou 20x por 310', 'ou dois mil em 20x', 'ou cento e dez por mês', 'ou 18x', 'ou 20x de 90', 'ou 24 parcelas de 95', 'ou 20x por 99', 'ou 24x a 80', 'ou 20x, cada uma 90', 'ou 20x = 90', 'ou 20x: 90', 'ou 20x (90)', 'ou **2000** em 20x', 'ou 20x de **310**', 'ou ***90***', 'ou ***90 em 20x', 'ou valor ***00']) {
+  assert.equal(sel('sim', 'R$ 1.800,00 em 20x de R$ 279,40. A 1ª parcela vence dia 10, em até 30 dias. Pode ser?').chamar, true, 'contextos permitidos')
+  for (const outra of ['ou 2.000 em 20x de 310,00', 'ou 20x de 310,00', 'ou 2 mil reais em 20x', 'ou 2000 reais', 'ou 20 vezes de 310', 'ou 2000 em 20x', 'ou 20x por 310', 'ou dois mil em 20x', 'ou cento e dez por mês', 'ou 18x', 'ou 20x de 90', 'ou 24 parcelas de 95', 'ou 20x por 99', 'ou 24x a 80', 'ou 20x, cada uma 90', 'ou 20x = 90', 'ou 20x: 90', 'ou 20x (90)', 'ou **2000** em 20x', 'ou 20x de **310**', 'ou ***90***', 'ou ***90 em 20x', 'ou valor ***00', 'ou proposta 20.000 em 20x', 'instalação 0000166003', 'proposta ***00 em 20x']) {
     assert.equal(sel('20x', 'Para R$ 1.800,00: 20x de R$ 279,40, ' + outra + '.').ok, false, outra)
   }
   assert.equal(sel('20x', 'Para 1.800,00: 20x de R$ 279,40.').ok, false, 'valor sem R$ não vale')
@@ -696,6 +696,9 @@ test('aceite no código: selecionar e finalizar só com o sim do lead à oferta 
   assert.ok(!fin('sim', RESUMO, ['oi']).mensagem.includes('resumo'))
   const sql = no(fluxos.ferramentas, 'Confirmação do lead').parameters.query
   assert.ok(sql.includes("envio_com_erro") && sql.includes('json_agg(coalesce(m.texto'), 'todas as respostas sem resposta e só mensagem entregue')
+  assert.ok(sql.includes('from credaz.wa_saidas s') && !sql.includes("conteudo->'partes'"), 'confere o texto enviado, não o mascarado da auditoria')
+  assert.equal(fluxos.atendimento.connections['Auditar resposta'].main[0][0].node, 'Guardar resposta enviada')
+  assert.ok(no(fluxos.retorno, 'Limpar dados antigos').parameters.query.includes('credaz.wa_saidas'))
 })
 
 test('máscara da auditoria: some CPF, conta, nascimento e e-mail; valores em reais e prazos ficam', () => {

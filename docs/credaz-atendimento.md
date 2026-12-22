@@ -99,7 +99,7 @@ select ocorrido_em, conteudo from credaz.auditoria where tipo = 'aceite' and pro
 select count(*) from credaz.auditoria a join credaz.auditoria b on b.id = (select max(id) from credaz.auditoria where id < a.id) where a.hash_anterior is distinct from b.hash;
 ```
 
-Na auditoria, números com 5 dígitos ou mais, datas de nascimento e e-mails aparecem mascarados. O texto original da mensagem do lead fica só em `credaz.wa_mensagens`, por 30 dias.
+Na auditoria, números com 5 dígitos ou mais, datas de nascimento e e-mails aparecem mascarados. O texto original fica só em `credaz.wa_mensagens` (lead) e `credaz.wa_saidas` (respostas enviadas), por 30 dias.
 
 A última consulta confere o encadeamento: o resultado deve ser 0. A retenção é de 5 anos (provisório, a confirmar com o jurídico). Mensagens e arquivos têm retenção de 30 dias, eventos de 90 dias e a fila "conferir" de 48 horas.
 

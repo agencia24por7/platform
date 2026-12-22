@@ -57,7 +57,7 @@ PRODUTO_ENERGIA = '6afe1e2214058c001fa1b07c'
 
 MODELO = 'models/gemini-3.1-flash-lite'
 RETENCAO_AUDITORIA = '5 years'
-VERSAO_ESQUEMA = 2
+VERSAO_ESQUEMA = 3
 JS_MASCARAR = r"""const mascararTexto = (t) => String(t == null ? '' : t)
   .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '[e-mail]')
   .replace(/\b\d{1,2}[\/.-]\d{1,2}[\/.-](19\d{2}|200\d|201\d)\b/g, '[data]')
@@ -81,6 +81,7 @@ begin
   end loop;
   create table if not exists credaz.wa_mensagens (message_id text primary key, telefone text not null, recebido_em timestamptz not null default now());
   alter table credaz.wa_mensagens add column if not exists texto text;
+  create table if not exists credaz.wa_saidas (auditoria_id bigint primary key, telefone text not null, partes jsonb not null, envio_com_erro boolean not null default false, enviado_em timestamptz not null default now());
   create table if not exists credaz.wa_pausa (telefone text primary key, ate timestamptz not null, motivo text);
   create table if not exists credaz.wa_pausa_crm (telefone text primary key, ate timestamptz, atualizado_em timestamptz not null default now());
   create table if not exists credaz.wa_midias (message_id text primary key, telefone text not null, url text not null, mime text, recebido_em timestamptz not null default now(), enviada_em timestamptz, documento_id int);
@@ -397,7 +398,7 @@ for (const c of lista) if (c && c.label) ids[c.label] = String(c._id || c.id || 
 return [{ json: ids }];"""
 
 SQL_AUDITORIA = ("insert into credaz.auditoria (telefone, deal_id, proposta_id, tipo, conteudo, conteudo_sha256, message_id, execucao, fluxo, prompt_versao, modelo) "
-                 "values ($1, nullif($2, ''), nullif($3, ''), $4, $5::jsonb, encode(sha256(convert_to($6, 'UTF8')), 'hex'), nullif($7, ''), $8, $9, nullif($10, ''), nullif($11, ''))")
+                 "values ($1, nullif($2, ''), nullif($3, ''), $4, $5::jsonb, encode(sha256(convert_to($6, 'UTF8')), 'hex'), nullif($7, ''), $8, $9, nullif($10, ''), nullif($11, '')) returning id")
 
 
 def auditar(F, nome, tipo, telefone, conteudo, completo=None, deal='""', proposta='""', mensagem='""', prompt=False, **extra):
@@ -900,7 +901,11 @@ def gerar_atendimento():
     A.ligar(agente, conting, 1)
     A.ligar(preparar, resultado)
     A.ligar(conting, resultado)
-    A.cadeia(resultado, enviar, aud_out, humano_q)
+    saida_bruta = A.sql('Guardar resposta enviada',
+                        "insert into credaz.wa_saidas (auditoria_id, telefone, partes, envio_com_erro) values ($1::bigint, $2, $3::jsonb, $4::boolean) on conflict (auditoria_id) do nothing",
+                        '[$("Auditar resposta").first().json.id, $("Resultado").first().json.telefone, JSON.stringify($("Resultado").all().map((i) => i.json.resposta)), '
+                        'String($("Responder no WhatsApp").all().some((i) => Boolean(i.json.error)))]', executeOnce=True)
+    A.cadeia(resultado, enviar, aud_out, saida_bruta, humano_q)
     A.ligar(humano_q, tarefa, 0)
     A.ligar(humano_q, liberar, 1)
     A.cadeia(tarefa, criar_tarefa_q)
@@ -1064,7 +1069,6 @@ const ofertaInequivoca = (t, valor, prazo, parcela, parcelasAceitas, prazosDaSim
   const semReais = limpo.replace(/r\$\s*\d[\d.]*(,\d{1,2})?/g, '§');
   const numeroDepoisDoPrazo = /(x|vezes|parcelas?|prestac[a-z]*|mensais|mensal|por mes)\s*(de|por|a|com)?\s*\d/.test(semReais);
   const explicado = semReais
-    .replace(/(^|[^a-z])(instalacao|unidade consumidora|uc|cpf|rg|conta|agencia|cep|telefone|whatsapp|celular|documento|protocolo|proposta)\s*(n[o°º]\.?|numero)?\s*[:#]?\s*\*{3}\d{2}(?![\d*]|[.,]\d)/g, '$1$2 ¤')
     .replace(/\d+([.,]\d+)?\s*%/g, '¤')
     .replace(/\d{1,2}\/\d{1,2}(\/\d{2,4})?/g, '¤')
     .replace(/\d{1,2}\s*[ªº°]/g, '¤')
@@ -1203,7 +1207,7 @@ switch (e.acao) {
         ? ofertaInequivoca(mostrado, est.sim.v, prazo, opcao[1], est.sim.pz.map(([, pc]) => pc), est.sim.pz.map(([pz]) => pz))
         : r.sim && !outraOpcaoMostrada(est.sim.pz, prazo, mostrado) && ofertaInequivoca(mostrado, est.sim.v, prazo, opcao[1], [opcao[1]], [prazo])),
       prazo);
-    if (!aceiteOferta.casou) return recusa(`Antes de selecionar, mostre ao lead ${reais(est.sim.v)} em ${prazo}x de ${reais(opcao[1])} e espere a resposta. Escreva valor e parcela com R$ e não cite outro valor em dinheiro na mesma mensagem. A resposta dele precisa dizer o prazo escolhido (ou ser só um sim se você mostrou uma única opção); pergunta, ressalva ou outro prazo não valem.`);
+    if (!aceiteOferta.casou) return recusa(`Antes de selecionar, mostre ao lead ${reais(est.sim.v)} em ${prazo}x de ${reais(opcao[1])} e espere a resposta. Escreva valor e parcela com R$ e não cite nenhum outro número na mesma mensagem (nem instalação, documento ou outro valor). A resposta dele precisa dizer o prazo escolhido (ou ser só um sim se você mostrou uma única opção); pergunta, ressalva ou outro prazo não valem.`);
     const leitura = dataIso(e.data_leitura);
     const uc = so(e.unidade_consumidora);
     const dados = [];
@@ -1248,7 +1252,7 @@ switch (e.acao) {
     const aceiteResumo = confirmado('a última mensagem enviada ao lead mostrou valor, prazo e parcela da oferta escolhida, e a última resposta dele foi um sim ou confirmo explícito, sem pergunta nem ressalva',
       [temValor(est.sel.v), temPar(est.sel.pz, est.sel.parc)], (r, mostrado) => r.curta && r.simForte && r.numeros.length === 0 && !outraOpcaoMostrada((est.sim && est.sim.pz) || [], Number(est.sel.pz), mostrado)
         && ofertaInequivoca(mostrado, est.sel.v, Number(est.sel.pz), est.sel.parc, [est.sel.parc], [Number(est.sel.pz)]), Number(est.sel.pz));
-    if (!aceiteResumo.casou) return recusa(`Antes de finalizar, mostre ao lead o resumo com ${reais(est.sel.v)} em ${est.sel.pz}x de ${reais(est.sel.parc)} e os dados principais, com valor e parcela escritos com R$, sem citar outros prazos ou valores em dinheiro, e peça que ele responda só "sim" para confirmar.`);
+    if (!aceiteResumo.casou) return recusa(`Antes de finalizar, mostre ao lead o resumo com ${reais(est.sel.v)} em ${est.sel.pz}x de ${reais(est.sel.parc)} e os dados principais, com valor e parcela escritos com R$, sem nenhum outro número (nem instalação, documento ou outro prazo), e peça que ele responda só "sim" para confirmar.`);
     const obrigatorios = (Array.isArray(est.docsReq) && est.docsReq.length ? est.docsReq.filter((d) => d.obrig).map((d) => d.id) : [1, 30]);
     const enviados = (Array.isArray(est.docs) ? est.docs : []).map((d) => d.id);
     const faltaDoc = obrigatorios.filter((id) => !enviados.includes(id));
@@ -1498,8 +1502,8 @@ def gerar_ferramentas():
                         "select coalesce((select json_agg(coalesce(m.texto, a.conteudo->>'texto', '') order by a.id)::text from credaz.auditoria a "
                         "left join credaz.wa_mensagens m on m.message_id = a.message_id where a.telefone = $1 and a.tipo = 'entrada' and a.ocorrido_em > now() - interval '1 day' "
                         "and a.id > coalesce((select max(id) from credaz.auditoria where telefone = $1 and tipo = 'saida'), 0)), '[]') as respostas, "
-                        "coalesce((select case when coalesce(conteudo->>'envio_com_erro', 'false') = 'false' then conteudo->'partes' else '[]'::jsonb end "
-                        "from credaz.auditoria where telefone = $1 and tipo = 'saida' and ocorrido_em > now() - interval '1 day' order by id desc limit 1), '[]'::jsonb)::text as mostrado",
+                        "coalesce((select case when s.envio_com_erro then '[]'::jsonb else s.partes end from credaz.wa_saidas s "
+                        "where s.auditoria_id = (select max(id) from credaz.auditoria where telefone = $1 and tipo = 'saida' and ocorrido_em > now() - interval '1 day')), '[]'::jsonb)::text as mostrado",
                         '[' + TEL + ']', executeOnce=True)
     B.cadeia(entrada, cfg, tabelas, confirmacao)
     variantes, contato = rd_busca_contato(B, 'RD', TEL)
@@ -1921,6 +1925,7 @@ def gerar_retorno():
     tabelas2 = C.sql('Garantir tabelas (relógio)', DDL, linha=600)
     limpar = C.sql('Limpar dados antigos',
                    "delete from credaz.wa_mensagens where recebido_em < now() - interval '30 days'; "
+                   "delete from credaz.wa_saidas where enviado_em < now() - interval '30 days'; "
                    "delete from credaz.wa_midias where recebido_em < now() - interval '30 days'; "
                    "delete from credaz.cfz_eventos where recebido_em < now() - interval '90 days'; "
                    "delete from credaz.wa_pausa where ate < now(); "
