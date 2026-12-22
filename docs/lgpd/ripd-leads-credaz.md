@@ -93,7 +93,7 @@ Retenção no RD Station: definida pela Credaz.
 | Falha da automação perdendo leads | Média | Médio | Conciliação horária e alerta de falha por e-mail | Baixo |
 | Vazamento da conversa ou de documentos | Baixa | Alto | Auditoria mascarada; texto original por 30 dias; fotos não guardadas; banco só na VM, sem acesso público | Baixo |
 | Contratação sem o aceite do lead | Baixa | Alto | Aceite conferido em código contra o texto realmente enviado; registro do aceite na auditoria | Baixo |
-| Agente prometendo crédito ou induzido por mensagem maliciosa | Média | Alto | Trava em código em toda resposta antes do envio: promessa ("garantido", "aprovação certa", "sem consulta", "liberado"), aprovação não confirmada pela Crefaz ou valor que a Crefaz não informou bloqueia a mensagem e passa o atendimento a uma pessoa; mensagem do lead isolada das instruções; oferta só com pré-análise aprovada; situação relida na Crefaz antes de escrever | Muito baixo |
+| Agente prometendo crédito ou induzido por mensagem maliciosa | Média | Alto | Agente instruído e aviso por código de que quem avalia e decide é a Crefaz, repetido em toda mensagem com valor; trava em código em toda resposta antes do envio: promessa ("garantido", "aprovação certa", "sem consulta", "liberado", "vai dar certo"), aprovação não confirmada pela Crefaz ou valor que a Crefaz não informou bloqueia a mensagem e passa o atendimento a uma pessoa; mensagem do lead isolada das instruções; oferta só com pré-análise aprovada; situação relida na Crefaz antes de escrever | Muito baixo |
 | Proposta em nome de outra pessoa (fraude de identidade) | Média | Alto | Validação de identidade com reconhecimento facial, antifraude e validação de documentos e contato feitos pela Crefaz; titularidade e nome completo exigidos; conta bancária no nome do lead | Baixo |
 | Dados da conversa no fornecedor do modelo (Google Gemini) | Certa | Médio | Só a conversa e o contexto necessários; uso para treino a confirmar nos termos do fornecedor (plano de ação, item 9); cláusulas-padrão | **Avaliar pela Credaz** |
 | Resultado de crédito no RD Station | Certa | Médio | Campos `CFZ - …` só no card da negociação; acesso definido pela Credaz | **Avaliar pela Credaz** |
@@ -120,7 +120,9 @@ ir para produção.
 7. Auditoria: 5 anos (prazo de prescrição do Código de Defesa do Consumidor, art. 27), dados mascarados. Consulta
    só pelo encarregado da Credaz e por uma pessoa designada da Agência, sob pedido registrado.
 8. Aviso na primeira resposta: aprovado o texto atual ("assistente virtual da Credaz, um robô", finalidade dos dados
-   pela LGPD e opção de falar com uma pessoa).
+   pela LGPD, quem analisa, aprova e define as condições é a Crefaz e o agente não decide nada, opção de falar com
+   uma pessoa). Toda mensagem com valor leva, por código, a frase de que quem decide é a Crefaz e de que os valores
+   não garantem a aprovação.
 9. Gemini: usar só a API paga, cujos termos não usam os dados para treino; confirmar por escrito antes da produção.
 10. Identidade, antifraude, reconhecimento facial e liberação: confirmar com a Crefaz, por escrito, que ficam com ela
     e que a Agência não recebe biometria.

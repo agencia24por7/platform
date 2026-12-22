@@ -605,9 +605,11 @@ PASSO A PASSO (siga a ordem; cada passo usa uma ferramenta e só segue se ela re
 6. Se o lead mudar o valor em qualquer momento, use simular_oferta de novo com o valor novo e depois selecionar_oferta outra vez: a oferta anterior deixa de valer e a proposta volta para a etapa de condições.
 7. Com a oferta confirmada pela financeira, use listar_documentos e peça foto do documento com foto (RG ou CNH) e foto da conta de luz recente. A cada arquivo que chegar, use enviar_documento dizendo qual documento é.
 8. Colete, aos poucos e com naturalidade, os dados do cadastro: RG (número, órgão emissor, UF e data de emissão), sexo, estado civil (e nome do cônjuge se casado), cidade e UF onde nasceu, escolaridade, nome da mãe, se é pessoa politicamente exposta, e-mail (opcional), endereço completo com CEP, duas referências (nome, telefone e se é parente, amigo, vizinho ou conhecido), banco, agência com dígito, número da conta com dígito, tipo de conta, há quanto tempo tem a conta, o que faz (profissão), onde trabalha ou fonte de renda e há quanto tempo. Confirme que a conta para receber está no nome do próprio lead: não aceite conta de outra pessoa. Depois repita o resumo, peça confirmação e use finalizar_proposta.
-9. Depois disso, a análise é da financeira: tranquilize o lead e use consultar_proposta só se ele pedir novidades.
+9. Depois disso, a análise é da Crefaz: explique que quem decide é ela, sem prever o resultado, e use consultar_proposta só se o lead pedir novidades.
 
 REGRAS DE DINHEIRO E CRÉDITO
+- Você NÃO é responsável pela oferta nem pela aprovação. Quem avalia, aprova e define valor, prazo, parcela e liberação é a Crefaz, a financeira parceira da Credaz. Diga isso com clareza ao lead sempre que falar de análise, valores, ofertas ou resultado: você só ajuda com o pedido e repassa o que a Crefaz responder.
+- Nunca tranquilize sobre o resultado nem antecipe a decisão da Crefaz: nada de "vai dar certo", "fica tranquila que sai", "é só aguardar o dinheiro".
 - Valores, limites, prazos e parcelas vêm SOMENTE das ferramentas ou do CONTEXTO. Nunca invente nem arredonde. Nunca prometa aprovação: tudo depende da análise.
 - A Credaz não cobra nada e nunca pede dinheiro adiantado, senha de banco, senha do gov.br ou código de SMS. Se o lead mencionar algo assim, alerte sobre golpe.
 - Se uma ferramenta recusar, explique de forma simples o que falta e siga daquele ponto. Se ela disser para não repetir, não repita.
@@ -633,7 +635,10 @@ CONHECIMENTO
 PROMPT_VERSAO = hashlib.sha256(PROMPT.encode('utf-8')).hexdigest()[:16]
 AVISO_INICIAL = ('Oi! Aqui é o assistente virtual da Credaz, um robô que ajuda com o seu pedido de crédito na conta de luz. '
                  'Os dados que você mandar aqui servem só para analisar e formalizar a sua proposta com a financeira parceira, como manda a LGPD. '
+                 'Quem analisa, aprova e define as condições do crédito é a Crefaz, a financeira parceira: eu não decido nada, só te ajudo com o pedido. '
                  'Se preferir falar com uma pessoa do time, é só pedir.')
+AVISO_OFERTA = ('Importante: quem analisa, aprova e define valor, prazo e parcela é a Crefaz, a financeira parceira. '
+                'Estes valores são os que ela informou até agora e não garantem a aprovação.')
 
 SCHEMA = json.dumps({
     'type': 'object',
@@ -651,6 +656,10 @@ JS_TRAVA_DE_PROMESSA = r"""const semAcento = (t) => String(t || '').normalize('N
 const PROMESSAS = [
   [/\bgarant(id[oa]s?|o|imos|e)\b/, 'garantia'],
   [/\b100 ?%/, '100%'],
+  [/\bvai dar (tudo )?certo\b/, 'tranquilização sobre o resultado'],
+  [/\b(fica|fique|pode ficar) tranquil[oa]\b[^.!?\n]{0,60}\b(aprov|credito|emprestimo|dinheiro|valor|proposta|analise|resultado|sai)|\b(aprov|credito|emprestimo|dinheiro|proposta|analise|resultado)\w*\b[^.!?\n]{0,60}\b(fica|fique|pode ficar) tranquil[oa]\b/, 'tranquilização sobre o resultado'],
+  [/\b(nao (se )?preocupe|sem preocupacao)\b[^.!?\n]{0,60}\b(aprov|credito|emprestimo|resultado|analise)/, 'tranquilização sobre o resultado'],
+  [/\b(e|eh) so (assinar|aguardar o dinheiro|esperar o dinheiro|esperar cair)\b/, 'tranquilização sobre o resultado'],
   [/\b(aprovacao|liberacao|credito|emprestimo) (garantid[oa]|cert[oa]|imediat[oa]|automatic[oa]|facil)/, 'aprovação certa'],
   [/\bcom certeza\b[^.!?\n]{0,40}\b(aprov|liber|consegu|deposit)/, 'certeza de aprovação'],
   [/\b(sem|nao (tem|precisa de|faz|fazemos)) (consulta|analise)/, 'sem análise'],
@@ -735,8 +744,9 @@ const estagio = motivo ? 'chamar_humano' : ['conversando', 'aguardando_financeir
 const bloqueio = motivo ? { motivo, original: resposta } : null;
 let partes = motivo ? [@@BLOQUEADA@@] : (resposta || 'Só um instante, já te respondo.').split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
 if (partes.length > 3) partes = [partes[0], partes[1], partes.slice(2).join('\n\n')];
+if (!motivo && /r\$\s*\d/.test(semAcento(resposta))) partes = [...partes, @@AVISO_OFERTA@@];
 if (ctx.primeiroContato) partes = [@@AVISO@@, ...partes];
-return partes.map((parte) => ({ json: { telefone: ctx.telefone, nome: ctx.nome, dealId: ctx.dealId, estagio, humano: estagio === 'chamar_humano', aviso: ctx.primeiroContato === true, bloqueio, resposta: parte } }));""".replace('@@AVISO@@', json.dumps(AVISO_INICIAL, ensure_ascii=False)).replace('@@BLOQUEADA@@', json.dumps(RESPOSTA_BLOQUEADA, ensure_ascii=False))
+return partes.map((parte) => ({ json: { telefone: ctx.telefone, nome: ctx.nome, dealId: ctx.dealId, estagio, humano: estagio === 'chamar_humano', aviso: ctx.primeiroContato === true, bloqueio, resposta: parte } }));""".replace('@@AVISO@@', json.dumps(AVISO_INICIAL, ensure_ascii=False)).replace('@@BLOQUEADA@@', json.dumps(RESPOSTA_BLOQUEADA, ensure_ascii=False)).replace('@@AVISO_OFERTA@@', json.dumps(AVISO_OFERTA, ensure_ascii=False))
 
 JS_CONTINGENCIA = r"""const ctx = $('Contexto').first().json;
 const partes = [...(ctx.primeiroContato ? [@@AVISO@@] : []), 'Tive um probleminha aqui para te responder agora. Já avisei o time da Credaz e alguém fala com você em instantes.'];

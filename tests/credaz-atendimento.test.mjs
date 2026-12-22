@@ -751,6 +751,10 @@ test('trava de promessa: nenhuma promessa de crédito sai para o lead, só valor
     ['Fica mil e oitocentos reais', { ...BASE, pre: true }],
     ['A parcela sai novecentos reais', { ...BASE, pre: true }],
     ['Seu limite é de dois mil e quinhentos', { ...BASE, pre: true }],
+    ['Fica tranquila que vai dar tudo certo', {}],
+    ['Pode ficar tranquila que o crédito sai', { ...BASE, pre: true }],
+    ['Não se preocupe com a análise, é tranquilo', {}],
+    ['Agora é só aguardar o dinheiro', { ...BASE, pre: true }],
   ]
   for (const [texto, estado] of bloqueadas) {
     const partes = responder(texto, estado)
@@ -775,7 +779,12 @@ test('trava de promessa: nenhuma promessa de crédito sai para o lead, só valor
     assert.equal(partes[0].bloqueio, null, texto)
     assert.equal(partes[0].resposta, texto)
     assert.equal(partes[0].estagio, 'conversando')
+    const mostraValor = texto.includes('R$')
+    assert.equal(partes.length, mostraValor ? 2 : 1, texto)
+    if (mostraValor) assert.ok(partes[1].resposta.includes('Crefaz') && partes[1].resposta.includes('não garantem a aprovação'), texto)
   }
+  const [aviso] = rodar(fluxos.atendimento, 'Preparar resposta', { Contexto: { telefone: TEL, primeiroContato: true, entrada: '' }, 'Agente Credaz': { output: { resposta: 'Oi', estagio: 'conversando' } } }, { estado: {} }).map((i) => i.json)
+  assert.ok(aviso.resposta.includes('Crefaz') && aviso.resposta.includes('eu não decido nada'))
 })
 
 test('trava de promessa: o estado é relido depois do agente e o bloqueio vai mascarado para a auditoria', () => {

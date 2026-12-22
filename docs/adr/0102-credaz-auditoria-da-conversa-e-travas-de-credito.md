@@ -122,6 +122,14 @@ agente`, porque as ferramentas mudam o estado durante a resposta) e bloqueia a m
   eco ("vou simular R$ X pra você", "você pediu R$ X, certo"), com o limite da Crefaz já conhecido e o valor abaixo
   dele.
 
+- tranquiliza sobre o resultado: "vai dar certo", "fica tranquila que o crédito sai", "não se preocupe com a
+  análise", "é só aguardar o dinheiro".
+
+O agente também não se apresenta como quem decide. O prompt diz que ele não é responsável pela oferta nem pela
+aprovação, o aviso inicial (enviado por código) diz que quem analisa, aprova e define as condições é a Crefaz, e
+toda mensagem com valor em reais ganha, por código, uma última parte fixa: quem decide é a Crefaz e os valores não
+garantem a aprovação.
+
 Bloqueada, a mensagem não sai: o lead recebe um texto fixo dizendo que uma pessoa do time vai continuar, o estágio vira
 `chamar_humano` (tarefa e pausa de 24 h) e a auditoria guarda o motivo e a resposta original mascarada.
 
