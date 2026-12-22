@@ -670,6 +670,8 @@ const POR_EXTENSO = [
   /\b(cem|cento|duzent[oa]s|trezent[oa]s|quatrocent[oa]s|quinhent[oa]s|seiscent[oa]s|setecent[oa]s|oitocent[oa]s|novecent[oa]s|mil|milhao|milhoes)\b/,
   new RegExp('\\b' + NUMERAL + '(?:\\s+(?:e\\s+)?' + NUMERAL + ')*\\s+(?:reais|real|contos?|pila)\\b'),
   new RegExp('\\b(?:limite|valor|parcelas?|taxa)\\b(?:\\s+[^\\s.!?,;]+){0,3}?\\s+' + NUMERAL + '\\b'),
+  new RegExp('\\b\\d{1,3}\\s*(?:x|vezes|parcelas?)\\s*(?:de|por)\\s+' + NUMERAL + '\\b'),
+  new RegExp('\\b' + NUMERAL + '(?:\\s+(?:e\\s+)?' + NUMERAL + ')*\\s+(?:por mes|ao mes|mensa)'),
 ];
 const NEGACAO = /\bnao\s+(?:(?:foi|esta|esteve|ainda|ha|tem|temos|ficou|saiu)\s+){0,3}(?:pre-?)?(?:aprovad[oa]s?|aprovou|liberad[oa]s?|depositad[oa]s?)\b/g;
 const PRE_APROVADA = /\bpre-?analise\s+(?:ja\s+)?(?:foi|esta|saiu|ficou)\s+aprovada\b/g;
@@ -718,9 +720,9 @@ function numerosCitados(frase) {
     .replace(/\b\d+\s*[ªº°]/g, ' ')
     .replace(/^\s*\d{1,2}[).]\s/g, ' ');
   for (const m of s.matchAll(new RegExp('(?<![\\d§])' + NUMERO, 'g'))) {
-    const antes = s.slice(Math.max(0, m.index - 20), m.index);
+    const antes = s.slice(Math.max(0, m.index - 60), m.index);
     const depois = s.slice(m.index + m[0].length, m.index + m[0].length + 12);
-    const contexto = /(parcel|taxa|limit|valor|pegar|emprest|credito|saldo|\bpor|\bate)\W*$/.test(antes) || /^\s*(por mes|ao mes|\/mes|mensa)/.test(depois);
+    const contexto = /\b(?:parcel|tax|limit|valor|pegar\b|pega\b|emprest|credit|sald|entrada|total)\w*(?:\s+[^\s.!?,;]+){0,3}\s*$|\b(?:por|ate|de)\s*$/.test(antes) || /^\s*(por mes|ao mes|\/mes|mensa)/.test(depois);
     const valor = numeroBr(m[1]);
     const pequeno = /^\d+$/.test(m[1]) && !/^0\d/.test(m[1]) && valor <= 31 && !contexto;
     achados.push({ valor, pequeno, dinheiro: contexto });

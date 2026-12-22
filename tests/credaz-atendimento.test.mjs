@@ -767,6 +767,11 @@ test('trava de promessa: nenhuma promessa de crédito sai para o lead, só valor
     ['O limite fica em uns dois e pouco', { ...BASE, pre: true }],
     ['Uns quinhentos por mês', { ...BASE, pre: true }],
     ['Total de 000 de entrada', { ...BASE, pre: true }],
+    ['Sua parcela é de 30', { ...BASE, pre: true }],
+    ['O limite é 30', { ...BASE, pre: true }],
+    ['Fica um valor de 25', { ...BASE, pre: true }],
+    ['São 20x de cinquenta', { ...BASE, pre: true }],
+    ['Fica uns cinquenta por mês', { ...BASE, pre: true }],
   ]
   for (const [texto, estado] of bloqueadas) {
     const partes = responder(texto, estado)
