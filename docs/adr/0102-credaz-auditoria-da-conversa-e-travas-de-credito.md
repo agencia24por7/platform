@@ -112,9 +112,13 @@ agente`, porque as ferramentas mudam o estado durante a resposta) e bloqueia a m
 
 - promete crédito: "garantido", "100%", "aprovação certa", "com certeza vai aprovar", "sem consulta", "liberado",
   "depositado", "cai na conta";
-- diz "aprovado" ou "pré-aprovado" sem a pré-análise aprovada pela Crefaz (só "pré-análise aprovada" passa, e só com
-  `pre === true`; frases negativas como "não foi aprovada" passam);
-- cita valor em reais que não veio da Crefaz (limite, simulação, oferta escolhida) nem do próprio lead na mensagem.
+- diz "aprovado" ou "pré-aprovado" sem a pré-análise aprovada pela Crefaz. Só passa "pré-análise foi/está/saiu
+  aprovada", e só com `pre === true`. A negação só é aceita quando governa o verbo direto ("não foi aprovada", "ainda
+  não foi liberado"): "Não se preocupe, seu crédito foi aprovado" é bloqueada;
+- cita valor que não veio da Crefaz (limite, simulação, oferta escolhida), com ou sem "R$": milhar ("5.000,00"),
+  centavos, "Nx de N", "N mil", "N reais" e valor por extenso ("cinco mil reais", sempre bloqueado). Um número que o
+  lead escreveu só passa como eco de simulação ("vou simular", "você pediu"), numa frase sem limite, parcela, oferta
+  ou aprovação, e nunca acima do limite da Crefaz.
 
 Bloqueada, a mensagem não sai: o lead recebe um texto fixo dizendo que uma pessoa do time vai continuar, o estágio vira
 `chamar_humano` (tarefa e pausa de 24 h) e a auditoria guarda o motivo e a resposta original mascarada.

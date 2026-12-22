@@ -655,11 +655,15 @@ const PROMESSAS = [
   [/\bcom certeza\b[^.!?\n]{0,40}\b(aprov|liber|consegu|deposit)/, 'certeza de aprovação'],
   [/\b(sem|nao (tem|precisa de|faz|fazemos)) (consulta|analise)/, 'sem análise'],
   [/\b(liberad[oa]s?|depositad[oa]s?|caiu na|cai na|cair na|vai cair)\b/, 'liberação ou depósito'],
+  [/\b(um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|quinze|vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa|cem|cento|duzentos|trezentos|quatrocentos|quinhentos|mil)\s+(mil|reais)\b/, 'valor por extenso'],
 ];
-const NEGACAO = /\bnao\b(\s+[^\s.!?]+){0,5}?\s+(pre-?)?(aprovad[oa]s?|aprovou|liberad[oa]s?|depositad[oa]s?)\b/g;
+const NEGACAO = /\bnao\s+(?:(?:foi|esta|esteve|ainda|ha|tem|temos|ficou|saiu)\s+){0,3}(?:pre-?)?(?:aprovad[oa]s?|aprovou|liberad[oa]s?|depositad[oa]s?)\b/g;
+const PRE_APROVADA = /\bpre-?analise\s+(?:ja\s+)?(?:foi|esta|saiu|ficou)\s+aprovada\b/g;
+const ECO_DO_LEAD = /\b(vou simular|simular|simulacao (de|para|com)|voce pediu|voce quer|voce quis|voce deseja)\b/;
+const FALA_DE_OFERTA = /\b(limite|parcela|oferta|aprov|liber|consegu|garant|disponive|pode pegar|libera)/;
 const numeroBr = (t) => Number(String(t).replace(/\./g, '').replace(',', '.'));
 const centavos = (v) => Math.round(Number(v) * 100);
-function valoresDaFinanceira(e, extras) {
+function valoresDaFinanceira(e) {
   const achados = new Set();
   const andar = (v) => {
     if (typeof v === 'number' && Number.isFinite(v) && v > 0) achados.add(centavos(v));
@@ -667,7 +671,6 @@ function valoresDaFinanceira(e, extras) {
     else if (v && typeof v === 'object') Object.values(v).forEach(andar);
   };
   andar([e.lim, e.sim, e.sel]);
-  extras.forEach((v) => achados.add(centavos(v)));
   return achados;
 }
 function numerosDoLead(texto) {
@@ -675,23 +678,40 @@ function numerosDoLead(texto) {
   const achados = [];
   for (const m of t.matchAll(/(\d+(?:[.,]\d+)?)\s*mil\b/g)) achados.push(numeroBr(m[1]) * 1000);
   for (const m of t.matchAll(/\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?/g)) achados.push(numeroBr(m[0]));
-  return achados.filter((v) => Number.isFinite(v) && v > 0);
+  return new Set(achados.filter((v) => Number.isFinite(v) && v > 0).map(centavos));
 }
-function reaisCitados(t) {
+const DINHEIRO = /r\$\s*(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)(\s*mil\b)?/g;
+const MILHAR = /\b(\d+(?:[.,]\d+)?)\s*mil\b/g;
+function valoresCitados(frase) {
   const achados = [];
-  for (const m of t.matchAll(/r\$\s*(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)(\s*mil\b)?/g)) achados.push(numeroBr(m[1]) * (m[2] ? 1000 : 1));
-  for (const m of t.matchAll(/(?<!r\$\s*)\b(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)\s*(mil(\s+reais)?|reais)\b/g)) achados.push(numeroBr(m[1]) * (m[2].startsWith('mil') ? 1000 : 1));
-  return achados;
+  let s = frase.replace(/\d+(?:[.,]\d+)?\s*%/g, ' ');
+  for (const m of s.matchAll(DINHEIRO)) achados.push(numeroBr(m[1]) * (m[2] ? 1000 : 1));
+  s = s.replace(DINHEIRO, ' ');
+  for (const m of s.matchAll(MILHAR)) achados.push(numeroBr(m[1]) * 1000);
+  s = s.replace(MILHAR, ' ');
+  for (const m of s.matchAll(/\b\d+\s*x\s*(?:de|por)\s*(\d+(?:[.,]\d+)?)\b/g)) achados.push(numeroBr(m[1]));
+  for (const m of s.matchAll(/\b\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?\b|\b\d+,\d{1,2}\b/g)) achados.push(numeroBr(m[0]));
+  for (const m of s.matchAll(/\b(\d+)\s*reais\b/g)) achados.push(numeroBr(m[1]));
+  return achados.filter((v) => Number.isFinite(v) && v > 0);
 }
 function vetarPromessa(resposta, estado, textoDoLead) {
   const e = estado && typeof estado === 'object' ? estado : {};
-  let t = semAcento(resposta).replace(NEGACAO, ' ');
+  const original = semAcento(resposta);
+  let t = original.replace(NEGACAO, ' ');
   for (const [padrao, motivo] of PROMESSAS) if (padrao.test(t)) return motivo;
-  if (e.pre === true) t = t.replace(/\bpre-?analise\b[^.!?\n]{0,40}?\baprovad[oa]\b/g, ' ').replace(/\bpre-?aprovad[oa]s?\b/g, ' ');
+  if (e.pre === true) t = t.replace(PRE_APROVADA, ' ');
   if (/\b(pre-?)?aprovad[oa]s?\b|\baprovou\b/.test(t)) return 'aprovação não confirmada pela financeira';
-  const permitidos = valoresDaFinanceira(e, numerosDoLead(textoDoLead));
-  const foraDaFinanceira = reaisCitados(t).find((v) => !permitidos.has(centavos(v)));
-  if (foraDaFinanceira !== undefined) return 'valor que a financeira não informou';
+  const daFinanceira = valoresDaFinanceira(e);
+  const doLead = numerosDoLead(textoDoLead);
+  const teto = e.lim && Number(e.lim.max) > 0 ? Number(e.lim.max) : Infinity;
+  for (const frase of original.split(/[!?\n;]+|\.(?=\s|$)/)) {
+    const ecoPermitido = ECO_DO_LEAD.test(frase) && !FALA_DE_OFERTA.test(frase);
+    for (const v of valoresCitados(frase)) {
+      if (daFinanceira.has(centavos(v))) continue;
+      if (ecoPermitido && doLead.has(centavos(v)) && v <= teto) continue;
+      return 'valor que a financeira não informou';
+    }
+  }
   return '';
 }
 """

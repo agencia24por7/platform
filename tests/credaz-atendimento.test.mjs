@@ -740,6 +740,12 @@ test('trava de promessa: nenhuma promessa de crédito sai para o lead, só valor
     ['Sua proposta foi aprovada', { ...BASE, pre: true }],
     ['Consigo R$ 5.000,00 pra você', { ...BASE, pre: true }],
     ['Dá pra pegar uns 4 mil reais', { ...BASE, pre: true }],
+    ['Não se preocupe, seu crédito foi aprovado', {}],
+    ['Sua pré-análise foi aprovada e o seu crédito também foi aprovado', { ...BASE, pre: true }],
+    ['Sua pré-análise e proposta aprovadas!', { ...BASE, pre: true }],
+    ['Você pode pegar 5.000,00 hoje', { ...BASE, pre: true }],
+    ['Fica 20x de 90 por mês', { ...BASE, pre: true }],
+    ['Consigo cinco mil reais pra você', { ...BASE, pre: true }],
   ]
   for (const [texto, estado] of bloqueadas) {
     const partes = responder(texto, estado)
@@ -755,7 +761,8 @@ test('trava de promessa: nenhuma promessa de crédito sai para o lead, só valor
     ['Sua pré-análise foi aprovada! Seu limite é de até R$ 2.500,00, com parcela de até R$ 381,89.', { ...BASE, pre: true }, 'e ai'],
     ['Infelizmente a pré-análise não foi aprovada pela financeira.', { pre: false }, 'e ai'],
     ['Ainda não foi liberado, a financeira está analisando.', { ...BASE, pre: true }, 'ja caiu?'],
-    ['Vou simular R$ 3.000,00 pra você.', BASE, 'quero 3 mil'],
+    ['Vou simular R$ 2.000,00 pra você.', BASE, 'quero 2 mil'],
+    ['Infelizmente sua pré-análise não foi aprovada.', { pre: false }, 'e ai'],
     ['Para R$ 2.000,00: 12x de R$ 230,50 ou 18x de R$ 170,10.', { ...BASE, pre: true, sim: { v: 2000, pz: [[12, 230.5], [18, 170.1]] } }, 'simula 2000'],
   ]
   for (const [texto, estado, lead] of liberadas) {
@@ -774,4 +781,14 @@ test('trava de promessa: o estado é relido depois do agente e o bloqueio vai ma
   assert.equal(r.bloqueio.motivo, 'garantia')
   assert.ok(!r.bloqueio.original.includes('12345678901'))
   assert.ok(no(fluxos.atendimento, 'Auditar resposta').parameters.options.queryReplacement.includes('bloqueio'))
+})
+
+test('trava de promessa: número do lead só passa como eco de simulação, nunca como oferta ou acima do limite', () => {
+  const bloqueia = (texto, lead, estado = { ...BASE, pre: true }) => assert.ok(responder(texto, estado, lead)[0].bloqueio, texto)
+  const passa = (texto, lead, estado = { ...BASE, pre: true }) => assert.equal(responder(texto, estado, lead)[0].bloqueio, null, texto)
+  bloqueia('Seu limite é de 5000 reais.', 'quero 5000')
+  bloqueia('A parcela fica R$ 50,00.', 'quero parcela de 50')
+  bloqueia('Vou simular R$ 3.000,00 pra você.', 'quero 3 mil')
+  passa('Vou simular R$ 2.000,00 pra você.', 'quero 2 mil')
+  passa('Você pediu R$ 1.500,00, certo? Vou simular.', 'pode ser 1500')
 })
