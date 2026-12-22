@@ -654,6 +654,12 @@ test('aceite no código: selecionar e finalizar só com o sim do lead à oferta 
   assert.equal(sel('20x', 'Para R$ 1.800,00: 20x de R$ 279,40. Para R$ 2.000,00: 20x de R$ 310,00.').ok, false, 'outra oferta com o mesmo prazo')
   assert.equal(sel('sim', 'R$ 1.800,00 em 20x de R$ 279,40, ou R$ 2.000,00 também em 20x.').ok, false, 'outro valor de empréstimo')
   assert.equal(sel('20x', MOSTRADO).chamar, true, 'várias opções do mesmo valor, com o prazo dito, passa')
+  for (const outra of ['ou 2.000 em 20x de 310,00', 'ou 20x de 310,00', 'ou 2 mil reais em 20x', 'ou 2000 reais', 'ou 20 vezes de 310']) {
+    assert.equal(sel('20x', 'Para R$ 1.800,00: 20x de R$ 279,40, ' + outra + '.').ok, false, outra)
+  }
+  assert.equal(sel('20x', 'Para 1.800,00: 20x de R$ 279,40.').ok, false, 'valor sem R$ não vale')
+  assert.equal(sel('20x', 'Para R$ 1.800,00: 20x de 279,40.').ok, false, 'parcela sem R$ não vale')
+  assert.equal(sel('sim', 'Para R$ 1.800,00 em 20x de R$ 279,40, taxa de 2,5% ao mês, vencimento 10/01/2027. Pode ser?').chamar, true, 'taxa e data não contam como dinheiro')
   assert.deepEqual(sel('sim', UMA, ['oi']).confirmacao.respostas_sem_resposta, ['oi', 'sim'])
   assert.equal(sel('sim', 'Para R$ 1.800,00: 20x ou 24x, parcela de R$ 279,40').ok, false, 'prazo e parcela precisam aparecer juntos')
   assert.equal(sel('20 vezes', MOSTRADO).chamar, true)

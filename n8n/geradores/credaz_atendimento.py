@@ -1048,7 +1048,7 @@ const temValor = (v) => (t) => {
   return new RegExp('(^|[^\\d,.])' + inteiro + (centavos === '00' ? '([,.]00)?' : '[,.]' + centavos) + '(?!\\d)').test(tirarMilhar(t));
 };
 const parcelaCentavos = (v) => Number(v || 0).toFixed(2).replace('.', ',');
-const temPar = (pz, parc) => (t) => new RegExp('(^|\\D)' + pz + '\\s*(x|vezes|parcelas)\\s*(de\\s*)?(r\\$\\s*)?' + parcelaCentavos(parc).replace(',', '[,.]') + '(?!\\d)', 'i').test(tirarMilhar(t));
+const temPar = (pz, parc) => (t) => new RegExp('(^|\\D)' + pz + '\\s*(x|vezes|parcelas)\\s*(de\\s*)?r\\$\\s*' + parcelaCentavos(parc).replace(',', '[,.]') + '(?!\\d)', 'i').test(tirarMilhar(t));
 const outraOpcaoMostrada = (pzs, prazo, t) => {
   const limpo = tirarMilhar(semAcento(t));
   const prazosCitados = (limpo.match(/\d+(?=\s*(x|vezes|parcelas|meses|mensais|prestacoes)(?![a-z]))/g) || []).map(Number);
@@ -1061,7 +1061,10 @@ const ofertaInequivoca = (t, valor, prazo, parcela, parcelasAceitas) => {
   const limpo = semAcento(t);
   const reaisCitados = [...limpo.matchAll(/r\$\s*(\d[\d.]*(,\d{1,2})?)/g)].map((m) => paraNumero(m[1]));
   const pares = [...limpo.matchAll(/(\d+)\s*(x|vezes|parcelas)\s*(de\s*)?r\$\s*(\d[\d.]*(,\d{1,2})?)/g)].map((m) => [Number(m[1]), paraNumero(m[4])]);
-  return reaisCitados.every((v) => igual(v, valor) || parcelasAceitas.some((pc) => igual(v, pc)))
+  const semReais = limpo.replace(/r\$\s*\d[\d.]*(,\d{1,2})?/g, ' ');
+  const dinheiroSemPrefixo = /\d+,\d{1,2}(?!\d)(?!\s*%)|(^|[^\d])\d{1,3}(\.\d{3})+(?![\d\/])|\d+\s*(reais|real|mil|k|conto|contos)(?![a-z])|(x|vezes|parcelas?|prestac[a-z]*|mensais)\s*(de\s*)?\d/.test(semReais);
+  return !dinheiroSemPrefixo && reaisCitados.some((v) => igual(v, valor)) && reaisCitados.some((v) => igual(v, parcela))
+    && reaisCitados.every((v) => igual(v, valor) || parcelasAceitas.some((pc) => igual(v, pc)))
     && pares.every(([n, v]) => n !== prazo || igual(v, parcela));
 };
 const confirmado = (regra, exigeNoMostrado, aceita, prazoEscolhido) => {
@@ -1189,7 +1192,7 @@ switch (e.acao) {
         ? ofertaInequivoca(mostrado, est.sim.v, prazo, opcao[1], est.sim.pz.map(([, pc]) => pc))
         : r.sim && !outraOpcaoMostrada(est.sim.pz, prazo, mostrado) && ofertaInequivoca(mostrado, est.sim.v, prazo, opcao[1], [opcao[1]])),
       prazo);
-    if (!aceiteOferta.casou) return recusa(`Antes de selecionar, mostre ao lead ${reais(est.sim.v)} em ${prazo}x de ${reais(opcao[1])} e espere a resposta. Não cite outro valor de empréstimo na mesma mensagem. A resposta dele precisa dizer o prazo escolhido (ou ser só um sim se você mostrou uma única opção); pergunta, ressalva ou outro prazo não valem.`);
+    if (!aceiteOferta.casou) return recusa(`Antes de selecionar, mostre ao lead ${reais(est.sim.v)} em ${prazo}x de ${reais(opcao[1])} e espere a resposta. Escreva valor e parcela com R$ e não cite outro valor em dinheiro na mesma mensagem. A resposta dele precisa dizer o prazo escolhido (ou ser só um sim se você mostrou uma única opção); pergunta, ressalva ou outro prazo não valem.`);
     const leitura = dataIso(e.data_leitura);
     const uc = so(e.unidade_consumidora);
     const dados = [];
@@ -1234,7 +1237,7 @@ switch (e.acao) {
     const aceiteResumo = confirmado('a última mensagem enviada ao lead mostrou valor, prazo e parcela da oferta escolhida, e a última resposta dele foi um sim ou confirmo explícito, sem pergunta nem ressalva',
       [temValor(est.sel.v), temPar(est.sel.pz, est.sel.parc)], (r, mostrado) => r.curta && r.simForte && r.numeros.length === 0 && !outraOpcaoMostrada((est.sim && est.sim.pz) || [], Number(est.sel.pz), mostrado)
         && ofertaInequivoca(mostrado, est.sel.v, Number(est.sel.pz), est.sel.parc, [est.sel.parc]), Number(est.sel.pz));
-    if (!aceiteResumo.casou) return recusa(`Antes de finalizar, mostre ao lead o resumo com ${reais(est.sel.v)} em ${est.sel.pz}x de ${reais(est.sel.parc)} e os dados principais, sem citar outros prazos ou valores em reais, e peça que ele responda só "sim" para confirmar.`);
+    if (!aceiteResumo.casou) return recusa(`Antes de finalizar, mostre ao lead o resumo com ${reais(est.sel.v)} em ${est.sel.pz}x de ${reais(est.sel.parc)} e os dados principais, com valor e parcela escritos com R$, sem citar outros prazos ou valores em dinheiro, e peça que ele responda só "sim" para confirmar.`);
     const obrigatorios = (Array.isArray(est.docsReq) && est.docsReq.length ? est.docsReq.filter((d) => d.obrig).map((d) => d.id) : [1, 30]);
     const enviados = (Array.isArray(est.docs) ? est.docs : []).map((d) => d.id);
     const faltaDoc = obrigatorios.filter((id) => !enviados.includes(id));
