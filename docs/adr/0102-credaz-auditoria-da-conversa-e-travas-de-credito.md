@@ -143,6 +143,13 @@ atendimento. Agora o agente só chama o time quando o lead pede uma pessoa expli
 (negociação encerrada ou não encontrada, outro pedido aberto, falha técnica). A tarefa no RD diz se foi pedido do
 lead ou falha técnica, e o texto ao lead promete retorno "no horário de atendimento", não "em instantes".
 
-A trava erra para o lado seguro: uma frase legítima que caia num padrão também é trocada pelo texto fixo. A frequência desses
+A trava erra para o lado seguro: uma frase legítima que caia num padrão também é trocada pelo texto fixo.
+
+Duas travas a mais, de 22/12/2026, depois do teste até a pré-análise:
+
+- **Promessa de ação sem ferramenta.** O agente respondeu "Vou tentar enviar… Só um instante" sem chamar nenhuma ferramenta, e o lead ficou esperando por nada. Agora o nó do agente devolve os passos intermediários. Se a resposta promete uma ação imediata ("vou tentar/enviar/consultar…", "só um instante") e nenhuma ferramenta rodou naquela vez, a resposta é trocada por um texto honesto pedindo para o lead mandar de novo.
+- **Transbordo sem pedido.** O agente decidiu sozinho chamar o time depois de falhas da financeira. `chamar_humano` só vale se a mensagem do lead pedir uma pessoa (pessoa, atendente, vendedor, Sergio, "falar com alguém"), sem negação, ou nos casos de sistema (negociação encerrada ou não encontrada). Fora disso, o estágio volta a `conversando` e o lead ouve que pode pedir uma pessoa quando quiser.
+
+As duas ficam na auditoria como `bloqueio`, com o motivo e a resposta original mascarada. A frequência desses
 bloqueios é conferida na homologação e no começo da produção. Avisos de aprovação e de liberação ao lead saem só do
 `Credaz · CFZ · Retorno da financeira`, por código, a partir da situação lida na Crefaz.
