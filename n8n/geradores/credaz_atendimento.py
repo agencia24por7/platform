@@ -1021,18 +1021,18 @@ const SIM_FORTE = ['sim', 'confirmo', 'confirmado', 'aceito', 'correto', 'esta c
 const SIM = SIM_FORTE.concat(['s', 'ss', 'pode', 'pode ser', 'ok', 'okay', 'isso', 'quero', 'fechado', 'fechou', 'beleza', 'blz', 'bora', 'claro', 'certo', 'perfeito',
   'vamos', 'uhum', 'positivo', 'ta bom', 'tudo certo', 'esse', 'essa', 'manda', '👍', '✅']);
 const ENCHIMENTO = ['o', 'a', 'de', 'do', 'da', 'em', 'no', 'na', 'com', 'eu', 'e', 'entao', 'por favor', 'pfv', 'obrigado', 'obrigada', 'opcao', 'oferta', 'vezes', 'parcelas',
-  'meses', 'mesmo', 'mesma', 'pra', 'para', 'seguir', 'mais', 'aquele', 'aquela'];
+  'meses', 'mesmo', 'mesma', 'pra', 'para', 'seguir', 'aquele', 'aquela'];
 const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const escapar = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const tem = (texto, frase) => new RegExp('(^|[^a-z0-9])' + escapar(frase) + '(?=$|[^a-z0-9])', 'u').test(texto);
 const lerResposta = (bruta) => {
   const t = semAcento(bruta).trim();
   const numeros = (t.match(/\d+/g) || []).map(Number);
-  const pergunta = /\?/.test(t) || /(^|[^a-z])(nao|nem|espera|calma|cancela|desisto|errad|corrig|mas|porem|antes|duvida|quanto|qual|como|por que|porque)([^a-z]|$)/.test(t);
+  const pergunta = /\?/.test(t) || /(^|[^a-z])(nao|nem|espera|calma|cancela|desisto|errad|corrig|mas|porem|antes|duvida|quanto|qual|como|por que|porque|mais|menos|outro|outra|outros|outras|maior|menor|diminu|aument|mud|troc)([^a-z]|$)/.test(t);
   let resto = ' ' + t + ' ';
   for (const frase of SIM.concat(ENCHIMENTO).sort((x, y) => y.length - x.length)) resto = resto.split(new RegExp('(^|[^a-z0-9])' + escapar(frase) + '(?=$|[^a-z0-9])', 'gu')).join(' ');
   resto = resto.replace(/\d+\s*x?/g, ' ').replace(/[\s!.,;:)(\-]+/g, '');
-  return { t, numeros, curta: t.length > 0 && t.length <= 60 && !pergunta && resto === '', sim: SIM.some((f) => tem(t, f)), simForte: SIM_FORTE.some((f) => tem(t, f)) };
+  return { t, numeros, pergunta, curta: t.length > 0 && t.length <= 60 && !pergunta && resto === '', sim: SIM.some((f) => tem(t, f)), simForte: SIM_FORTE.some((f) => tem(t, f)) };
 };
 const tirarMilhar = (t) => String(t).replace(/(\d)\.(?=\d{3}(\D|$))/g, '$1');
 const temNumero = (n) => (t) => new RegExp('(^|\\D)' + n + '(\\D|$)').test(tirarMilhar(t));
@@ -1040,15 +1040,23 @@ const temValor = (v) => (t) => {
   const [inteiro, centavos] = Number(v || 0).toFixed(2).split('.');
   return new RegExp('(^|[^\\d,.])' + inteiro + (centavos === '00' ? '([,.]00)?' : '[,.]' + centavos) + '(?!\\d)').test(tirarMilhar(t));
 };
-const confirmado = (regra, exigeNoMostrado, aceita) => {
+const parcelaCentavos = (v) => Number(v || 0).toFixed(2).replace('.', ',');
+const temPar = (pz, parc) => (t) => new RegExp('(^|\\D)' + pz + '\\s*(x|vezes|parcelas)\\s*(de\\s*)?(r\\$\\s*)?' + parcelaCentavos(parc).replace(',', '[,.]') + '(?!\\d)', 'i').test(tirarMilhar(t));
+const opcoesMostradas = (pzs, t) => pzs.filter(([pz, parc]) => temPar(pz, parc)(t)).length;
+const confirmado = (regra, exigeNoMostrado, aceita, outrosPrazos) => {
   const c = $('Confirmação do lead').isExecuted ? $('Confirmação do lead').first().json || {} : {};
-  const resposta = String(c.resposta || '');
+  let respostas = [];
+  try { respostas = JSON.parse(c.respostas || '[]'); } catch (erro) { respostas = []; }
+  respostas = (Array.isArray(respostas) ? respostas : [respostas]).map((t) => String(t || '')).filter(Boolean);
+  const resposta = respostas.length ? respostas[respostas.length - 1] : '';
+  const anterioresLimpas = respostas.slice(0, -1).every((t) => { const r = lerResposta(t); return !r.pergunta && !r.numeros.some((n) => (outrosPrazos || []).includes(n)); });
   let partes = [];
   try { partes = JSON.parse(c.mostrado || '[]'); } catch (erro) { partes = []; }
   const mostrado = (Array.isArray(partes) ? partes : [partes]).join(' ');
   const mostrou = Boolean(mostrado) && exigeNoMostrado.every((f) => f(mostrado));
-  const casou = Boolean(resposta) && mostrou && aceita(lerResposta(resposta));
-  return { casou, registro: { regra, mostrado_ao_lead: mascararTexto(mostrado).slice(0, 2000), resposta_do_lead: mascararTexto(resposta).slice(0, 1000), confirmacao_conferida: casou } };
+  const casou = Boolean(resposta) && anterioresLimpas && mostrou && aceita(lerResposta(resposta), mostrado);
+  return { casou, registro: { regra, mostrado_ao_lead: mascararTexto(mostrado).slice(0, 2000), resposta_do_lead: mascararTexto(resposta).slice(0, 1000),
+    respostas_sem_resposta: respostas.map((t) => mascararTexto(t).slice(0, 500)), confirmacao_conferida: casou } };
 };
 const PROFISSOES = @@PROFISSOES@@;
 const APELIDOS = @@APELIDOS@@;
@@ -1153,10 +1161,11 @@ switch (e.acao) {
     const opcao = est.sim.pz.find(([pz]) => pz === prazo);
     if (!opcao) return recusa(`Esse prazo não está na simulação vigente de ${reais(est.sim.v)}. Prazos possíveis: ${est.sim.pz.map(([pz]) => pz + 'x').join(', ')}.`);
     if (est.sel && est.sel.ok === true && est.sel.v === est.sim.v && est.sel.pz === prazo) return recusa('Essa oferta já foi confirmada. Siga para os documentos.');
-    const aceiteOferta = confirmado('a última mensagem enviada ao lead mostrou valor, prazo e parcela desta oferta, e a última resposta dele foi só um sim curto ou o próprio prazo, sem pergunta nem ressalva',
-      [temValor(est.sim.v), temNumero(String(prazo)), temValor(opcao[1])],
-      (r) => r.curta && r.numeros.every((n) => n === prazo) && (r.sim || r.numeros.includes(prazo)));
-    if (!aceiteOferta.casou) return recusa(`Antes de selecionar, mostre ao lead ${reais(est.sim.v)} em ${prazo}x de ${reais(opcao[1])} e espere a resposta. A última resposta dele não foi um sim curto a essa oferta (pergunta, ressalva ou outro prazo também não valem).`);
+    const aceiteOferta = confirmado('a última mensagem enviada ao lead mostrou valor, prazo e parcela desta oferta, e a resposta do lead foi o próprio prazo (ou só um sim curto quando uma única opção foi mostrada), sem pergunta nem ressalva em nenhuma mensagem dele desde então',
+      [temValor(est.sim.v), temPar(prazo, opcao[1])],
+      (r, mostrado) => r.curta && r.numeros.every((n) => n === prazo) && (r.numeros.includes(prazo) || (r.sim && opcoesMostradas(est.sim.pz, mostrado) === 1)),
+      est.sim.pz.map(([pz]) => pz).filter((pz) => pz !== prazo));
+    if (!aceiteOferta.casou) return recusa(`Antes de selecionar, mostre ao lead ${reais(est.sim.v)} em ${prazo}x de ${reais(opcao[1])} e espere a resposta. A resposta dele precisa dizer o prazo escolhido (ou ser só um sim se você mostrou uma única opção); pergunta, ressalva ou outro prazo não valem.`);
     const leitura = dataIso(e.data_leitura);
     const uc = so(e.unidade_consumidora);
     const dados = [];
@@ -1199,7 +1208,7 @@ switch (e.acao) {
     if (est.sim && (est.sel.v !== est.sim.v || !est.sim.pz.some(([pz, parc]) => pz === est.sel.pz && parc === est.sel.parc))) return recusa('O valor mudou depois da oferta escolhida. Refaça simular_oferta e selecionar_oferta antes de finalizar.');
     if (est.proc && est.proc.acao === 'finalizar_proposta') return recusa('A proposta já foi enviada e está em processamento. Aguarde a mensagem automática.');
     const aceiteResumo = confirmado('a última mensagem enviada ao lead mostrou valor, prazo e parcela da oferta escolhida, e a última resposta dele foi um sim ou confirmo explícito, sem pergunta nem ressalva',
-      [temValor(est.sel.v), temNumero(String(est.sel.pz)), temValor(est.sel.parc)], (r) => r.curta && r.simForte && r.numeros.length === 0);
+      [temValor(est.sel.v), temPar(est.sel.pz, est.sel.parc)], (r) => r.curta && r.simForte && r.numeros.length === 0);
     if (!aceiteResumo.casou) return recusa(`Antes de finalizar, mostre ao lead o resumo com ${reais(est.sel.v)} em ${est.sel.pz}x de ${reais(est.sel.parc)} e os dados principais, e peça que ele responda só "sim" para confirmar.`);
     const obrigatorios = (Array.isArray(est.docsReq) && est.docsReq.length ? est.docsReq.filter((d) => d.obrig).map((d) => d.id) : [1, 30]);
     const enviados = (Array.isArray(est.docs) ? est.docs : []).map((d) => d.id);
@@ -1447,9 +1456,9 @@ def gerar_ferramentas():
     cfg = B.codigo('Config', JS_CONFIG_FERRAMENTAS)
     tabelas = B.sql('Garantir tabelas', DDL)
     confirmacao = B.sql('Confirmação do lead',
-                        "select coalesce((select coalesce(m.texto, a.conteudo->>'texto') from credaz.auditoria a "
+                        "select coalesce((select json_agg(coalesce(m.texto, a.conteudo->>'texto', '') order by a.id)::text from credaz.auditoria a "
                         "left join credaz.wa_mensagens m on m.message_id = a.message_id where a.telefone = $1 and a.tipo = 'entrada' and a.ocorrido_em > now() - interval '1 day' "
-                        "and a.id > coalesce((select max(id) from credaz.auditoria where telefone = $1 and tipo = 'saida'), 0) order by a.id desc limit 1), '') as resposta, "
+                        "and a.id > coalesce((select max(id) from credaz.auditoria where telefone = $1 and tipo = 'saida'), 0)), '[]') as respostas, "
                         "coalesce((select case when coalesce(conteudo->>'envio_com_erro', 'false') = 'false' then conteudo->'partes' else '[]'::jsonb end "
                         "from credaz.auditoria where telefone = $1 and tipo = 'saida' and ocorrido_em > now() - interval '1 day' order by id desc limit 1), '[]'::jsonb)::text as mostrado",
                         '[' + TEL + ']', executeOnce=True)

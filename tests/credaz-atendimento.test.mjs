@@ -53,7 +53,7 @@ function planejar(acao, args, estado, extras = {}) {
   const parcelaMostrada = oferta.parc || (((estado.sim || {}).pz || []).find(([pz]) => pz === prazoMostrado) || [0, 0])[1]
   const brl = (v) => 'R$ ' + Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
   const confirmacao = extras.confirmacao === undefined
-    ? { resposta: 'sim', mostrado: JSON.stringify([`Fica ${brl(valorMostrado)} em ${prazoMostrado}x de ${brl(parcelaMostrada)}. Posso seguir?`]) }
+    ? { respostas: JSON.stringify(['sim']), mostrado: JSON.stringify([`Fica ${brl(valorMostrado)} em ${prazoMostrado}x de ${brl(parcelaMostrada)}. Posso seguir?`]) }
     : extras.confirmacao
   const nos = { 'Pedido do agente': { acao, telefone: '5581999990000', ...args }, Estado: estadoNo, Config: { urlRetorno: 'https://x/webhook/r', vendedorNome: 'Sergio Gabriel', vendedorCelular: '81994017872' }, ...(situacao ? { 'CFZ · situação atual': situacao } : {}), ...(confirmacao ? { 'Confirmação do lead': confirmacao } : {}), ...(extras.nos || {}) }
   return rodar(fluxos.ferramentas, 'Planejar', nos)[0].json
@@ -607,7 +607,7 @@ test('auditoria: schema credaz só de inclusão, cada fala, ferramenta e aceite 
   assert.equal(fluxos.atendimento.connections['Mensagem nova?'].main[0][0].node, 'Auditar mensagem do lead')
   assert.ok(no(fluxos.atendimento, 'Auditar resposta').parameters.options.queryReplacement.includes('models/'))
   const plano = planejar('selecionar_oferta', UC, OFERTA, { situacao: situacaoCfz('Seleção Oferta'),
-    confirmacao: { resposta: 'sim, pode ser 20x', mostrado: JSON.stringify(['R$ 1.800,00 em 20x de R$ 279,40, ok? Instalação 0000166003']) } })
+    confirmacao: { respostas: JSON.stringify(['sim, pode ser 20x']), mostrado: JSON.stringify(['R$ 1.800,00 em 20x de R$ 279,40, ok? Instalação 0000166003']) } })
   assert.equal(plano.confirmacao.confirmacao_conferida, true)
   const reg = rodar(fluxos.ferramentas, 'Registro da ferramenta', {
     'Pedido do agente': { acao: 'selecionar_oferta', telefone: TEL, mensagem_id: 'M9', cpf: '52998224725', conta: '123456', nascimento: '10/07/1980', nome_mae: 'Ana Souza', email: 'a@b.com', prazo: '20' },
@@ -631,9 +631,20 @@ test('auditoria: schema credaz só de inclusão, cada fala, ferramenta e aceite 
 })
 
 test('aceite no código: selecionar e finalizar só com o sim do lead à oferta que o agente mostrou', () => {
-  const sel = (resposta, mostrado) => planejar('selecionar_oferta', UC, OFERTA, { situacao: situacaoCfz('Seleção Oferta'), confirmacao: { resposta, mostrado: JSON.stringify([mostrado]) } })
+  const sel = (resposta, mostrado, antes = []) => planejar('selecionar_oferta', UC, OFERTA, { situacao: situacaoCfz('Seleção Oferta'), confirmacao: { respostas: JSON.stringify([...antes, resposta]), mostrado: JSON.stringify([mostrado]) } })
+  const UMA = 'Para R$ 1.800,00 fica em 20x de R$ 279,40. Pode ser?'
   const MOSTRADO = 'Para R$ 1.800,00: 24x de R$ 270,57 ou 20x de R$ 279,40. Qual prefere?'
-  assert.equal(sel('pode ser', MOSTRADO).chamar, true)
+  assert.equal(sel('pode ser', MOSTRADO).ok, false, 'com duas opções mostradas, o sim sozinho é ambíguo')
+  assert.equal(sel('pode ser', UMA).chamar, true)
+  assert.equal(sel('quero mais', UMA).ok, false)
+  assert.equal(sel('quero mais parcelas', UMA).ok, false)
+  assert.equal(sel('quero mais vezes', UMA).ok, false)
+  assert.equal(sel('outra opção', UMA).ok, false)
+  assert.equal(sel('sim', UMA, ['não quero essa']).ok, false, 'ressalva numa mensagem anterior sem resposta derruba o aceite')
+  assert.equal(sel('20x', MOSTRADO, ['24x']).ok, false, 'outro prazo numa mensagem anterior derruba o aceite')
+  assert.equal(sel('sim', UMA, ['oi', 'tudo bem']).chamar, true)
+  assert.deepEqual(sel('sim', UMA, ['oi']).confirmacao.respostas_sem_resposta, ['oi', 'sim'])
+  assert.equal(sel('sim', 'Para R$ 1.800,00: 20x ou 24x, parcela de R$ 279,40').ok, false, 'prazo e parcela precisam aparecer juntos')
   assert.equal(sel('20 vezes', MOSTRADO).chamar, true)
   assert.equal(sel('quero 20x', MOSTRADO).chamar, true)
   assert.equal(sel('Sim, pode ser o de 20x 👍', MOSTRADO).chamar, true)
@@ -642,13 +653,13 @@ test('aceite no código: selecionar e finalizar só com o sim do lead à oferta 
   assert.equal(sel('sim mas antes me explica a taxa', MOSTRADO).ok, false, 'sim no meio de outra frase não vale')
   assert.equal(sel('sim, sou eu mesma a titular', MOSTRADO).ok, false)
   assert.equal(sel('24x', MOSTRADO).ok, false, 'outro prazo não vale')
-  assert.equal(sel('sim', MOSTRADO.replace('20x de R$ 279,40', '20x')).ok, false, 'a parcela precisa ter sido mostrada')
-  assert.equal(sel('sim', 'Para R$ 2.000,00: 20x de R$ 279,40').ok, false, 'o valor mostrado precisa ser o da simulação')
+  assert.equal(sel('20x', MOSTRADO.replace('20x de R$ 279,40', '20x')).ok, false, 'a parcela precisa ter sido mostrada')
+  assert.equal(sel('20x', 'Para R$ 2.000,00: 20x de R$ 279,40').ok, false, 'o valor mostrado precisa ser o da simulação')
   assert.equal(sel('', MOSTRADO).ok, false)
   assert.equal(sel('sim', 'Quer seguir? Vencimento em 2026.').ok, false, 'o prazo precisa ter sido mostrado')
   assert.equal(planejar('selecionar_oferta', UC, OFERTA, { situacao: situacaoCfz('Seleção Oferta'), confirmacao: null }).ok, false, 'sem ler a conversa não seleciona')
   const pronto = { ...OFERTA, nome: 'Maria Silva', ocup: 1, sel: { v: 1800, pz: 20, parc: 279.4, ok: true }, docs: [{ id: 1 }, { id: 30 }] }
-  const fin = (resposta, mostrado) => planejar('finalizar_proposta', {}, pronto, { confirmacao: { resposta, mostrado: JSON.stringify([mostrado]) } })
+  const fin = (resposta, mostrado, antes = []) => planejar('finalizar_proposta', {}, pronto, { confirmacao: { respostas: JSON.stringify([...antes, resposta]), mostrado: JSON.stringify([mostrado]) } })
   const semResumo = fin('sim', 'Me manda a foto do RG?')
   assert.equal(semResumo.ok, false)
   assert.ok(semResumo.mensagem.includes('resumo'))
@@ -658,8 +669,9 @@ test('aceite no código: selecionar e finalizar só com o sim do lead à oferta 
   assert.ok(fin('ok', RESUMO).mensagem.includes('resumo'), 'finalizar exige sim ou confirmo explícito')
   assert.ok(fin('sim?', RESUMO).mensagem.includes('resumo'))
   assert.ok(fin('sim', RESUMO.replace(' de R$ 279,40', '')).mensagem.includes('resumo'), 'o resumo precisa ter a parcela')
+  assert.ok(fin('sim', RESUMO, ['qual a taxa?']).mensagem.includes('resumo'), 'pergunta anterior sem resposta derruba o aceite')
   const sql = no(fluxos.ferramentas, 'Confirmação do lead').parameters.query
-  assert.ok(sql.includes("envio_com_erro") && sql.includes('order by a.id desc limit 1'), 'só a última resposta e só mensagem entregue')
+  assert.ok(sql.includes("envio_com_erro") && sql.includes('json_agg(coalesce(m.texto'), 'todas as respostas sem resposta e só mensagem entregue')
 })
 
 test('máscara da auditoria: some CPF, conta, nascimento e e-mail; valores em reais e prazos ficam', () => {
