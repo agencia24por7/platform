@@ -937,10 +937,10 @@ def gerar_atendimento():
     A.ligar(hist_q, cache_campos, 1)
     A.ligar(historico, cache_campos)
     A.cadeia(guardar_campos, pendente, conversa, ctx)
-    guardar_hist = A.sql('Guardar histórico em cache', "insert into credaz.cache (chave, valor, expira) select 'hist:' || $1, $2::jsonb, now() + interval '12 hours' where $2 <> '' "
+    guardar_hist = A.sql('Guardar histórico em cache', "insert into credaz.cache (chave, valor, expira) select 'hist:' || $1, nullif($2, '')::jsonb, now() + interval '12 hours' where $2 <> '' "
                          "on conflict (chave) do update set valor = excluded.valor, expira = excluded.expira",
                          '[$("Contexto").first().json.telefone, $("Contexto").first().json.historicoResumo || ""]')
-    copia = A.sql('Guardar cópia da pausa', "insert into credaz.wa_pausa_crm (telefone, ate) select $1, case when $2 = '' then null else to_timestamp($2::bigint / 1000.0) end where $3 = 'true' "
+    copia = A.sql('Guardar cópia da pausa', "insert into credaz.wa_pausa_crm (telefone, ate) select $1, to_timestamp(nullif($2, '')::bigint / 1000.0) where $3 = 'true' "
                   "on conflict (telefone) do update set ate = excluded.ate, atualizado_em = now()",
                   '[$("Contexto").first().json.telefone, $("Contexto").first().json.copiaNova || "", String($("Contexto").first().json.copiaNova !== null)]')
     sync_q = A.se('Atualizar o CRM?', '$("Contexto").first().json.gravar === true')
