@@ -30,7 +30,8 @@
   },
   "clientes/credaz/atendimento-whatsapp.json": {
     "id": "CredazAtendWa0001",
-    "nome": "Credaz · Atendimento (WhatsApp)"
+    "nome": "Credaz · Atendimento (WhatsApp)",
+    "ativar": true
   },
   "clientes/credaz/cfz-ferramentas.json": {
     "id": "CredazCfzFerram01",
@@ -39,7 +40,8 @@
   },
   "clientes/credaz/cfz-retorno.json": {
     "id": "CredazCfzRetorn01",
-    "nome": "Credaz · CFZ · Retorno da financeira"
+    "nome": "Credaz · CFZ · Retorno da financeira",
+    "ativar": true
   },
   "clientes/credaz/coletor-diario.json": {
     "id": "ColetorCredazD001",

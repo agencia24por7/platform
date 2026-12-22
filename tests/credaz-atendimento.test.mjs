@@ -76,7 +76,9 @@ test('os três fluxos guardam só execução com erro e a ferramenta só aceita 
   }
   assert.equal(fluxos.ferramentas.settings.callerPolicy, 'workflowsFromAList')
   assert.equal(fluxos.ferramentas.settings.callerIds, manifesto['clientes/credaz/atendimento-whatsapp.json'].id)
-  assert.equal(manifesto['clientes/credaz/cfz-ferramentas.json'].ativar, true)
+  for (const arquivo of ['atendimento-whatsapp.json', 'cfz-ferramentas.json', 'cfz-retorno.json']) {
+    assert.equal(manifesto['clientes/credaz/' + arquivo].ativar, true)
+  }
 })
 
 test('cada método da API vira uma ferramenta do agente apontando para o subfluxo com a ação fixa', () => {
