@@ -11,7 +11,7 @@ const ARQUIVOS = { atendimento: 'atendimento-whatsapp.json', ferramentas: 'cfz-f
 
 function gerar() {
   const pasta = mkdtempSync(join(tmpdir(), 'credaz-'))
-  execFileSync('python3', ['-I', join(raiz, 'n8n/geradores/credaz_atendimento.py'), pasta, 'CANAL', 'a-definir-entrada', 'a-definir-cfz', 'homologacao', 'Sergio Gabriel', '81994017872'], { cwd: raiz })
+  execFileSync('python3', ['-I', join(raiz, 'n8n/geradores/credaz_atendimento.py'), pasta, 'CANAL', 'a-definir-omni', 'a-definir-entrada', 'a-definir-cfz', 'homologacao', 'Sergio Gabriel', '81994017872'], { cwd: raiz })
   const fluxos = Object.fromEntries(Object.entries(ARQUIVOS).map(([k, arquivo]) => [k, JSON.parse(readFileSync(join(pasta, arquivo), 'utf8'))]))
   rmSync(pasta, { recursive: true })
   return fluxos
@@ -563,7 +563,7 @@ test('contexto: conversa vem da auditoria, a mensagem do lead vai delimitada e s
     'Estado salvo': { estado: '{}' }, 'Comando pendente': {}, 'Histórico em cache': { valor: '' }, 'Conversa anterior': { conversa: '[]', ultima_entrada: 'M1', avisado: false } })[0].json
   assert.equal(injetado.entrada.split('</mensagem_do_lead>').length, 2)
   assert.equal(injetado.primeiroContato, true)
-  const partes = rodar(fluxos.atendimento, 'Preparar resposta', { Contexto: injetado }, { output: { resposta: 'Oi!', estagio: 'conversando' } }).map((i) => i.json)
+  const partes = rodar(fluxos.atendimento, 'Preparar resposta', { Contexto: injetado, 'Agente Credaz': { output: { resposta: 'Oi!', estagio: 'conversando' } } }, { estado: {} }).map((i) => i.json)
   assert.ok(partes[0].resposta.includes('assistente virtual') && partes[0].resposta.includes('LGPD'))
   assert.ok(!fluxos.atendimento.nodes.some((n) => n.type.includes('memoryPostgresChat')))
 })
@@ -721,4 +721,114 @@ test('nenhuma consulta SQL saiu com argumento vazio por aspas coladas no gerador
     assert.ok(!/nullif\(\$\d+,\s*\)|,\s*\)|\(\s*,/.test(q), n.name + ': ' + q.slice(0, 80))
   }
   assert.ok(no(fluxos.atendimento, 'Registrar mensagem').parameters.query.includes("nullif($3, '')"))
+})
+
+const responder = (resposta, estado = {}, lead = 'quero simular') => rodar(fluxos.atendimento, 'Preparar resposta',
+  { Contexto: { telefone: TEL, nome: 'Maria', dealId: 'd1', primeiroContato: false, entrada: 'CONTEXTO\n<mensagem_do_lead>' + lead + '</mensagem_do_lead>' },
+    'Agente Credaz': { output: { resposta, estagio: 'conversando' } } }, { estado }).map((i) => i.json)
+
+test('trava de promessa: nenhuma promessa de crédito sai para o lead, só valores e aprovação vindos da financeira', () => {
+  const bloqueadas = [
+    ['Seu crédito está garantido!', {}],
+    ['Aprovação 100% certa pra você', {}],
+    ['Com certeza vai ser aprovado, pode ficar tranquila', {}],
+    ['Aqui é sem consulta ao SPC', {}],
+    ['O dinheiro cai na sua conta amanhã', BASE],
+    ['Seu empréstimo foi liberado', BASE],
+    ['Sua pré-análise foi aprovada!', {}],
+    ['Você está pré-aprovada', { pre: false }],
+    ['Sua proposta foi aprovada', { ...BASE, pre: true }],
+    ['Consigo R$ 5.000,00 pra você', { ...BASE, pre: true }],
+    ['Dá pra pegar uns 4 mil reais', { ...BASE, pre: true }],
+    ['Não se preocupe, seu crédito foi aprovado', {}],
+    ['Sua pré-análise foi aprovada e o seu crédito também foi aprovado', { ...BASE, pre: true }],
+    ['Sua pré-análise e proposta aprovadas!', { ...BASE, pre: true }],
+    ['Você pode pegar 5.000,00 hoje', { ...BASE, pre: true }],
+    ['Fica 20x de 90 por mês', { ...BASE, pre: true }],
+    ['Consigo cinco mil reais pra você', { ...BASE, pre: true }],
+    ['Você pode pegar até 5000', { ...BASE, pre: true }],
+    ['São 12 parcelas de 230', { ...BASE, pre: true }],
+    ['Fica mil e oitocentos reais', { ...BASE, pre: true }],
+    ['A parcela sai novecentos reais', { ...BASE, pre: true }],
+    ['Seu limite é de dois mil e quinhentos', { ...BASE, pre: true }],
+    ['Fica tranquila que vai dar tudo certo', {}],
+    ['Pode ficar tranquila que o crédito sai', { ...BASE, pre: true }],
+    ['Não se preocupe com a análise, é tranquilo', {}],
+    ['Agora é só aguardar o dinheiro', { ...BASE, pre: true }],
+    ['Fica R$ 30 por mês', { ...BASE, pre: true }],
+    ['Dá 20x de 30', { ...BASE, pre: true }],
+    ['São 25 reais', { ...BASE, pre: true }],
+    ['Sai R$ 5k', { ...BASE, pre: true }],
+    ['Fica R$ 500 x 12', { ...BASE, pre: true }],
+    ['Parcela de R$ 300 mês', { ...BASE, pre: true }],
+    ['Você leva R$ 5 000', { ...BASE, pre: true }],
+    ['Você leva R$ 5\u00a0000', { ...BASE, pre: true }],
+    ['A parcela fica 30 por mês', { ...BASE, pre: true }],
+    ['O limite fica em uns dois e pouco', { ...BASE, pre: true }],
+    ['Uns quinhentos por mês', { ...BASE, pre: true }],
+    ['Total de 000 de entrada', { ...BASE, pre: true }],
+    ['Sua parcela é de 30', { ...BASE, pre: true }],
+    ['O limite é 30', { ...BASE, pre: true }],
+    ['Fica um valor de 25', { ...BASE, pre: true }],
+    ['São 20x de cinquenta', { ...BASE, pre: true }],
+    ['Fica uns cinquenta por mês', { ...BASE, pre: true }],
+    ['Valor: 25', { ...BASE, pre: true }],
+    ['Taxa: 5', { ...BASE, pre: true }],
+    ['Parcela: 30', { ...BASE, pre: true }],
+    ['Limite: 30', { ...BASE, pre: true }],
+    ['Parcela (mensal) - 30', { ...BASE, pre: true }],
+  ]
+  for (const [texto, estado] of bloqueadas) {
+    const partes = responder(texto, estado)
+    assert.equal(partes.length, 1, texto)
+    assert.ok(partes[0].bloqueio && partes[0].bloqueio.original === texto, texto)
+    assert.equal(partes[0].estagio, 'chamar_humano', texto)
+    assert.equal(partes[0].humano, true, texto)
+    assert.ok(!partes[0].resposta.includes(texto), texto)
+    assert.ok(partes[0].resposta.includes('financeira parceira'), texto)
+  }
+  const liberadas = [
+    ['Quem analisa e aprova o crédito é a financeira parceira. Vou enviar seus dados para a pré-análise.', {}, 'oi'],
+    ['Sua pré-análise foi aprovada! Seu limite é de até R$ 2.500,00, com parcela de até R$ 381,89.', { ...BASE, pre: true }, 'e ai'],
+    ['Infelizmente a pré-análise não foi aprovada pela financeira.', { pre: false }, 'e ai'],
+    ['Ainda não foi liberado, a financeira está analisando.', { ...BASE, pre: true }, 'ja caiu?'],
+    ['Vou simular R$ 2.000,00 pra você.', BASE, 'quero 2 mil'],
+    ['Infelizmente sua pré-análise não foi aprovada.', { pre: false }, 'e ai'],
+    ['Para R$ 2.000,00: 12x de R$ 230,50 ou 18x de R$ 170,10.', { ...BASE, pre: true, sim: { v: 2000, pz: [[12, 230.5], [18, 170.1]] } }, 'simula 2000'],
+  ]
+  for (const [texto, estado, lead] of liberadas) {
+    const partes = responder(texto, estado, lead)
+    assert.equal(partes[0].bloqueio, null, texto)
+    assert.equal(partes[0].resposta, texto)
+    assert.equal(partes[0].estagio, 'conversando')
+    const mostraValor = texto.includes('R$')
+    assert.equal(partes.length, mostraValor ? 2 : 1, texto)
+    if (mostraValor) assert.ok(partes[1].resposta.includes('Crefaz') && partes[1].resposta.includes('não garantem a aprovação'), texto)
+  }
+  const [aviso] = rodar(fluxos.atendimento, 'Preparar resposta', { Contexto: { telefone: TEL, primeiroContato: true, entrada: '' }, 'Agente Credaz': { output: { resposta: 'Oi', estagio: 'conversando' } } }, { estado: {} }).map((i) => i.json)
+  assert.ok(aviso.resposta.includes('Crefaz') && aviso.resposta.includes('eu não decido nada'))
+})
+
+test('trava de promessa: o estado é relido depois do agente e o bloqueio vai mascarado para a auditoria', () => {
+  assert.equal(fluxos.atendimento.connections['Agente Credaz'].main[0][0].node, 'Estado após o agente')
+  assert.equal(fluxos.atendimento.connections['Estado após o agente'].main[0][0].node, 'Preparar resposta')
+  assert.ok(no(fluxos.atendimento, 'Estado após o agente').parameters.query.includes('credaz.cfz_estado'))
+  const [r] = rodar(fluxos.atendimento, 'Resultado', {}, { resposta: 'x', bloqueio: { motivo: 'garantia', original: 'CPF 12345678901 garantido' } }).map((i) => i.json)
+  assert.equal(r.bloqueio.motivo, 'garantia')
+  assert.ok(!r.bloqueio.original.includes('12345678901'))
+  assert.ok(no(fluxos.atendimento, 'Auditar resposta').parameters.options.queryReplacement.includes('bloqueio'))
+})
+
+test('trava de promessa: número do lead só passa como eco de simulação, nunca como oferta ou acima do limite', () => {
+  const bloqueia = (texto, lead, estado = { ...BASE, pre: true }) => assert.ok(responder(texto, estado, lead)[0].bloqueio, texto)
+  const passa = (texto, lead, estado = { ...BASE, pre: true }) => assert.equal(responder(texto, estado, lead)[0].bloqueio, null, texto)
+  bloqueia('Seu limite é de 5000 reais.', 'quero 5000')
+  bloqueia('A parcela fica R$ 50,00.', 'quero parcela de 50')
+  bloqueia('Vou simular R$ 3.000,00 pra você.', 'quero 3 mil')
+  passa('Vou simular R$ 2.000,00 pra você.', 'quero 2 mil')
+  passa('Você pediu R$ 1.500,00, certo? Vou simular.', 'pode ser 1500')
+  bloqueia('Vou simular R$ 2.000,00 pra você.', 'quero 2 mil', {})
+  bloqueia('Posso te emprestar R$ 2.000,00, como você pediu.', 'quero 2 mil')
+  bloqueia('Vou simular R$ 2.000,00 e dá pra pegar mais.', 'quero 2 mil')
+  passa('Mande 2 fotos: frente e verso do RG. O vencimento é 18/12/2026, dia 18, em 12x.', 'ok')
 })

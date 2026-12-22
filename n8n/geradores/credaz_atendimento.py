@@ -13,9 +13,9 @@ APELIDOS_PROFISSAO = {'aposentado': 196, 'aposentada': 196, 'pensionista': 196, 
                       'empregada domestica': 137, 'cozinheira': 114, 'cozinheiro': 114, 'garcom': 114, 'garconete': 114, 'vigilante': 310, 'porteiro': 271,
                       'cabeleireira': 68, 'cabeleireiro': 68, 'manicure': 208, 'costureira': 113, 'mecanico': 216, 'eletricista': 136, 'mei': 224}
 
-if len(sys.argv) != 8:
-    sys.exit('uso: credaz_atendimento.py <pasta> <canalId> <credEntrada> <credCfz> <homologacao|producao> <vendedorNome> <vendedorCelular>')
-PASTA, CANAL_ID, CRED_ENTRADA, CRED_CFZ, AMBIENTE, VENDEDOR_NOME, VENDEDOR_CELULAR = sys.argv[1:8]
+if len(sys.argv) != 9:
+    sys.exit('uso: credaz_atendimento.py <pasta> <canalId> <credOmni> <credEntrada> <credCfz> <homologacao|producao> <vendedorNome> <vendedorCelular>')
+PASTA, CANAL_ID, CRED_OMNI, CRED_ENTRADA, CRED_CFZ, AMBIENTE, VENDEDOR_NOME, VENDEDOR_CELULAR = sys.argv[1:9]
 if AMBIENTE not in ('homologacao', 'producao'):
     sys.exit('ambiente deve ser homologacao ou producao')
 
@@ -29,7 +29,7 @@ CAMINHO_RETORNO = 'credaz-cfz-retorno-5b8e1f7c3a94d2e6'
 CAMINHO_ENTRADA = 'credaz-omni-entrada-9d2c4a7e1b36'
 
 CRED = {
-    'omni': {'httpHeaderAuth': {'id': '3DXiwmqVhs45M0rx', 'name': '24/7 · Z-API Omni'}},
+    'omni': {'httpHeaderAuth': {'id': CRED_OMNI, 'name': 'Credaz · Z-API Omni'}},
     'gemini': {'googlePalmApi': {'id': 'J5st3mPkw4OOxxgm', 'name': '24/7 · Gemini'}},
     'pg': {'postgres': {'id': 'SdrPgMemoria0001', 'name': '24/7 · Postgres n8n (memória)'}},
     'rd': {'httpQueryAuth': {'id': 'FJQikKfa2pFHXK6a', 'name': 'Credaz · RD Station CRM'}},
@@ -605,9 +605,11 @@ PASSO A PASSO (siga a ordem; cada passo usa uma ferramenta e só segue se ela re
 6. Se o lead mudar o valor em qualquer momento, use simular_oferta de novo com o valor novo e depois selecionar_oferta outra vez: a oferta anterior deixa de valer e a proposta volta para a etapa de condições.
 7. Com a oferta confirmada pela financeira, use listar_documentos e peça foto do documento com foto (RG ou CNH) e foto da conta de luz recente. A cada arquivo que chegar, use enviar_documento dizendo qual documento é.
 8. Colete, aos poucos e com naturalidade, os dados do cadastro: RG (número, órgão emissor, UF e data de emissão), sexo, estado civil (e nome do cônjuge se casado), cidade e UF onde nasceu, escolaridade, nome da mãe, se é pessoa politicamente exposta, e-mail (opcional), endereço completo com CEP, duas referências (nome, telefone e se é parente, amigo, vizinho ou conhecido), banco, agência com dígito, número da conta com dígito, tipo de conta, há quanto tempo tem a conta, o que faz (profissão), onde trabalha ou fonte de renda e há quanto tempo. Confirme que a conta para receber está no nome do próprio lead: não aceite conta de outra pessoa. Depois repita o resumo, peça confirmação e use finalizar_proposta.
-9. Depois disso, a análise é da financeira: tranquilize o lead e use consultar_proposta só se ele pedir novidades.
+9. Depois disso, a análise é da Crefaz: explique que quem decide é ela, sem prever o resultado, e use consultar_proposta só se o lead pedir novidades.
 
 REGRAS DE DINHEIRO E CRÉDITO
+- Você NÃO é responsável pela oferta nem pela aprovação. Quem avalia, aprova e define valor, prazo, parcela e liberação é a Crefaz, a financeira parceira da Credaz. Diga isso com clareza ao lead sempre que falar de análise, valores, ofertas ou resultado: você só ajuda com o pedido e repassa o que a Crefaz responder.
+- Nunca tranquilize sobre o resultado nem antecipe a decisão da Crefaz: nada de "vai dar certo", "fica tranquila que sai", "é só aguardar o dinheiro".
 - Valores, limites, prazos e parcelas vêm SOMENTE das ferramentas ou do CONTEXTO. Nunca invente nem arredonde. Nunca prometa aprovação: tudo depende da análise.
 - A Credaz não cobra nada e nunca pede dinheiro adiantado, senha de banco, senha do gov.br ou código de SMS. Se o lead mencionar algo assim, alerte sobre golpe.
 - Se uma ferramenta recusar, explique de forma simples o que falta e siga daquele ponto. Se ela disser para não repetir, não repita.
@@ -633,7 +635,10 @@ CONHECIMENTO
 PROMPT_VERSAO = hashlib.sha256(PROMPT.encode('utf-8')).hexdigest()[:16]
 AVISO_INICIAL = ('Oi! Aqui é o assistente virtual da Credaz, um robô que ajuda com o seu pedido de crédito na conta de luz. '
                  'Os dados que você mandar aqui servem só para analisar e formalizar a sua proposta com a financeira parceira, como manda a LGPD. '
+                 'Quem analisa, aprova e define as condições do crédito é a Crefaz, a financeira parceira: eu não decido nada, só te ajudo com o pedido. '
                  'Se preferir falar com uma pessoa do time, é só pedir.')
+AVISO_OFERTA = ('Importante: quem analisa, aprova e define valor, prazo e parcela é a Crefaz, a financeira parceira. '
+                'Estes valores são os que ela informou até agora e não garantem a aprovação.')
 
 SCHEMA = json.dumps({
     'type': 'object',
@@ -644,14 +649,123 @@ SCHEMA = json.dumps({
     'required': ['resposta', 'estagio'],
 }, ensure_ascii=False)
 
-JS_RESPOSTA = r"""const ctx = $('Contexto').first().json;
-const saida = $json.output || {};
+RESPOSTA_BLOQUEADA = ('Para não te passar nenhuma informação errada, vou pedir para uma pessoa do time da Credaz continuar com você. '
+                      'Quem analisa e aprova o crédito é a financeira parceira. Já avisei o time e alguém fala com você em instantes.')
+
+JS_TRAVA_DE_PROMESSA = r"""const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const PROMESSAS = [
+  [/\bgarant(id[oa]s?|o|imos|e)\b/, 'garantia'],
+  [/\b100 ?%/, '100%'],
+  [/\bvai dar (tudo )?certo\b/, 'tranquilização sobre o resultado'],
+  [/\b(fica|fique|pode ficar) tranquil[oa]\b[^.!?\n]{0,60}\b(aprov|credito|emprestimo|dinheiro|valor|proposta|analise|resultado|sai)|\b(aprov|credito|emprestimo|dinheiro|proposta|analise|resultado)\w*\b[^.!?\n]{0,60}\b(fica|fique|pode ficar) tranquil[oa]\b/, 'tranquilização sobre o resultado'],
+  [/\b(nao (se )?preocupe|sem preocupacao)\b[^.!?\n]{0,60}\b(aprov|credito|emprestimo|resultado|analise)/, 'tranquilização sobre o resultado'],
+  [/\b(e|eh) so (assinar|aguardar o dinheiro|esperar o dinheiro|esperar cair)\b/, 'tranquilização sobre o resultado'],
+  [/\b(aprovacao|liberacao|credito|emprestimo) (garantid[oa]|cert[oa]|imediat[oa]|automatic[oa]|facil)/, 'aprovação certa'],
+  [/\bcom certeza\b[^.!?\n]{0,40}\b(aprov|liber|consegu|deposit)/, 'certeza de aprovação'],
+  [/\b(sem|nao (tem|precisa de|faz|fazemos)) (consulta|analise)/, 'sem análise'],
+  [/\b(liberad[oa]s?|depositad[oa]s?|caiu na|cai na|cair na|vai cair)\b/, 'liberação ou depósito'],
+];
+const NUMERAL = '(?:um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|catorze|quatorze|quinze|dezesseis|dezasseis|dezessete|dezassete|dezoito|dezenove|dezanove|vinte|trinta|quarenta|cinquenta|cincoenta|sessenta|setenta|oitenta|noventa|cem|cento|duzent[oa]s|trezent[oa]s|quatrocent[oa]s|quinhent[oa]s|seiscent[oa]s|setecent[oa]s|oitocent[oa]s|novecent[oa]s|mil)';
+const POR_EXTENSO = [
+  /\b(cem|cento|duzent[oa]s|trezent[oa]s|quatrocent[oa]s|quinhent[oa]s|seiscent[oa]s|setecent[oa]s|oitocent[oa]s|novecent[oa]s|mil|milhao|milhoes)\b/,
+  new RegExp('\\b' + NUMERAL + '(?:\\s+(?:e\\s+)?' + NUMERAL + ')*\\s+(?:reais|real|contos?|pila)\\b'),
+  new RegExp('\\b(?:limite|valor|parcelas?|taxa)\\b(?:\\s+[^\\s.!?,;]+){0,3}?\\s+' + NUMERAL + '\\b'),
+  new RegExp('\\b\\d{1,3}\\s*(?:x|vezes|parcelas?)\\s*(?:de|por)\\s+' + NUMERAL + '\\b'),
+  new RegExp('\\b' + NUMERAL + '(?:\\s+(?:e\\s+)?' + NUMERAL + ')*\\s+(?:por mes|ao mes|mensa)'),
+];
+const NEGACAO = /\bnao\s+(?:(?:foi|esta|esteve|ainda|ha|tem|temos|ficou|saiu)\s+){0,3}(?:pre-?)?(?:aprovad[oa]s?|aprovou|liberad[oa]s?|depositad[oa]s?)\b/g;
+const PRE_APROVADA = /\bpre-?analise\s+(?:ja\s+)?(?:foi|esta|saiu|ficou)\s+aprovada\b/g;
+const ECO_DO_LEAD = /^\s*(?:ok,?\s*|certo,?\s*)?(?:vou simular|vou fazer a simulacao de|voce pediu)\s+r\$\s*[\d.,]+(?:\s*mil)?(?:\s*(?:pra|para) voce)?(?:,?\s*certo)?\s*$/;
+const numeroBr = (t) => Number(String(t).replace(/\./g, '').replace(',', '.'));
+const centavos = (v) => Math.round(Number(v) * 100);
+function valoresDaFinanceira(e) {
+  const achados = new Set();
+  const andar = (v) => {
+    if (typeof v === 'number' && Number.isFinite(v) && v > 0) achados.add(centavos(v));
+    else if (Array.isArray(v)) v.forEach(andar);
+    else if (v && typeof v === 'object') Object.values(v).forEach(andar);
+  };
+  andar([e.lim, e.sim, e.sel]);
+  return achados;
+}
+function numerosDoLead(texto) {
+  const t = semAcento(texto);
+  const achados = [];
+  for (const m of t.matchAll(/(\d+(?:[.,]\d+)?)\s*mil\b/g)) achados.push(numeroBr(m[1]) * 1000);
+  for (const m of t.matchAll(/\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?/g)) achados.push(numeroBr(m[0]));
+  return new Set(achados.filter((v) => Number.isFinite(v) && v > 0).map(centavos));
+}
+const NUMERO = '(\\d{1,3}(?:\\.\\d{3})+(?:,\\d{1,2})?|\\d+(?:,\\d{1,2})?)';
+const MULTIPLICADOR = '(?:\\s*(mil|k|milhao|milhoes)\\b)?';
+const MONETARIOS = [
+  new RegExp('r\\$\\s*' + NUMERO + MULTIPLICADOR, 'g'),
+  new RegExp('\\b\\d{1,3}\\s*(?:x|vezes|parcelas?)\\s*(?:de|por)\\s*(?:r\\$\\s*)?' + NUMERO + MULTIPLICADOR, 'g'),
+  new RegExp(NUMERO + '\\s*(mil|k|milhao|milhoes)\\b', 'g'),
+  new RegExp(NUMERO + '()\\s*(?:reais|real)\\b', 'g'),
+];
+const fator = (m) => (m === 'milhao' || m === 'milhoes' ? 1000000 : m ? 1000 : 1);
+function numerosCitados(frase) {
+  let s = frase.replace(/(\d)[\s\u00a0\u202f]+(?=\d{3}(?!\d))/g, '$1');
+  const achados = [];
+  for (const re of MONETARIOS) {
+    for (const m of s.matchAll(re)) achados.push({ valor: numeroBr(m[1]) * fator(m[2]), pequeno: false, dinheiro: true });
+    s = s.replace(re, ' § ');
+  }
+  s = s
+    .replace(/\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/g, ' ')
+    .replace(/\b\d{1,2}(?::\d{2}|h\d{0,2})\b/g, ' ')
+    .replace(/\d+(?:[.,]\d+)?\s*%/g, ' ')
+    .replace(/(?<![\d.,])\b\d{1,2}\s*(?:x|vezes|parcelas?|meses|mes|dias?|anos?)\b/g, ' ')
+    .replace(/\bdia\s+\d{1,2}\b/g, ' ')
+    .replace(/\b\d+\s*[ªº°]/g, ' ')
+    .replace(/^\s*\d{1,2}[).]\s/g, ' ');
+  for (const m of s.matchAll(new RegExp('(?<![\\d§])' + NUMERO, 'g'))) {
+    const antes = s.slice(Math.max(0, m.index - 60), m.index);
+    const depois = s.slice(m.index + m[0].length, m.index + m[0].length + 12);
+    const contexto = /\b(?:parcel|tax|limit|valor|pegar\b|pega\b|emprest|credit|sald|entrada|total)\w*\W*(?:\s+[^\s.!?,;]+){0,3}\W*$|\b(?:por|ate|de)\W*$/.test(antes) || /^\s*(por mes|ao mes|\/mes|mensa)/.test(depois);
+    const valor = numeroBr(m[1]);
+    const pequeno = /^\d+$/.test(m[1]) && !/^0\d/.test(m[1]) && valor <= 31 && !contexto;
+    achados.push({ valor, pequeno, dinheiro: contexto });
+  }
+  return achados;
+}
+function vetarPromessa(resposta, estado, textoDoLead) {
+  const e = estado && typeof estado === 'object' ? estado : {};
+  const original = semAcento(resposta);
+  let t = original.replace(NEGACAO, ' ');
+  for (const [padrao, motivo] of PROMESSAS) if (padrao.test(t)) return motivo;
+  if (e.pre === true) t = t.replace(PRE_APROVADA, ' ');
+  if (/\b(pre-?)?aprovad[oa]s?\b|\baprovou\b/.test(t)) return 'aprovação não confirmada pela financeira';
+  for (const padrao of POR_EXTENSO) if (padrao.test(original)) return 'valor por extenso';
+  const daFinanceira = valoresDaFinanceira(e);
+  const doLead = numerosDoLead(textoDoLead);
+  const teto = e.lim && Number(e.lim.max) > 0 ? Number(e.lim.max) : 0;
+  for (const frase of original.split(/[!?\n;]+|\.(?=\s|$)/)) {
+    const eco = teto > 0 && ECO_DO_LEAD.test(frase);
+    for (const { valor, pequeno } of numerosCitados(frase)) {
+      if (daFinanceira.has(centavos(valor))) continue;
+      if (eco && doLead.has(centavos(valor)) && valor <= teto) continue;
+      if (pequeno) continue;
+      return 'valor que a financeira não informou';
+    }
+  }
+  return '';
+}
+"""
+
+JS_RESPOSTA = JS_TRAVA_DE_PROMESSA + r"""const ctx = $('Contexto').first().json;
+const saida = $('Agente Credaz').first().json.output || {};
+const estado = typeof $json.estado === 'string' ? JSON.parse($json.estado || '{}') : ($json.estado || {});
+const textoDoLead = ((String(ctx.entrada || '').match(/<mensagem_do_lead>([\s\S]*)<\/mensagem_do_lead>/) || [])[1]) || '';
 const resposta = String(saida.resposta || '').replace(/\\n/g, '\n').trim();
-const estagio = ['conversando', 'aguardando_financeira', 'chamar_humano', 'sem_interesse'].includes(saida.estagio) ? saida.estagio : 'conversando';
-let partes = (resposta || 'Só um instante, já te respondo.').split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+const motivo = vetarPromessa(resposta, estado, textoDoLead);
+const estagio = motivo ? 'chamar_humano' : ['conversando', 'aguardando_financeira', 'chamar_humano', 'sem_interesse'].includes(saida.estagio) ? saida.estagio : 'conversando';
+const bloqueio = motivo ? { motivo, original: resposta } : null;
+let partes = motivo ? [@@BLOQUEADA@@] : (resposta || 'Só um instante, já te respondo.').split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
 if (partes.length > 3) partes = [partes[0], partes[1], partes.slice(2).join('\n\n')];
+if (!motivo && numerosCitados(semAcento(resposta)).some((n) => n.dinheiro || !n.pequeno)) partes = [...partes, @@AVISO_OFERTA@@];
 if (ctx.primeiroContato) partes = [@@AVISO@@, ...partes];
-return partes.map((parte) => ({ json: { telefone: ctx.telefone, nome: ctx.nome, dealId: ctx.dealId, estagio, humano: estagio === 'chamar_humano', aviso: ctx.primeiroContato === true, resposta: parte } }));""".replace('@@AVISO@@', json.dumps(AVISO_INICIAL, ensure_ascii=False))
+return partes.map((parte) => ({ json: { telefone: ctx.telefone, nome: ctx.nome, dealId: ctx.dealId, estagio, humano: estagio === 'chamar_humano', aviso: ctx.primeiroContato === true, bloqueio, resposta: parte } }));""".replace('@@AVISO@@', json.dumps(AVISO_INICIAL, ensure_ascii=False)).replace('@@BLOQUEADA@@', json.dumps(RESPOSTA_BLOQUEADA, ensure_ascii=False)).replace('@@AVISO_OFERTA@@', json.dumps(AVISO_OFERTA, ensure_ascii=False))
 
 JS_CONTINGENCIA = r"""const ctx = $('Contexto').first().json;
 const partes = [...(ctx.primeiroContato ? [@@AVISO@@] : []), 'Tive um probleminha aqui para te responder agora. Já avisei o time da Credaz e alguém fala com você em instantes.'];
@@ -876,12 +990,15 @@ def gerar_atendimento():
 
     preparar = A.codigo('Preparar resposta', JS_RESPOSTA)
     conting = A.codigo('Resposta de contingência', JS_CONTINGENCIA)
-    resultado = A.codigo('Resultado', JS_MASCARAR + 'return $input.all().map((i) => ({ json: { ...i.json, resposta_auditoria: mascararTexto(i.json.resposta) } }));')
+    estado_pos = A.sql('Estado após o agente', "select coalesce((select estado from credaz.cfz_estado where deal_id = $1), '{}'::jsonb) as estado",
+                       '[String($("Contexto").first().json.dealId || "-")]', executeOnce=True)
+    resultado = A.codigo('Resultado', JS_MASCARAR + 'return $input.all().map((i) => ({ json: { ...i.json, resposta_auditoria: mascararTexto(i.json.resposta), '
+                         'bloqueio: i.json.bloqueio ? { motivo: i.json.bloqueio.motivo, original: mascararTexto(i.json.bloqueio.original) } : null } }));')
     enviar = A.omni('Responder no WhatsApp', '$json.resposta', '$json.telefone')
     aud_out = auditar(A, 'Auditar resposta', 'saida', '$("Resultado").first().json.telefone',
                       '{ partes: $("Resultado").all().map((i) => i.json.resposta_auditoria), estagio: $("Resultado").first().json.estagio, '
                       'aviso: ($("Resultado").first().json.aviso && !$("Responder no WhatsApp").all().some((i) => Boolean(i.json.error))) ? "sim" : "nao", '
-                      'envio_com_erro: $("Responder no WhatsApp").all().some((i) => Boolean(i.json.error)) }',
+                      'envio_com_erro: $("Responder no WhatsApp").all().some((i) => Boolean(i.json.error)), bloqueio: $("Resultado").first().json.bloqueio }',
                       deal='$("Resultado").first().json.dealId', mensagem=MSG, prompt=True)
     humano_q = A.se('Chamar humano?', '$("Resultado").first().json.humano === true')
     tarefa = A.codigo('Tarefa para o time', JS_TAREFA_HUMANO)
@@ -897,7 +1014,8 @@ def gerar_atendimento():
                        '[$("Resultado").first().json.telefone]')
     pausar_humano = A.sql('Pausar para o time', "insert into credaz.wa_pausa (telefone, ate, motivo) values ($1, now() + interval '24 hours', 'chamar_humano') on conflict (telefone) do update set ate = excluded.ate, motivo = excluded.motivo",
                           '[$("Resultado").first().json.telefone]')
-    A.ligar(agente, preparar, 0)
+    A.ligar(agente, estado_pos, 0)
+    A.ligar(estado_pos, preparar)
     A.ligar(agente, conting, 1)
     A.ligar(preparar, resultado)
     A.ligar(conting, resultado)
