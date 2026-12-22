@@ -1064,7 +1064,7 @@ const ofertaInequivoca = (t, valor, prazo, parcela, parcelasAceitas, prazosDaSim
   const semReais = limpo.replace(/r\$\s*\d[\d.]*(,\d{1,2})?/g, '§');
   const numeroDepoisDoPrazo = /(x|vezes|parcelas?|prestac[a-z]*|mensais|mensal|por mes)\s*(de|por|a|com)?\s*\d/.test(semReais);
   const explicado = semReais
-    .replace(/\*{2,}\d{1,4}/g, '¤')
+    .replace(/(^|[^a-z])(instalacao|unidade consumidora|uc|cpf|rg|conta|agencia|cep|telefone|whatsapp|celular|documento|protocolo|proposta)\s*(n[o°º]\.?|numero)?\s*[:#]?\s*\*{3}\d{2}(?![\d*]|[.,]\d)/g, '$1$2 ¤')
     .replace(/\d+([.,]\d+)?\s*%/g, '¤')
     .replace(/\d{1,2}\/\d{1,2}(\/\d{2,4})?/g, '¤')
     .replace(/\d{1,2}\s*[ªº°]/g, '¤')
