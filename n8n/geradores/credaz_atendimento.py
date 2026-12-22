@@ -583,6 +583,7 @@ const linhas = [
 ].filter(Boolean);
 return [{ json: { entrada: linhas.join('\n'), telefone: msg.telefone, nome, dealId: String(deal._id || deal.id || ''), pausado, gravar, gravarPausa, copiaNova,
   ignorarTurno: outraMaisNova, primeiroContato, historicoResumo: historicoNovo ? JSON.stringify(resumo) : '',
+  transbordoDeSistema: encerrada || !temDeal || alinhado.avisos.some((a) => /chamar_humano|chame o time/i.test(a)) || (Array.isArray(resumo) ? resumo : []).some((h) => h && h.situacao === 'outro pedido ainda aberto'),
   estado: e, corpoRd: { deal: { deal_custom_fields: montado.campos, ...(destino ? { deal_stage_id: destino } : {}) } },
   pausarNoCrm: temDeal && !encerrada && Boolean(ids['Agente IA - pausado até']) } }];"""
 
@@ -772,13 +773,18 @@ const estado = typeof $json.estado === 'string' ? JSON.parse($json.estado || '{}
 const textoDoLead = ((String(ctx.entrada || '').match(/<mensagem_do_lead>([\s\S]*)<\/mensagem_do_lead>/) || [])[1]) || '';
 const resposta = String(saida.resposta || '').replace(/\\n/g, '\n').trim();
 const motivo = vetarPromessa(resposta, estado, textoDoLead);
-const usouFerramenta = (($('Agente Credaz').first().json.intermediateSteps) || []).length > 0;
+const passos = ($('Agente Credaz').first().json.intermediateSteps) || [];
+const usouFerramenta = passos.length > 0;
+const ordemDaFerramenta = passos.some((p) => /"exigeHumano"\s*:\s*true|chamar_humano|chame o time/i.test(typeof p.observation === 'string' ? p.observation : JSON.stringify(p.observation || '')));
 const PROMETE_ACAO = /\bvou (tentar|enviar|mandar|reenviar|refazer|consultar|verificar|simular|calcular)\b|\bso um (instante|momento)\b|\bum (instante|momentinho)\b/;
 const PEDIU_PESSOA = /\b(pessoa|humano|atendente|vendedor|sergio|gente de verdade)\b|\bfalar com (alguem|o time|a equipe|voces)\b/;
-const CASO_DE_SISTEMA = /ENCERRADA|não encontrada \(as ferramentas vão recusar/.test(String(ctx.entrada || ''));
-const pediuPessoa = PEDIU_PESSOA.test(semAcento(textoDoLead)) && !/\b(nao|sem) (precisa|quero|chama|chamar)\b/.test(semAcento(textoDoLead));
-const promessaSemAcao = !motivo && !usouFerramenta && PROMETE_ACAO.test(semAcento(resposta));
-const transbordoSemPedido = !motivo && !promessaSemAcao && saida.estagio === 'chamar_humano' && !pediuPessoa && !CASO_DE_SISTEMA;
+const contextoDoSistema = String(ctx.entrada || '').split('<mensagem_do_lead>')[0];
+const CASO_DE_SISTEMA = ctx.transbordoDeSistema === true || ordemDaFerramenta || /ENCERRADA|não encontrada \(as ferramentas vão recusar|chamar_humano|chame o time/i.test(contextoDoSistema);
+const NEGA_PESSOA = /\b(nao|sem)\s+(?:(?:precisa|quero|e preciso|necessidade)\s+)?(?:(?:de|chamar|falar com|passar para|passar pra)\s+)*(ninguem|pessoa|atendente|humano|o time|a equipe|o sergio|sergio|vendedor)\b/;
+const pediuPessoa = PEDIU_PESSOA.test(semAcento(textoDoLead).replace(NEGA_PESSOA, ' '));
+const transbordoLegitimo = saida.estagio === 'chamar_humano' && (pediuPessoa || CASO_DE_SISTEMA);
+const promessaSemAcao = !motivo && !usouFerramenta && !transbordoLegitimo && PROMETE_ACAO.test(semAcento(resposta));
+const transbordoSemPedido = !motivo && !promessaSemAcao && saida.estagio === 'chamar_humano' && !transbordoLegitimo;
 const escolhido = ['conversando', 'aguardando_financeira', 'chamar_humano', 'sem_interesse'].includes(saida.estagio) ? saida.estagio : 'conversando';
 const estagio = promessaSemAcao || transbordoSemPedido ? 'conversando' : escolhido;
 const bloqueio = motivo ? { motivo, original: resposta }
@@ -1617,7 +1623,8 @@ const r = i || (p && p.chamar === false ? p : null) || $input.first().json || {}
 const aviso = i && Array.isArray(i.faltando) && i.faltando.length ? ' (aviso interno: campos ausentes no CRM: ' + i.faltando.join(', ') + ')' : '';
 const rd = $('RD · gravar').isExecuted ? $('RD · gravar').first().json : null;
 const falhaRd = rd && rd.error ? ' (o CRM não gravou agora; o time confere)' : '';
-return [{ json: { ok: r.ok === true, mensagem: String(r.mensagem || '') + aviso + falhaRd, dados: r.dados || {} } }];"""
+const mensagemFinal = String(r.mensagem || '') + aviso + falhaRd;
+return [{ json: { ok: r.ok === true, mensagem: mensagemFinal, exigeHumano: /chamar_humano|chame o time/i.test(mensagemFinal), dados: r.dados || {} } }];"""
 
 JS_REGISTRO_FERRAMENTA = JS_COMUM + r"""
 const e = $('Pedido do agente').first().json;
