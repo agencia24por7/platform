@@ -1,0 +1,1822 @@
+{
+  "name": "Credaz · CFZ · Ferramentas do agente",
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "timezone": "America/Recife",
+    "errorWorkflow": "NeXW93z3xE8D5NOG",
+    "callerPolicy": "workflowsFromAList",
+    "callerIds": "CredazAtendWa0001"
+  },
+  "nodes": [
+    {
+      "id": "00-pedidodoagente",
+      "name": "Pedido do agente",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "acao"
+            },
+            {
+              "name": "telefone"
+            },
+            {
+              "name": "cpf"
+            },
+            {
+              "name": "nascimento"
+            },
+            {
+              "name": "cidade"
+            },
+            {
+              "name": "uf"
+            },
+            {
+              "name": "cep"
+            },
+            {
+              "name": "ocupacao"
+            },
+            {
+              "name": "valor"
+            },
+            {
+              "name": "prazo"
+            },
+            {
+              "name": "unidade_consumidora"
+            },
+            {
+              "name": "data_leitura"
+            },
+            {
+              "name": "tipo_documento"
+            },
+            {
+              "name": "atualizar"
+            },
+            {
+              "name": "rg"
+            },
+            {
+              "name": "rg_emissor"
+            },
+            {
+              "name": "rg_uf"
+            },
+            {
+              "name": "rg_emissao"
+            },
+            {
+              "name": "sexo"
+            },
+            {
+              "name": "estado_civil"
+            },
+            {
+              "name": "nome_conjuge"
+            },
+            {
+              "name": "naturalidade_cidade"
+            },
+            {
+              "name": "naturalidade_uf"
+            },
+            {
+              "name": "escolaridade"
+            },
+            {
+              "name": "nome_mae"
+            },
+            {
+              "name": "pep"
+            },
+            {
+              "name": "email"
+            },
+            {
+              "name": "logradouro"
+            },
+            {
+              "name": "numero"
+            },
+            {
+              "name": "bairro"
+            },
+            {
+              "name": "complemento"
+            },
+            {
+              "name": "ref1_nome"
+            },
+            {
+              "name": "ref1_telefone"
+            },
+            {
+              "name": "ref1_tipo"
+            },
+            {
+              "name": "ref2_nome"
+            },
+            {
+              "name": "ref2_telefone"
+            },
+            {
+              "name": "ref2_tipo"
+            },
+            {
+              "name": "banco"
+            },
+            {
+              "name": "agencia"
+            },
+            {
+              "name": "agencia_digito"
+            },
+            {
+              "name": "conta"
+            },
+            {
+              "name": "tipo_conta"
+            },
+            {
+              "name": "tempo_conta"
+            },
+            {
+              "name": "empresa"
+            },
+            {
+              "name": "tempo_emprego"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "01-config",
+      "name": "Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return [{ json: {\"ambiente\": \"homologacao\", \"urlRetorno\": \"https://n8n.agencia24por7.com/webhook/credaz-cfz-retorno-5b8e1f7c3a94d2e6\", \"vendedorNome\": \"Sergio Gabriel\", \"vendedorCelular\": \"81994017872\"} }];"
+      }
+    },
+    {
+      "id": "02-garantirtabelas",
+      "name": "Garantir tabelas",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "create table if not exists credaz_wa_mensagens (message_id text primary key, telefone text not null, recebido_em timestamptz not null default now());\ncreate table if not exists credaz_wa_pausa (telefone text primary key, ate timestamptz not null, motivo text);\ncreate table if not exists credaz_wa_midias (message_id text primary key, telefone text not null, url text not null, mime text, recebido_em timestamptz not null default now(), enviada_em timestamptz, documento_id int);\ncreate table if not exists credaz_cfz_operacoes (chave text primary key, acao text not null, telefone text not null, deal_id text, proposta_id text, processo_id text, situacao text not null default 'reservada', criado_em timestamptz not null default now(), atualizado_em timestamptz not null default now());\ncreate index if not exists credaz_cfz_operacoes_processo on credaz_cfz_operacoes (processo_id);\ncreate table if not exists credaz_cfz_propostas (proposta_id text primary key, deal_id text not null, telefone text not null, ultima_situacao text, final boolean not null default false, criado_em timestamptz not null default now(), atualizado_em timestamptz not null default now());\ncreate table if not exists credaz_cfz_eventos (chave text primary key, recebido_em timestamptz not null default now());\ncreate table if not exists credaz_cfz_estado (deal_id text primary key, estado jsonb not null, atualizado_em timestamptz not null default now());\nselect 1 as pronto;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "SdrPgMemoria0001",
+          "name": "24/7 · Postgres n8n (memória)"
+        }
+      }
+    },
+    {
+      "id": "03-rdvariantes",
+      "name": "RD · variantes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const t = String($(\"Pedido do agente\").first().json.telefone || '').replace(/\\D/g, '');\nconst sem9 = t.length === 13 ? t.slice(0, 4) + t.slice(5) : t;\nreturn [...new Set(['+' + t, t.slice(2), '+' + sem9])].map((phone) => ({ json: { phone } }));"
+      }
+    },
+    {
+      "id": "04-rdbuscarcontato",
+      "name": "RD · buscar contato",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://crm.rdstation.com/api/v1/contacts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "options": {
+          "timeout": 8000
+        },
+        "sendQuery": true,
+        "specifyQuery": "keypair",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "phone",
+              "value": "={{ $json.phone }}"
+            },
+            {
+              "name": "limit",
+              "value": "5"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "httpQueryAuth": {
+          "id": "FJQikKfa2pFHXK6a",
+          "name": "Credaz · RD Station CRM"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "05-rdcontato",
+      "name": "RD · contato",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const itens = $input.all();\nconst aceitos = new Set();\nfor (const v of $('RD · variantes').all()) {\n  const digitos = String(v.json.phone || '').replace(/\\D/g, '');\n  aceitos.add(digitos);\n  if (digitos.startsWith('55')) aceitos.add(digitos.slice(2));\n}\nconst bate = (c) => (Array.isArray(c.phones) ? c.phones : []).some((f) => aceitos.has(String(f.phone || '').replace(/\\D/g, '')));\nlet contato = null;\nfor (const item of itens) {\n  const lista = item.json && Array.isArray(item.json.contacts) ? item.json.contacts : [];\n  contato = lista.find(bate) || null;\n  if (contato) break;\n}\nconst falhou = !contato && itens.some((item) => item.json && item.json.error);\nconst abertos = contato && Array.isArray(contato.deals) ? contato.deals.filter((n) => !n.closed_at && n.win !== true && n.win !== false) : [];\nconst recente = abertos.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))[0];\nreturn [{ json: { conhecido: Boolean(contato), falhou, dealId: recente ? String(recente._id || recente.id || '') : '' } }];"
+      }
+    },
+    {
+      "id": "06-achounegociação",
+      "name": "Achou negociação?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c6",
+              "leftValue": "={{ /^[a-f0-9]{24}$/.test($json.dealId) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "07-rdnegociação",
+      "name": "RD · negociação",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://crm.rdstation.com/api/v1/deals/{{ $(\"RD · contato\").first().json.dealId }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "options": {
+          "timeout": 8000
+        }
+      },
+      "credentials": {
+        "httpQueryAuth": {
+          "id": "FJQikKfa2pFHXK6a",
+          "name": "Credaz · RD Station CRM"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "executeOnce": true
+    },
+    {
+      "id": "08-rdcampos",
+      "name": "RD · campos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1920,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://crm.rdstation.com/api/v1/custom_fields",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "options": {
+          "timeout": 8000
+        },
+        "sendQuery": true,
+        "specifyQuery": "keypair",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "for",
+              "value": "deal"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "httpQueryAuth": {
+          "id": "FJQikKfa2pFHXK6a",
+          "name": "Credaz · RD Station CRM"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "executeOnce": true
+    },
+    {
+      "id": "09-idsdoscampos",
+      "name": "IDs dos campos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2160,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const corpo = $('RD · campos').first().json;\nconst lista = Array.isArray(corpo) ? corpo : Array.isArray(corpo.custom_fields) ? corpo.custom_fields : $('RD · campos').all().map((i) => i.json);\nconst ids = {};\nfor (const c of lista) if (c && c.label) ids[c.label] = String(c._id || c.id || '');\nreturn [{ json: ids }];"
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "10-estadosalvo",
+      "name": "Estado salvo",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2400,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select coalesce((select estado::text from credaz_cfz_estado where deal_id = $1), '{}') as estado",
+        "options": {
+          "queryReplacement": "={{ [$(\"RD · contato\").first().json.dealId || \"\"] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "SdrPgMemoria0001",
+          "name": "24/7 · Postgres n8n (memória)"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "11-estado",
+      "name": "Estado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2640,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const ETAPAS = {\"novo\": \"6afe1d632fbf58001fcfc512\", \"produto\": \"6afe1d632fbf58001fcfc513\", \"analise\": \"6afe1d632fbf58001fcfc514\", \"condicoes\": \"6afe1d632fbf58001fcfc515\", \"coleta\": \"6afe1d632fbf58001fcfc516\", \"banco\": \"6afe242c643baa001fed117b\", \"aprovado\": \"6afe3f78712e04001dd6f435\"};\nconst ORDEM = [ETAPAS.novo, ETAPAS.produto, ETAPAS.analise, ETAPAS.condicoes, ETAPAS.coleta, ETAPAS.banco, ETAPAS.aprovado];\nconst normalizar = (t) => String(t || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\\s+/g, ' ').trim();\nconst SITUACOES = [\n  ['pre analise', 'analise'], ['selecao oferta', 'condicoes'], ['aguard cadastro', 'coleta'],\n  ['aguard analise', 'banco'], ['em analise', 'banco'], ['proposta pendente', 'banco'], ['fila contato', 'banco'],\n  ['contato pendente', 'banco'], ['aguard validacao', 'banco'], ['atuacao cliente', 'banco'], ['falha de comunicacao', 'banco'],\n  ['aguard assinatura', 'aprovado'], ['aguard efetivacao', 'aprovado'], ['aguard averbacao', 'aprovado'], ['fila pagamento', 'aprovado']\n];\nconst FINAIS = { 'operacao paga': 'ganha', 'negada': 'perdida', 'cancelada': 'perdida' };\nconst etapaDaSituacao = (nome) => {\n  const n = normalizar(nome);\n  const achou = SITUACOES.find(([prefixo]) => n.startsWith(prefixo));\n  return achou ? ETAPAS[achou[1]] : '';\n};\nconst finalDaSituacao = (nome) => FINAIS[normalizar(nome)] || '';\nconst decidirEtapa = (atual, alvo, voltar) => {\n  const i = ORDEM.indexOf(atual);\n  const j = ORDEM.indexOf(alvo);\n  if (!alvo || j < 0 || i < 0) return '';\n  if (j > i) return alvo;\n  if (voltar === true && j < i && atual !== ETAPAS.aprovado) return alvo;\n  return '';\n};\nconst camposDaNegociacao = (deal) => {\n  const porRotulo = {};\n  for (const f of (deal && Array.isArray(deal.deal_custom_fields) ? deal.deal_custom_fields : [])) {\n    const rotulo = (f.custom_field || {}).label;\n    if (rotulo) porRotulo[rotulo] = f.value;\n  }\n  return porRotulo;\n};\nconst lerEstado = (texto) => {\n  try { const e = JSON.parse(texto || '{}'); return e && typeof e === 'object' ? e : {}; } catch (erro) { return {}; }\n};\nconst reais = (v) => 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',').replace(/\\B(?=(\\d{3})+(?!\\d))/g, '.');\nconst textoDaOferta = (e) => e.sel ? reais(e.sel.v) + ' em ' + e.sel.pz + 'x de ' + reais(e.sel.parc) + (e.sel.ok === false ? ' (refazer simulação)' : '') : '';\nconst montarCampos = (deal, ids, estado, extras) => {\n  const atuais = (deal && Array.isArray(deal.deal_custom_fields) ? deal.deal_custom_fields : [])\n    .filter((f) => f.custom_field_id).map((f) => ({ custom_field_id: String(f.custom_field_id), value: f.value }));\n  const novos = { 'CFZ - Proposta': estado.p ? String(estado.p) : '', 'CFZ - Situação': estado.sit || '',\n    'CFZ - Oferta': textoDaOferta(estado), 'CFZ - Unidade consumidora': estado.uc || '',\n    ...(estado.sel && estado.sel.v ? { 'Valor': estado.sel.v } : {}), ...(extras || {}) };\n  const faltando = Object.keys(novos).filter((rotulo) => !ids[rotulo]);\n  const mapa = new Map(atuais.map((f) => [f.custom_field_id, f]));\n  for (const [rotulo, valor] of Object.entries(novos)) if (ids[rotulo]) mapa.set(ids[rotulo], { custom_field_id: ids[rotulo], value: valor });\n  return { campos: [...mapa.values()], faltando };\n};\nconst pedido = $('Pedido do agente').first().json;\nconst lido = $('RD · negociação').isExecuted ? ($('RD · negociação').first().json || {}) : {};\nconst deal = lido && !lido.error && (lido._id || lido.id) ? lido : null;\nconst ids = $('IDs dos campos').first().json;\nconst campos = camposDaNegociacao(deal);\nconst nome = deal && deal.contacts && deal.contacts[0] ? String(deal.contacts[0].name || '') : '';\nreturn [{ json: {\n  ok: Boolean(deal) && deal.win !== true && deal.win !== false,\n  motivo: !deal ? 'Não achei a negociação deste WhatsApp no CRM. Não tente de novo: chame o time.' : 'A negociação está encerrada no CRM. Não use ferramentas: chame o time.',\n  dealId: deal ? String(deal._id || deal.id) : '', deal, ids, nome, telefone: String(pedido.telefone || ''),\n  etapa: deal ? String((deal.deal_stage || {})._id || (deal.deal_stage || {}).id || '') : '',\n  estado: lerEstado(($('Estado salvo').first().json || {}).estado),\n  titular: campos['Titular da conta de luz'] || '', ocupacao: campos['Ocupação'] || ''\n} }];"
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "12-negociaçãoaberta",
+      "name": "Negociação aberta?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2880,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c12",
+              "leftValue": "={{ $json.ok === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "13-cfzlogin",
+      "name": "CFZ · login",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3120,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api-externo-stag.crefazon.com.br/api/v2/usuarios/login",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendHeaders": true,
+        "specifyHeaders": "keypair",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={}",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "a-definir-cfz",
+          "name": "Credaz · CFZ · login"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "14-entrounafinanceira",
+      "name": "Entrou na financeira?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3360,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c14",
+              "leftValue": "={{ Boolean(($json.data || {}).autenticacao && $json.data.autenticacao.token) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "15-financeiraindisponível",
+      "name": "Financeira indisponível",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3600,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a",
+              "name": "ok",
+              "value": "={{ false }}",
+              "type": "boolean"
+            },
+            {
+              "id": "b",
+              "name": "mensagem",
+              "value": "O sistema da financeira não respondeu agora. Diga ao lead que vai tentar de novo em alguns minutos.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "16-cidadesnecessárias",
+      "name": "Cidades necessárias",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3840,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const e = $('Pedido do agente').first().json;\nconst pedidos = [];\nif (e.acao === 'criar_pre_analise' || e.acao === 'finalizar_proposta') pedidos.push({ papel: 'endereco', nomeCidade: String(e.cidade || '').trim(), uf: String(e.uf || '').trim().toUpperCase() });\nif (e.acao === 'finalizar_proposta') pedidos.push({ papel: 'naturalidade', nomeCidade: String(e.naturalidade_cidade || '').trim(), uf: String(e.naturalidade_uf || '').trim().toUpperCase() });\nreturn pedidos.filter((p) => p.nomeCidade && /^[A-Z]{2}$/.test(p.uf)).map((p) => ({ json: p }));"
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "17-precisadecidade",
+      "name": "Precisa de cidade?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4080,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c17",
+              "leftValue": "={{ $(\"Cidades necessárias\").all().length > 0 && Boolean($json.nomeCidade) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "18-cfzcidades",
+      "name": "CFZ · cidades",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4320,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api-externo-stag.crefazon.com.br/api/v2/{{ \"enderecos/cidades\" }}",
+        "sendHeaders": true,
+        "specifyHeaders": "keypair",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $(\"CFZ · login\").first().json.data.autenticacao.token }}"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ endereco: { nomeCidade: $json.nomeCidade, uf: $json.uf } }) }}"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "19-precisadearquivo",
+      "name": "Precisa de arquivo?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4560,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c19",
+              "leftValue": "={{ $(\"Pedido do agente\").first().json.acao === \"enviar_documento\" }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "20-últimoarquivo",
+      "name": "Último arquivo",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        4800,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select message_id, url, mime from credaz_wa_midias where telefone = $1 and enviada_em is null order by recebido_em desc limit 1",
+        "options": {
+          "queryReplacement": "={{ [$(\"Pedido do agente\").first().json.telefone] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "SdrPgMemoria0001",
+          "name": "24/7 · Postgres n8n (memória)"
+        }
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "id": "21-temarquivo",
+      "name": "Tem arquivo?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        5040,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c21",
+              "leftValue": "={{ /^https:\\/\\/([a-z0-9-]+\\.)*(z-api\\.io|whatsapp\\.net)(:443)?\\//i.test(String($json.url || \"\")) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "22-baixararquivo",
+      "name": "Baixar arquivo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5280,
+        0
+      ],
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "23-tamanhodoarquivo",
+      "name": "Tamanho do arquivo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5520,
+        0
+      ],
+      "parameters": {
+        "method": "HEAD",
+        "url": "={{ $json.url }}",
+        "options": {
+          "timeout": 15000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "24-cabenolimite",
+      "name": "Cabe no limite?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        5760,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c24",
+              "leftValue": "={{ Number((($json.headers || {})[\"content-length\"]) || 0) > 0 && Number($json.headers[\"content-length\"]) <= 5242880 }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "25-urlparabaixar",
+      "name": "URL para baixar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6000,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return [{ json: { url: $('Último arquivo').first().json.url } }];"
+      }
+    },
+    {
+      "id": "26-arquivoembase64",
+      "name": "Arquivo em base64",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6240,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const item = $input.first();\nconst midia = $('Último arquivo').first().json;\nif (!item || !item.binary || !item.binary.data) return [{ json: { ok: false } }];\nconst UNIDADES = { b: 1, kb: 1024, mb: 1024 * 1024, gb: 1024 * 1024 * 1024 };\nconst tamanhoDeclarado = (texto) => {\n  const m = String(texto || '').trim().toLowerCase().match(/^([\\d.,]+)\\s*(b|kb|mb|gb)$/);\n  return m ? Number(m[1].replace(',', '.')) * UNIDADES[m[2]] : 0;\n};\nconst declarado = Number(item.binary.data.bytes || 0) || tamanhoDeclarado(item.binary.data.fileSize);\nif (declarado > 5242880) return [{ json: { ok: false, tamanho: declarado, message_id: midia.message_id } }];\nconst buffer = await this.helpers.getBinaryDataBuffer(0, 'data');\nif (buffer.length === 0 || buffer.length > 5242880) return [{ json: { ok: false, tamanho: buffer.length, message_id: midia.message_id } }];\nconst mime = String(item.binary.data.mimeType || midia.mime || 'image/jpeg').split(';')[0];\nreturn [{ json: { ok: true, tamanho: buffer.length, mime, base64: buffer.toString('base64'), message_id: midia.message_id } }];"
+      }
+    },
+    {
+      "id": "27-planejar",
+      "name": "Planejar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6480,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const ETAPAS = {\"novo\": \"6afe1d632fbf58001fcfc512\", \"produto\": \"6afe1d632fbf58001fcfc513\", \"analise\": \"6afe1d632fbf58001fcfc514\", \"condicoes\": \"6afe1d632fbf58001fcfc515\", \"coleta\": \"6afe1d632fbf58001fcfc516\", \"banco\": \"6afe242c643baa001fed117b\", \"aprovado\": \"6afe3f78712e04001dd6f435\"};\nconst ORDEM = [ETAPAS.novo, ETAPAS.produto, ETAPAS.analise, ETAPAS.condicoes, ETAPAS.coleta, ETAPAS.banco, ETAPAS.aprovado];\nconst normalizar = (t) => String(t || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\\s+/g, ' ').trim();\nconst SITUACOES = [\n  ['pre analise', 'analise'], ['selecao oferta', 'condicoes'], ['aguard cadastro', 'coleta'],\n  ['aguard analise', 'banco'], ['em analise', 'banco'], ['proposta pendente', 'banco'], ['fila contato', 'banco'],\n  ['contato pendente', 'banco'], ['aguard validacao', 'banco'], ['atuacao cliente', 'banco'], ['falha de comunicacao', 'banco'],\n  ['aguard assinatura', 'aprovado'], ['aguard efetivacao', 'aprovado'], ['aguard averbacao', 'aprovado'], ['fila pagamento', 'aprovado']\n];\nconst FINAIS = { 'operacao paga': 'ganha', 'negada': 'perdida', 'cancelada': 'perdida' };\nconst etapaDaSituacao = (nome) => {\n  const n = normalizar(nome);\n  const achou = SITUACOES.find(([prefixo]) => n.startsWith(prefixo));\n  return achou ? ETAPAS[achou[1]] : '';\n};\nconst finalDaSituacao = (nome) => FINAIS[normalizar(nome)] || '';\nconst decidirEtapa = (atual, alvo, voltar) => {\n  const i = ORDEM.indexOf(atual);\n  const j = ORDEM.indexOf(alvo);\n  if (!alvo || j < 0 || i < 0) return '';\n  if (j > i) return alvo;\n  if (voltar === true && j < i && atual !== ETAPAS.aprovado) return alvo;\n  return '';\n};\nconst camposDaNegociacao = (deal) => {\n  const porRotulo = {};\n  for (const f of (deal && Array.isArray(deal.deal_custom_fields) ? deal.deal_custom_fields : [])) {\n    const rotulo = (f.custom_field || {}).label;\n    if (rotulo) porRotulo[rotulo] = f.value;\n  }\n  return porRotulo;\n};\nconst lerEstado = (texto) => {\n  try { const e = JSON.parse(texto || '{}'); return e && typeof e === 'object' ? e : {}; } catch (erro) { return {}; }\n};\nconst reais = (v) => 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',').replace(/\\B(?=(\\d{3})+(?!\\d))/g, '.');\nconst textoDaOferta = (e) => e.sel ? reais(e.sel.v) + ' em ' + e.sel.pz + 'x de ' + reais(e.sel.parc) + (e.sel.ok === false ? ' (refazer simulação)' : '') : '';\nconst montarCampos = (deal, ids, estado, extras) => {\n  const atuais = (deal && Array.isArray(deal.deal_custom_fields) ? deal.deal_custom_fields : [])\n    .filter((f) => f.custom_field_id).map((f) => ({ custom_field_id: String(f.custom_field_id), value: f.value }));\n  const novos = { 'CFZ - Proposta': estado.p ? String(estado.p) : '', 'CFZ - Situação': estado.sit || '',\n    'CFZ - Oferta': textoDaOferta(estado), 'CFZ - Unidade consumidora': estado.uc || '',\n    ...(estado.sel && estado.sel.v ? { 'Valor': estado.sel.v } : {}), ...(extras || {}) };\n  const faltando = Object.keys(novos).filter((rotulo) => !ids[rotulo]);\n  const mapa = new Map(atuais.map((f) => [f.custom_field_id, f]));\n  for (const [rotulo, valor] of Object.entries(novos)) if (ids[rotulo]) mapa.set(ids[rotulo], { custom_field_id: ids[rotulo], value: valor });\n  return { campos: [...mapa.values()], faltando };\n};\nconst e = $('Pedido do agente').first().json;\nconst s = $('Estado').first().json;\nconst cfg = $('Config').first().json;\nconst pedidosCidade = $('Cidades necessárias').isExecuted ? $('Cidades necessárias').all().map((i) => i.json) : [];\nconst respostasCidade = $('CFZ · cidades').isExecuted ? $('CFZ · cidades').all().map((i) => i.json) : [];\nconst arquivo = $('Arquivo em base64').isExecuted ? $('Arquivo em base64').first().json : null;\nconst est = JSON.parse(JSON.stringify(s.estado || {}));\nconst recusa = (mensagem) => [{ json: { chamar: false, ok: false, mensagem } }];\nconst pronto = (mensagem, dados) => [{ json: { chamar: false, ok: true, mensagem, dados: dados || {} } }];\nconst so = (v) => String(v == null ? '' : v).replace(/\\D/g, '');\nconst txt = (v, max) => String(v == null ? '' : v).replace(/[\\u0000-\\u001f\\u007f]/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, max || 120);\nconst num = (v) => {\n  let t = String(v == null ? '' : v).replace(/[^\\d,.]/g, '');\n  if (t.includes(',')) t = t.replace(/\\./g, '').replace(',', '.');\n  else if (/^\\d{1,3}(\\.\\d{3})+$/.test(t)) t = t.replace(/\\./g, '');\n  const n = Number(t);\n  return t && Number.isFinite(n) ? n : NaN;\n};\nconst dataIso = (v) => {\n  const t = String(v || '').trim();\n  let m = t.match(/^(\\d{1,2})\\/(\\d{1,2})\\/(\\d{4})$/);\n  if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;\n  m = t.match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);\n  return m ? t : '';\n};\nconst cpfValido = (c) => {\n  if (!/^\\d{11}$/.test(c) || /^(\\d)\\1{10}$/.test(c)) return false;\n  const dv = (n) => { let soma = 0; for (let i = 0; i < n; i++) soma += Number(c[i]) * (n + 1 - i); const r = (soma * 10) % 11; return r === 10 ? 0 : r; };\n  return dv(9) === Number(c[9]) && dv(10) === Number(c[10]);\n};\nconst chave = (t) => { let h = 2166136261; for (const ch of String(t)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } return h.toString(16); };\nconst UF = ['AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO'];\nconst ufId = (uf) => { const i = UF.indexOf(String(uf || '').trim().toUpperCase()); return i >= 0 ? i + 1 : 0; };\nconst OCUPACAO = { aposentado: 3, 'aposentado ou pensionista': 3, pensionista: 4, clt: 1, assalariado: 1, servidor: 2, 'servidor publico': 2, 'funcionario publico': 2,\n  autonomo: 5, 'autonomo ou informal': 5, informal: 5, liberal: 6, 'profissional liberal': 6, empresario: 7, outros: 8, 'sem renda fixa': 8, sem_renda: 8 };\nconst cidadeDe = (papel) => {\n  const i = pedidosCidade.findIndex((p) => p.papel === papel);\n  if (i < 0) return null;\n  const r = respostasCidade[i] || {};\n  const corpo = r.body || r;\n  const lista = (corpo.data && (corpo.data.endereco || corpo.data.cidades)) || corpo.endereco || [];\n  const uf = pedidosCidade[i].uf;\n  const achou = (Array.isArray(lista) ? lista : [lista]).find((c) => c && c.cidadeId && (!c.uf || String(c.uf).toUpperCase() === uf));\n  return achou ? { id: Number(achou.cidadeId), ufId: Number(achou.ufId) || ufId(uf) } : null;\n};\nconst produto = () => ({ id: est.conv.prod, convenio: { id: est.conv.id }, tabelaJuros: { id: est.conv.tab } });\nconst chamar = (o) => [{ json: { chamar: true, ok: true, reserva: '', ...o, estadoAntes: s.estado || {} } }];\nif (!s.ok) return recusa(s.motivo);\nconst p = est.p;\nconst situacao = normalizar(est.sit);\nconst travada = ['aguard assinatura', 'aguard efetivacao', 'aguard averbacao', 'fila pagamento', 'operacao paga', 'negada', 'cancelada'].some((x) => situacao.startsWith(x));\nconst exige = (cond, mensagem) => (cond ? null : recusa(mensagem));\nconst semProposta = exige(p, 'A proposta ainda não existe. Primeiro use criar_pre_analise.');\n\nswitch (e.acao) {\n  case 'criar_pre_analise': {\n    if (p) return recusa(`A proposta já existe (nº ${p}). Não crie outra: continue do passo em que parou.`);\n    if (/^n[aã]o/i.test(s.titular)) return recusa('O formulário diz que o lead não é titular da conta de luz. Só o titular pode pedir: explique isso e não siga.');\n    const cpf = so(e.cpf);\n    if (!cpfValido(cpf)) return recusa('CPF inválido. Peça ao lead para conferir os 11 números.');\n    const nascimento = dataIso(e.nascimento);\n    const idade = nascimento ? (Date.now() - new Date(nascimento + 'T12:00:00Z').getTime()) / (365.25 * 86400000) : 0;\n    if (!nascimento || idade < 18 || idade > 90) return recusa('Data de nascimento inválida. Peça no formato DD/MM/AAAA.');\n    const ocupacaoId = OCUPACAO[normalizar(e.ocupacao)] || OCUPACAO[normalizar(s.ocupacao)] || 0;\n    if (!ocupacaoId) return recusa('Falta a ocupação do lead (aposentado, pensionista, clt, servidor, autonomo, liberal, empresario ou outros).');\n    const cidade = cidadeDe('endereco');\n    if (!cidade) return recusa('Não achei a cidade na financeira. Confirme o nome da cidade com acentos e a sigla do estado.');\n    const nome = txt(s.nome, 80);\n    if (!nome || /whatsapp|cliente/i.test(nome)) return recusa('Preciso do nome completo do lead para a proposta. Pergunte e tente de novo.');\n    const corpo = { cliente: { cpf, nome, nascimento }, profissional: { ocupacaoId }, contato: { telefone: s.telefone.replace(/^55/, '') },\n      endereco: { cidadeId: cidade.id, ...(so(e.cep).length === 8 ? { cep: so(e.cep) } : {}) }, operacao: { urlNotificacao: cfg.urlRetorno } };\n    est.ocup = ocupacaoId;\n    est.cid = cidade.id;\n    return chamar({ metodo: 'POST', caminho: 'propostas/pre-analise', corpo, reserva: 'pre:' + s.dealId, estado: est, etapa: ETAPAS.analise });\n  }\n  case 'listar_ofertas': {\n    if (semProposta) return semProposta;\n    if (est.pre === false) return recusa('A pré-análise não foi aprovada. Não siga com ofertas.');\n    if (est.conv && est.renda) return pronto(`Distribuidora ${est.conv.nome}. Dados da conta de luz pedidos: ${est.conv.dados.map((d) => d.nome).join(', ')}. Próximo passo: calcular_vencimento.`, { convenio: est.conv.nome });\n    return chamar({ metodo: 'GET', caminho: `propostas/${p}/produtos-ofertados`, estado: est });\n  }\n  case 'calcular_vencimento': {\n    if (semProposta) return semProposta;\n    if (!est.conv) return recusa('Primeiro use listar_ofertas.');\n    return chamar({ metodo: 'POST', caminho: `propostas/${p}/calculo-vencimento`, corpo: { produto: produto() }, estado: est });\n  }\n  case 'consultar_limite': {\n    if (semProposta) return semProposta;\n    if (!est.venc || !est.renda) return recusa('Primeiro use listar_ofertas e calcular_vencimento.');\n    return chamar({ metodo: 'POST', caminho: `propostas/${p}/limite-credito`, corpo: { produto: produto(), operacao: { valorRenda: est.renda, vencimento: est.venc } }, estado: est });\n  }\n  case 'simular_oferta': {\n    if (semProposta) return semProposta;\n    if (!est.lim) return recusa('Primeiro use consultar_limite.');\n    if (travada) return recusa('A proposta já passou da análise. Mudar valor agora só com o time: use estagio chamar_humano.');\n    const valor = num(e.valor);\n    if (!Number.isFinite(valor) || valor < 100) return recusa('Valor inválido. Pergunte quanto o lead quer, em reais.');\n    if (valor > est.lim.max) return recusa(`O valor passa do limite de ${reais(est.lim.max)}. Ofereça até esse valor.`);\n    return chamar({ metodo: 'POST', caminho: `propostas/${p}/simulacao-credito`,\n      corpo: { produto: produto(), operacao: { vencimento: est.venc, valor, valorRenda: est.renda, tipoCalculo: 0 } }, valor, estado: est, etapa: ETAPAS.condicoes });\n  }\n  case 'selecionar_oferta': {\n    if (semProposta) return semProposta;\n    if (!est.sim) return recusa('Não há simulação vigente. Use simular_oferta com o valor que o lead quer.');\n    if (est.proc && est.proc.acao === 'selecionar_oferta') return recusa('A escolha anterior ainda está em análise na financeira. Aguarde a mensagem automática.');\n    const prazo = Math.round(num(e.prazo));\n    const opcao = est.sim.pz.find(([pz]) => pz === prazo);\n    if (!opcao) return recusa(`Esse prazo não está na simulação vigente de ${reais(est.sim.v)}. Prazos possíveis: ${est.sim.pz.map(([pz]) => pz + 'x').join(', ')}.`);\n    if (est.sel && est.sel.ok === true && est.sel.v === est.sim.v && est.sel.pz === prazo) return recusa('Essa oferta já foi confirmada. Siga para os documentos.');\n    const leitura = dataIso(e.data_leitura);\n    const uc = so(e.unidade_consumidora);\n    const dados = [];\n    for (const d of est.conv.dados) {\n      const ehData = Number(d.tipo) === 4 || /data|leitura/i.test(d.nome);\n      const valorDado = ehData ? leitura : uc;\n      if (!valorDado) return recusa(ehData ? 'Falta a data da leitura que aparece na conta de luz (DD/MM/AAAA).' : 'Falta o número da unidade consumidora (instalação) que aparece na conta de luz.');\n      if (!ehData && d.formato) { try { if (!new RegExp(d.formato).test(valorDado)) return recusa(`O número \"${valorDado}\" não tem o formato esperado pela distribuidora. Peça para o lead conferir na conta de luz.`); } catch (erro) { } }\n      dados.push({ convenioDadosId: d.id, valor: valorDado, convenioId: est.conv.id });\n    }\n    const corpo = { produto: { convenio: { id: est.conv.id, dadosAdicionais: dados } },\n      operacao: { tabelaJuros: { id: est.conv.tab }, prazo, valorParcela: opcao[1], valorRenda: est.renda, diaRecebimentoId: est.dia == null ? -5 : est.dia,\n        tipoRenda: 0, vencimento: est.venc, valorSolicitado: est.sim.v } };\n    est.sel = { v: est.sim.v, pz: prazo, parc: opcao[1], ok: null };\n    est.uc = uc;\n    est.fin = false;\n    return chamar({ metodo: 'PUT', caminho: `propostas/${p}/produtos-ofertados/${est.conv.prod}`, corpo, reserva: `sel:${p}:${est.sim.v}:${prazo}:${chave(uc + leitura)}`, estado: est, etapa: ETAPAS.condicoes });\n  }\n  case 'listar_documentos': {\n    if (semProposta) return semProposta;\n    if (Array.isArray(est.docsReq) && est.docsReq.length) return pronto('Documentos: ' + est.docsReq.map((d) => d.nome + (d.obrig ? ' (obrigatório)' : '')).join(', ') + '.');\n    return chamar({ metodo: 'POST', caminho: 'Propostas/tipos-documentos', corpo: { proposta: { id: Number(p) }, operacao: { tipoModalidade: 2, tipoRenda: null } }, estado: est });\n  }\n  case 'enviar_documento': {\n    if (semProposta) return semProposta;\n    if (!est.sel || est.sel.ok !== true) return recusa('Os documentos entram depois que a financeira confirmar a oferta escolhida.');\n    if (!arquivo || arquivo.ok !== true) return recusa('Não achei um arquivo novo do lead (ou ele passa de 5 MB). Peça para mandar a foto ou o PDF aqui na conversa.');\n    const tipo = normalizar(e.tipo_documento);\n    const lista = Array.isArray(est.docsReq) ? est.docsReq : [];\n    const procurar = (re, padrao) => (lista.find((d) => re.test(normalizar(d.nome))) || { id: padrao }).id;\n    const documentoId = /fatura|luz|energia/.test(tipo) ? procurar(/fatura|energia/, 30) : /outro/.test(tipo) ? procurar(/outros/, 50) : procurar(/identifica/, 1);\n    const nomeDoc = (lista.find((d) => d.id === documentoId) || {}).nome || (documentoId === 30 ? 'FATURA DE ENERGIA' : documentoId === 1 ? 'DOCUMENTO DE IDENTIFICAÇÃO' : 'OUTROS');\n    est.docs = [...(Array.isArray(est.docs) ? est.docs : []).filter((d) => d.id !== documentoId), { id: documentoId, nome: nomeDoc }];\n    return chamar({ metodo: 'PUT', caminho: `propostas/${p}/documento`, corpo: { documento: { id: documentoId, conteudo: `data:${arquivo.mime};base64,${arquivo.base64}` } },\n      estado: est, etapa: ETAPAS.coleta, midia: arquivo.message_id, documentoId });\n  }\n  case 'finalizar_proposta': {\n    if (semProposta) return semProposta;\n    if (!est.sel || est.sel.ok !== true) return recusa('A oferta ainda não foi confirmada pela financeira. Use selecionar_oferta e aguarde.');\n    if (!est.sim || est.sel.v !== est.sim.v || !est.sim.pz.some(([pz, parc]) => pz === est.sel.pz && parc === est.sel.parc)) return recusa('O valor mudou depois da oferta escolhida. Refaça simular_oferta e selecionar_oferta antes de finalizar.');\n    if (est.proc && est.proc.acao === 'finalizar_proposta') return recusa('A proposta já foi enviada e está em processamento. Aguarde a mensagem automática.');\n    const obrigatorios = (Array.isArray(est.docsReq) && est.docsReq.length ? est.docsReq.filter((d) => d.obrig).map((d) => d.id) : [1, 30]);\n    const enviados = (Array.isArray(est.docs) ? est.docs : []).map((d) => d.id);\n    const faltaDoc = obrigatorios.filter((id) => !enviados.includes(id));\n    if (faltaDoc.length) return recusa('Faltam documentos obrigatórios. Use listar_documentos e enviar_documento antes.');\n    if (/^a-definir/.test(cfg.vendedorCelular) || /^a-definir/.test(cfg.vendedorNome)) return recusa('Configuração do vendedor pendente. Chame o time.');\n    const falta = [];\n    const pega = (campo, max) => { const v = txt(e[campo], max); if (!v) falta.push(campo); return v; };\n    const SEXO = { masculino: 0, feminino: 1, outro: 3, outros: 3 };\n    const CIVIL = { solteiro: 0, solteira: 0, casado: 1, casada: 1, separado: 2, separada: 2, divorciado: 2, divorciada: 2, desquitado: 2, viuvo: 3, viuva: 3, outros: 4, 'uniao estavel': 4 };\n    const ESCOLA = { 'fundamental incompleto': 1, 'fundamental completo': 2, 'medio incompleto': 3, 'medio completo': 4, graduacao: 5, superior: 5, pos: 6, 'pos graduacao': 6, mestrado: 7, doutorado: 8 };\n    const REF = { parente: 0, amigo: 1, amiga: 1, vizinho: 2, vizinha: 2, conhecido: 3, conhecida: 3, cliente: 4 };\n    const CONTA = { corrente: 0, 'conta corrente': 0, poupanca: 1, caixa_facil: 2, 'caixa facil': 2 };\n    const BANCOS = { 'banco do brasil': '001', bb: '001', caixa: '104', 'caixa economica': '104', bradesco: '237', itau: '341', santander: '033', nubank: '260', nu: '260',\n      inter: '077', c6: '336', picpay: '380', 'mercado pago': '323', pagbank: '290', pagseguro: '290', sicoob: '756', sicredi: '748', bnb: '004', 'banco do nordeste': '004', next: '237', neon: '655' };\n    const tempoConta = (anos) => (anos < 1 ? 0 : anos < 3 ? 1 : anos < 5 ? 2 : 3);\n    const tempoEmprego = (meses) => (meses <= 3 ? 0 : meses <= 6 ? 1 : meses <= 12 ? 2 : meses <= 36 ? 3 : 4);\n    const sexo = SEXO[normalizar(e.sexo)];\n    const civil = CIVIL[normalizar(e.estado_civil)];\n    const escola = ESCOLA[normalizar(e.escolaridade).replace(/ensino /, '')];\n    const bancoTexto = normalizar(e.banco);\n    const banco = /^\\d{1,3}$/.test(so(e.banco)) && so(e.banco) === String(e.banco).trim() ? so(e.banco).padStart(3, '0') : BANCOS[bancoTexto] || '';\n    const cidade = cidadeDe('endereco');\n    const natal = cidadeDe('naturalidade');\n    const problemas = [];\n    if (sexo === undefined) problemas.push('sexo');\n    if (civil === undefined) problemas.push('estado civil');\n    if (civil === 1 && !txt(e.nome_conjuge)) problemas.push('nome do cônjuge');\n    if (escola === undefined) problemas.push('escolaridade');\n    if (!banco) problemas.push('banco (nome ou código de 3 números)');\n    if (!cidade) problemas.push('cidade do endereço (com acentos) e UF');\n    if (!natal) problemas.push('cidade e UF onde nasceu');\n    if (!ufId(e.rg_uf)) problemas.push('UF do RG');\n    if (!dataIso(e.rg_emissao)) problemas.push('data de emissão do RG');\n    if (so(e.cep).length !== 8) problemas.push('CEP');\n    if (!/^\\d+$/.test(so(e.numero))) problemas.push('número da casa');\n    if (so(e.ref1_telefone).length < 10 || so(e.ref2_telefone).length < 10) problemas.push('telefones das duas referências com DDD');\n    if (REF[normalizar(e.ref1_tipo)] === undefined || REF[normalizar(e.ref2_tipo)] === undefined) problemas.push('tipo das referências');\n    if (CONTA[normalizar(e.tipo_conta).replace(/ /g, '_')] === undefined && CONTA[normalizar(e.tipo_conta)] === undefined) problemas.push('tipo de conta');\n    const corpo = { proposta: {\n      cliente: { nome: txt(s.nome, 80), rg: pega('rg', 20), rgEmissor: pega('rg_emissor', 10).toUpperCase(), rgUfId: ufId(e.rg_uf), rgEmissao: dataIso(e.rg_emissao),\n        sexo, estadoCivil: civil, nacionalidadeId: 1, naturalidadeUfId: natal ? natal.ufId : 0, naturalidadeCidadeId: natal ? natal.id : 0, grauInstrucaoId: escola,\n        nomeMae: pega('nome_mae', 80), ...(civil === 1 ? { nomeConjuge: txt(e.nome_conjuge, 80) } : {}), pep: /^s/i.test(String(e.pep || '').trim()) },\n      contatos: { contato: { ...(txt(e.email) ? { email: txt(e.email).toLowerCase() } : {}), telefone: s.telefone.replace(/^55/, '') },\n        referencia: [\n          { id: 0, nome: pega('ref1_nome', 80), telefone: so(e.ref1_telefone).replace(/^55(?=\\d{10,11}$)/, ''), grau: REF[normalizar(e.ref1_tipo)] },\n          { id: 0, nome: pega('ref2_nome', 80), telefone: so(e.ref2_telefone).replace(/^55(?=\\d{10,11}$)/, ''), grau: REF[normalizar(e.ref2_tipo)] }] },\n      endereco: { cep: so(e.cep), logradouro: pega('logradouro', 100), numero: Number(so(e.numero)), bairro: pega('bairro', 60), complemento: txt(e.complemento, 60), cidadeId: cidade ? cidade.id : 0 },\n      bancario: { bancoId: banco, agencia: so(e.agencia), digito: so(e.agencia_digito), numero: so(e.conta), conta: 1,\n        tipoConta: CONTA[normalizar(e.tipo_conta).replace(/ /g, '_')] ?? CONTA[normalizar(e.tipo_conta)], tempoConta: tempoConta(num(e.tempo_conta) || 0) },\n      profissional: { empresa: pega('empresa', 80), profissaoId: est.ocup || 8, tempoEmpregoAtual: tempoEmprego(num(e.tempo_emprego) || 0) },\n      unidade: { nomeVendedor: cfg.vendedorNome, celularVendedor: cfg.vendedorCelular },\n      operacao: { produtoId: est.conv.prod, tipoModalidade: 2, convenioId: est.conv.id, vencimento: est.venc, tabelaJurosId: est.conv.tab,\n        valorSolicitado: est.sel.v, prazo: est.sel.pz, valorParcela: est.sel.parc, renda: est.renda, tipoRenda: 0 } } };\n    if (!so(e.agencia)) problemas.push('agência');\n    if (so(e.conta).length < 3) problemas.push('número da conta com dígito');\n    const pendentes = [...falta, ...problemas];\n    if (pendentes.length) return recusa('Faltam ou estão inválidos: ' + pendentes.join(', ') + '. Pergunte ao lead só isso e tente de novo.');\n    est.fin = true;\n    return chamar({ metodo: 'PUT', caminho: `propostas/${p}/proposta-credito`, corpo, reserva: `fin:${p}:${chave(JSON.stringify(corpo))}`, estado: est, etapa: ETAPAS.banco });\n  }\n  case 'consultar_proposta': {\n    if (semProposta) return semProposta;\n    const recente = est.lido && Date.now() - new Date(est.lido).getTime() < 10 * 60 * 1000;\n    if (!/^s/i.test(String(e.atualizar || '').trim()) || recente) return pronto(`Situação gravada: ${est.sit || 'aguardando retorno da financeira'}${est.motivos ? ' (' + est.motivos + ')' : ''}.`);\n    return chamar({ metodo: 'GET', caminho: `propostas/${p}/proposta-credito`, estado: est });\n  }\n  default:\n    return recusa('Ferramenta desconhecida.');\n}"
+      }
+    },
+    {
+      "id": "28-chamarafinanceira",
+      "name": "Chamar a financeira?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        6720,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c28",
+              "leftValue": "={{ $json.chamar === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "29-precisadereserva",
+      "name": "Precisa de reserva?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        6960,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c29",
+              "leftValue": "={{ Boolean($json.reserva) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "30-reservaroperação",
+      "name": "Reservar operação",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        7200,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "insert into credaz_cfz_operacoes (chave, acao, telefone, deal_id) values ($1, $2, $3, $4) on conflict (chave) do nothing returning chave",
+        "options": {
+          "queryReplacement": "={{ [$(\"Planejar\").first().json.reserva, $(\"Pedido do agente\").first().json.acao, $(\"Pedido do agente\").first().json.telefone, $(\"Estado\").first().json.dealId] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "SdrPgMemoria0001",
+          "name": "24/7 · Postgres n8n (memória)"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "31-primeiravez",
+      "name": "Primeira vez?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        7440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c31",
+              "leftValue": "={{ Boolean($json.chave) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "32-operaçãorepetida",
+      "name": "Operação repetida",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        7680,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a",
+              "name": "ok",
+              "value": "={{ false }}",
+              "type": "boolean"
+            },
+            {
+              "id": "b",
+              "name": "mensagem",
+              "value": "Esse mesmo pedido já foi enviado à financeira. Não repita: aguarde a mensagem automática ou use consultar_proposta.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "33-cfzchamada",
+      "name": "CFZ · chamada",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        7920,
+        0
+      ],
+      "parameters": {
+        "method": "={{ $(\"Planejar\").first().json.metodo }}",
+        "url": "=https://api-externo-stag.crefazon.com.br/api/v2/{{ $(\"Planejar\").first().json.caminho }}",
+        "sendHeaders": true,
+        "specifyHeaders": "keypair",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $(\"CFZ · login\").first().json.data.autenticacao.token }}"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        },
+        "sendBody": "={{ $(\"Planejar\").first().json.metodo !== \"GET\" }}",
+        "specifyBody": "json",
+        "jsonBody": "={{ $(\"Planejar\").first().json.corpo ? JSON.stringify($(\"Planejar\").first().json.corpo) : \"{}\" }}"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "34-interpretar",
+      "name": "Interpretar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        8160,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const ETAPAS = {\"novo\": \"6afe1d632fbf58001fcfc512\", \"produto\": \"6afe1d632fbf58001fcfc513\", \"analise\": \"6afe1d632fbf58001fcfc514\", \"condicoes\": \"6afe1d632fbf58001fcfc515\", \"coleta\": \"6afe1d632fbf58001fcfc516\", \"banco\": \"6afe242c643baa001fed117b\", \"aprovado\": \"6afe3f78712e04001dd6f435\"};\nconst ORDEM = [ETAPAS.novo, ETAPAS.produto, ETAPAS.analise, ETAPAS.condicoes, ETAPAS.coleta, ETAPAS.banco, ETAPAS.aprovado];\nconst normalizar = (t) => String(t || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\\s+/g, ' ').trim();\nconst SITUACOES = [\n  ['pre analise', 'analise'], ['selecao oferta', 'condicoes'], ['aguard cadastro', 'coleta'],\n  ['aguard analise', 'banco'], ['em analise', 'banco'], ['proposta pendente', 'banco'], ['fila contato', 'banco'],\n  ['contato pendente', 'banco'], ['aguard validacao', 'banco'], ['atuacao cliente', 'banco'], ['falha de comunicacao', 'banco'],\n  ['aguard assinatura', 'aprovado'], ['aguard efetivacao', 'aprovado'], ['aguard averbacao', 'aprovado'], ['fila pagamento', 'aprovado']\n];\nconst FINAIS = { 'operacao paga': 'ganha', 'negada': 'perdida', 'cancelada': 'perdida' };\nconst etapaDaSituacao = (nome) => {\n  const n = normalizar(nome);\n  const achou = SITUACOES.find(([prefixo]) => n.startsWith(prefixo));\n  return achou ? ETAPAS[achou[1]] : '';\n};\nconst finalDaSituacao = (nome) => FINAIS[normalizar(nome)] || '';\nconst decidirEtapa = (atual, alvo, voltar) => {\n  const i = ORDEM.indexOf(atual);\n  const j = ORDEM.indexOf(alvo);\n  if (!alvo || j < 0 || i < 0) return '';\n  if (j > i) return alvo;\n  if (voltar === true && j < i && atual !== ETAPAS.aprovado) return alvo;\n  return '';\n};\nconst camposDaNegociacao = (deal) => {\n  const porRotulo = {};\n  for (const f of (deal && Array.isArray(deal.deal_custom_fields) ? deal.deal_custom_fields : [])) {\n    const rotulo = (f.custom_field || {}).label;\n    if (rotulo) porRotulo[rotulo] = f.value;\n  }\n  return porRotulo;\n};\nconst lerEstado = (texto) => {\n  try { const e = JSON.parse(texto || '{}'); return e && typeof e === 'object' ? e : {}; } catch (erro) { return {}; }\n};\nconst reais = (v) => 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',').replace(/\\B(?=(\\d{3})+(?!\\d))/g, '.');\nconst textoDaOferta = (e) => e.sel ? reais(e.sel.v) + ' em ' + e.sel.pz + 'x de ' + reais(e.sel.parc) + (e.sel.ok === false ? ' (refazer simulação)' : '') : '';\nconst montarCampos = (deal, ids, estado, extras) => {\n  const atuais = (deal && Array.isArray(deal.deal_custom_fields) ? deal.deal_custom_fields : [])\n    .filter((f) => f.custom_field_id).map((f) => ({ custom_field_id: String(f.custom_field_id), value: f.value }));\n  const novos = { 'CFZ - Proposta': estado.p ? String(estado.p) : '', 'CFZ - Situação': estado.sit || '',\n    'CFZ - Oferta': textoDaOferta(estado), 'CFZ - Unidade consumidora': estado.uc || '',\n    ...(estado.sel && estado.sel.v ? { 'Valor': estado.sel.v } : {}), ...(extras || {}) };\n  const faltando = Object.keys(novos).filter((rotulo) => !ids[rotulo]);\n  const mapa = new Map(atuais.map((f) => [f.custom_field_id, f]));\n  for (const [rotulo, valor] of Object.entries(novos)) if (ids[rotulo]) mapa.set(ids[rotulo], { custom_field_id: ids[rotulo], value: valor });\n  return { campos: [...mapa.values()], faltando };\n};\nconst plano = $('Planejar').first().json;\nconst s = $('Estado').first().json;\nconst e = $('Pedido do agente').first().json;\nconst r = $json || {};\nconst corpo = r.body && typeof r.body === 'object' ? r.body : {};\nconst status = Number(r.statusCode || 0);\nconst dados = corpo.data || {};\nconst erros = Array.isArray(corpo.errors) ? corpo.errors.filter(Boolean).join('; ') : '';\nconst est = plano.estado;\nconst agora = new Date().toISOString();\nlet etapa = plano.etapa || '';\nlet voltar = false;\nlet mensagem = '';\nlet proposta = '';\nlet processo = '';\nif (!status || status >= 500) {\n  const escrita = Boolean(plano.reserva);\n  return [{ json: { ok: false, gravar: false, situacaoOperacao: 'desconhecida', processo: '', proposta: '',\n    mensagem: escrita\n      ? 'A financeira não confirmou se recebeu. NÃO repita esta ferramenta: diga ao lead que você vai conferir e aguarde a mensagem automática ou use consultar_proposta mais tarde.'\n      : 'O sistema da financeira não respondeu agora. Tente de novo em alguns instantes.' } }];\n}\nif (status >= 400 || corpo.success === false) {\n  return [{ json: { ok: false, gravar: false, situacaoOperacao: 'recusada', processo: '', proposta: '',\n    mensagem: 'A financeira recusou: ' + (erros || 'erro ' + status) + '. Explique ao lead de forma simples e corrija o que for preciso.' } }];\n}\nswitch (e.acao) {\n  case 'criar_pre_analise': {\n    proposta = String((dados.proposta || {}).id || '');\n    processo = String((dados.processo || {}).id || '');\n    est.p = proposta;\n    est.sit = 'Pré-análise';\n    est.proc = { acao: 'criar_pre_analise', id: processo, em: agora };\n    mensagem = 'Pedido de pré-análise enviado. O resultado chega por mensagem automática; diga ao lead que vai avisar assim que a financeira responder.';\n    break;\n  }\n  case 'listar_ofertas': {\n    const produtos = Array.isArray(dados.produtos) ? dados.produtos : [];\n    const energia = produtos.find((x) => /^energia$/i.test(String(x.nome || '').trim())) || produtos.find((x) => /energia/i.test(String(x.nome || '')) && !/cdc/i.test(String(x.nome || '')));\n    if (!energia) return [{ json: { ok: false, gravar: false, situacaoOperacao: 'concluida', mensagem: 'A financeira não ofereceu o crédito na conta de luz para este cliente. Explique com gentileza e chame o time.' } }];\n    const convenios = Array.isArray(energia.convenio) ? energia.convenio : [];\n    const conv = convenios.find((c) => /neoenergia|celpe|pernambuco|\\bpe\\b/i.test(String(c.nome || ''))) || convenios[0];\n    if (!conv) return [{ json: { ok: false, gravar: false, situacaoOperacao: 'concluida', mensagem: 'Não há distribuidora disponível para este cliente. Chame o time.' } }];\n    const tabela = (Array.isArray(conv.tabelaJuros) ? conv.tabelaJuros : [])[0] || (Array.isArray(energia.tabelaJuros) ? energia.tabelaJuros : [])[0];\n    const dia = (Array.isArray(energia.diaRecebimento) ? energia.diaRecebimento : [])[0];\n    est.conv = { prod: Number(energia.id), id: Number(conv.id), nome: String(conv.nome || ''), tab: tabela ? Number(tabela.id) : 0,\n      dados: (Array.isArray(conv.convenioDados) ? conv.convenioDados : []).sort((a, b) => (a.ordem || 0) - (b.ordem || 0))\n        .map((d) => ({ id: Number(d.convenioDadosId), nome: String(d.nome || ''), tipo: Number(d.tipo), formato: d.formato || '' })) };\n    est.renda = Number((dados.proposta || {}).valorRendaPresumida || 0);\n    est.dia = dia ? Number(dia.id) : -5;\n    if (!est.conv.tab || !est.renda) return [{ json: { ok: false, gravar: false, situacaoOperacao: 'concluida', mensagem: 'A financeira não devolveu tabela ou renda para seguir. Chame o time.' } }];\n    etapa = ETAPAS.condicoes;\n    mensagem = `Distribuidora ${est.conv.nome}. Dados da conta de luz que vão ser pedidos: ${est.conv.dados.map((d) => d.nome).join(', ')}. Próximo passo: calcular_vencimento.`;\n    break;\n  }\n  case 'calcular_vencimento': {\n    const venc = String(((dados.vencimento || [])[0] || {}).data || '').slice(0, 10);\n    if (!venc) return [{ json: { ok: false, gravar: false, situacaoOperacao: 'concluida', mensagem: 'A financeira não devolveu vencimento. Tente de novo em instantes.' } }];\n    if (est.venc && est.venc !== venc) { delete est.lim; delete est.sim; if (est.sel) est.sel.ok = false; voltar = true; }\n    est.venc = venc;\n    mensagem = `Primeiro vencimento em ${venc.split('-').reverse().join('/')}. Próximo passo: consultar_limite.`;\n    break;\n  }\n  case 'consultar_limite': {\n    const l = dados.valorLimite || {};\n    est.lim = { max: Number(l.valorMaximoSolicitado || 0), parc: Number(l.valorMaximoParcela || 0), min: Number(l.valorMinimoParcela || 0) };\n    if (!est.lim.max) return [{ json: { ok: false, gravar: false, situacaoOperacao: 'concluida', mensagem: 'A financeira não liberou valor para este cliente agora. Explique com gentileza.' } }];\n    if (est.sel && est.sel.v > est.lim.max) { est.sel.ok = false; voltar = true; }\n    mensagem = `Limite: até ${reais(est.lim.max)}, com parcela de até ${reais(est.lim.parc)}. Pergunte quanto o lead quer e use simular_oferta.`;\n    break;\n  }\n  case 'simular_oferta': {\n    const pv = Array.isArray((dados.proposta || {}).prazoValor) ? dados.proposta.prazoValor : [];\n    const opcoes = pv.map((x) => [Number(x.prazo), Number(x.valorParcela)]).filter(([pz, v]) => pz > 0 && v > 0 && (!est.lim || !est.lim.parc || v <= est.lim.parc)).sort((a, b) => b[0] - a[0]);\n    if (!opcoes.length) return [{ json: { ok: false, gravar: false, situacaoOperacao: 'concluida', mensagem: 'Nenhum prazo cabe no limite de parcela para esse valor. Sugira um valor menor.' } }];\n    const anterior = est.sel;\n    est.sim = { v: plano.valor, pz: opcoes };\n    if (anterior && (anterior.v !== plano.valor || !opcoes.some(([pz, v]) => pz === anterior.pz && v === anterior.parc))) {\n      est.sel = { ...anterior, ok: false };\n      est.fin = false;\n      voltar = true;\n    }\n    mensagem = `Simulação para ${reais(plano.valor)}: ${opcoes.map(([pz, v]) => pz + 'x de ' + reais(v)).join(', ')}.` + (voltar ? ' A oferta escolhida antes deixou de valer: depois que o lead escolher o prazo, use selecionar_oferta de novo.' : '');\n    break;\n  }\n  case 'selecionar_oferta': {\n    processo = String((dados.processo || {}).id || '');\n    est.proc = { acao: 'selecionar_oferta', id: processo, em: agora };\n    mensagem = 'Oferta enviada para a segunda análise da financeira. O resultado chega por mensagem automática.';\n    break;\n  }\n  case 'listar_documentos': {\n    const lista = Array.isArray(dados.documentosProduto) ? dados.documentosProduto : [];\n    est.docsReq = lista.map((d) => ({ id: Number(d.id), nome: String(d.nome || ''), obrig: d.obrigatorio === true }));\n    mensagem = 'Documentos: ' + est.docsReq.map((d) => d.nome + (d.obrig ? ' (obrigatório)' : '')).join(', ') + '. Peça cada um por foto aqui na conversa.';\n    break;\n  }\n  case 'enviar_documento': {\n    mensagem = 'Documento enviado para a proposta.';\n    break;\n  }\n  case 'finalizar_proposta': {\n    processo = String((dados.processo || {}).id || '');\n    est.proc = { acao: 'finalizar_proposta', id: processo, em: agora };\n    mensagem = 'Cadastro enviado para a análise da financeira. O resultado chega por mensagem automática.';\n    break;\n  }\n  case 'consultar_proposta': {\n    const prop = dados.proposta || {};\n    const sit = prop.situacao || {};\n    est.sit = String(sit.nome || est.sit || '');\n    est.motivos = (Array.isArray(sit.motivo) ? sit.motivo : []).map((m) => m.nome || m).filter(Boolean).join(', ');\n    est.lido = agora;\n    etapa = etapaDaSituacao(est.sit);\n    mensagem = `Situação: ${est.sit}${est.motivos ? ' (' + est.motivos + ')' : ''}.`;\n    break;\n  }\n}\nif (!proposta && est.p) proposta = String(est.p);\nconst destino = decidirEtapa(s.etapa, voltar ? ETAPAS.condicoes : etapa, voltar);\nconst { campos, faltando } = montarCampos(s.deal, s.ids, est);\nreturn [{ json: { ok: true, gravar: true, mensagem, estado: est, proposta, processo, situacaoOperacao: processo ? 'aguardando' : 'concluida',\n  corpoRd: { deal: { deal_custom_fields: campos, ...(destino ? { deal_stage_id: destino } : {}) } }, faltando } }];"
+      }
+    },
+    {
+      "id": "35-registraroperação",
+      "name": "Registrar operação",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        8400,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "update credaz_cfz_operacoes set situacao = $2, proposta_id = nullif($3, ''), processo_id = nullif($4, ''), atualizado_em = now() where chave = $1",
+        "options": {
+          "queryReplacement": "={{ [$(\"Planejar\").first().json.reserva, $json.situacaoOperacao, $json.proposta || \"\", $json.processo || \"\"] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "SdrPgMemoria0001",
+          "name": "24/7 · Postgres n8n (memória)"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "36-liberarreservarecusada",
+      "name": "Liberar reserva recusada",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        8640,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "delete from credaz_cfz_operacoes where chave = $1 and $2 = 'recusada'",
+        "options": {
+          "queryReplacement": "={{ [$(\"Planejar\").first().json.reserva, $(\"Interpretar\").first().json.situacaoOperacao] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "SdrPgMemoria0001",
+          "name": "24/7 · Postgres n8n (memória)"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "37-registrarproposta",
+      "name": "Registrar proposta",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        8880,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "insert into credaz_cfz_propostas (proposta_id, deal_id, telefone, ultima_situacao) select $1, $2, $3, 'Pré-análise' where $1 <> '' on conflict (proposta_id) do nothing",
+        "options": {
+          "queryReplacement": "={{ [$(\"Interpretar\").first().json.proposta || \"\", $(\"Estado\").first().json.dealId, $(\"Pedido do agente\").first().json.telefone] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "SdrPgMemoria0001",
+          "name": "24/7 · Postgres n8n (memória)"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "38-marcararquivoenviado",
+      "name": "Marcar arquivo enviado",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        9120,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "update credaz_wa_midias set enviada_em = now(), documento_id = $2 where message_id = $1 and $3 = 'true'",
+        "options": {
+          "queryReplacement": "={{ [$(\"Planejar\").first().json.midia || \"\", $(\"Planejar\").first().json.documentoId || 0, String($(\"Interpretar\").first().json.ok === true)] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "SdrPgMemoria0001",
+          "name": "24/7 · Postgres n8n (memória)"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "39-gravarnocrm",
+      "name": "Gravar no CRM?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        9360,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c39",
+              "leftValue": "={{ $(\"Interpretar\").first().json.gravar === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "40-salvarestado",
+      "name": "Salvar estado",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        9600,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "insert into credaz_cfz_estado (deal_id, estado) values ($1, $2::jsonb) on conflict (deal_id) do update set estado = excluded.estado, atualizado_em = now()",
+        "options": {
+          "queryReplacement": "={{ [$(\"Estado\").first().json.dealId, JSON.stringify($(\"Interpretar\").first().json.estado)] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "SdrPgMemoria0001",
+          "name": "24/7 · Postgres n8n (memória)"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "41-rdgravar",
+      "name": "RD · gravar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        9840,
+        0
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://crm.rdstation.com/api/v1/deals/{{ $(\"Estado\").first().json.dealId }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "options": {
+          "timeout": 8000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($(\"Interpretar\").first().json.corpoRd) }}"
+      },
+      "credentials": {
+        "httpQueryAuth": {
+          "id": "FJQikKfa2pFHXK6a",
+          "name": "Credaz · RD Station CRM"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "executeOnce": true
+    },
+    {
+      "id": "42-resposta",
+      "name": "Resposta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        10080,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const i = $('Interpretar').isExecuted ? $('Interpretar').first().json : null;\nconst p = $('Planejar').first().json;\nconst r = i || p;\nconst aviso = i && Array.isArray(i.faltando) && i.faltando.length ? ' (aviso interno: campos ausentes no CRM: ' + i.faltando.join(', ') + ')' : '';\nconst rd = $('RD · gravar').isExecuted ? $('RD · gravar').first().json : null;\nconst falhaRd = rd && rd.error ? ' (o CRM não gravou agora; o time confere)' : '';\nreturn [{ json: { ok: r.ok === true, mensagem: String(r.mensagem || '') + aviso + falhaRd, dados: r.dados || {} } }];"
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "43-recusadoestado",
+      "name": "Recusa do estado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        10320,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return [{ json: { ok: false, mensagem: $('Estado').first().json.motivo } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Pedido do agente": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Garantir tabelas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RD · variantes": {
+      "main": [
+        [
+          {
+            "node": "RD · buscar contato",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RD · buscar contato": {
+      "main": [
+        [
+          {
+            "node": "RD · contato",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Garantir tabelas": {
+      "main": [
+        [
+          {
+            "node": "RD · variantes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RD · contato": {
+      "main": [
+        [
+          {
+            "node": "Achou negociação?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Achou negociação?": {
+      "main": [
+        [
+          {
+            "node": "RD · negociação",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "RD · campos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RD · negociação": {
+      "main": [
+        [
+          {
+            "node": "RD · campos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RD · campos": {
+      "main": [
+        [
+          {
+            "node": "IDs dos campos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IDs dos campos": {
+      "main": [
+        [
+          {
+            "node": "Estado salvo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Estado salvo": {
+      "main": [
+        [
+          {
+            "node": "Estado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Estado": {
+      "main": [
+        [
+          {
+            "node": "Negociação aberta?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Negociação aberta?": {
+      "main": [
+        [
+          {
+            "node": "CFZ · login",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Recusa do estado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CFZ · login": {
+      "main": [
+        [
+          {
+            "node": "Entrou na financeira?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Entrou na financeira?": {
+      "main": [
+        [
+          {
+            "node": "Cidades necessárias",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Financeira indisponível",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cidades necessárias": {
+      "main": [
+        [
+          {
+            "node": "Precisa de cidade?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Precisa de cidade?": {
+      "main": [
+        [
+          {
+            "node": "CFZ · cidades",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Precisa de arquivo?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CFZ · cidades": {
+      "main": [
+        [
+          {
+            "node": "Precisa de arquivo?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Precisa de arquivo?": {
+      "main": [
+        [
+          {
+            "node": "Último arquivo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Planejar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Último arquivo": {
+      "main": [
+        [
+          {
+            "node": "Tem arquivo?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tem arquivo?": {
+      "main": [
+        [
+          {
+            "node": "Tamanho do arquivo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Planejar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tamanho do arquivo": {
+      "main": [
+        [
+          {
+            "node": "Cabe no limite?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cabe no limite?": {
+      "main": [
+        [
+          {
+            "node": "URL para baixar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Arquivo em base64",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "URL para baixar": {
+      "main": [
+        [
+          {
+            "node": "Baixar arquivo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Baixar arquivo": {
+      "main": [
+        [
+          {
+            "node": "Arquivo em base64",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Arquivo em base64": {
+      "main": [
+        [
+          {
+            "node": "Planejar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Planejar": {
+      "main": [
+        [
+          {
+            "node": "Chamar a financeira?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chamar a financeira?": {
+      "main": [
+        [
+          {
+            "node": "Precisa de reserva?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Precisa de reserva?": {
+      "main": [
+        [
+          {
+            "node": "Reservar operação",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "CFZ · chamada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reservar operação": {
+      "main": [
+        [
+          {
+            "node": "Primeira vez?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Primeira vez?": {
+      "main": [
+        [
+          {
+            "node": "CFZ · chamada",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Operação repetida",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CFZ · chamada": {
+      "main": [
+        [
+          {
+            "node": "Interpretar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Interpretar": {
+      "main": [
+        [
+          {
+            "node": "Registrar operação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar operação": {
+      "main": [
+        [
+          {
+            "node": "Liberar reserva recusada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Liberar reserva recusada": {
+      "main": [
+        [
+          {
+            "node": "Registrar proposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar proposta": {
+      "main": [
+        [
+          {
+            "node": "Marcar arquivo enviado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marcar arquivo enviado": {
+      "main": [
+        [
+          {
+            "node": "Gravar no CRM?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gravar no CRM?": {
+      "main": [
+        [
+          {
+            "node": "Salvar estado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Salvar estado": {
+      "main": [
+        [
+          {
+            "node": "RD · gravar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RD · gravar": {
+      "main": [
+        [
+          {
+            "node": "Resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
