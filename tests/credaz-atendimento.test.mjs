@@ -1,0 +1,247 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const raiz = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const ARQUIVOS = { atendimento: 'atendimento-whatsapp.json', ferramentas: 'cfz-ferramentas.json', retorno: 'cfz-retorno.json' }
+
+function gerar() {
+  const pasta = mkdtempSync(join(tmpdir(), 'credaz-'))
+  execFileSync('python3', ['-I', join(raiz, 'n8n/geradores/credaz_atendimento.py'), pasta, 'CANAL', 'a-definir-entrada', 'a-definir-cfz', 'homologacao', 'Sergio Gabriel', '81994017872'], { cwd: raiz })
+  const fluxos = Object.fromEntries(Object.entries(ARQUIVOS).map(([k, arquivo]) => [k, JSON.parse(readFileSync(join(pasta, arquivo), 'utf8'))]))
+  rmSync(pasta, { recursive: true })
+  return fluxos
+}
+
+const fluxos = gerar()
+const no = (fluxo, nome) => {
+  const achado = fluxo.nodes.find((n) => n.name === nome)
+  assert.ok(achado, 'nó ausente: ' + nome)
+  return achado
+}
+
+function rodar(fluxo, nome, nos, entrada = {}) {
+  const $ = (n) => {
+    if (!(n in nos)) return { isExecuted: false, first: () => { throw new Error('nó não executado: ' + n) }, all: () => [] }
+    const itens = Array.isArray(nos[n]) ? nos[n] : [nos[n]]
+    return { isExecuted: true, first: () => ({ json: itens[0] }), all: () => itens.map((json) => ({ json })) }
+  }
+  const $input = { first: () => ({ json: entrada }), all: () => [{ json: entrada }] }
+  return new Function('$', '$input', '$json', no(fluxo, nome).parameters.jsCode)($, $input, entrada)
+}
+
+const ETAPA = {
+  analise: '6afe1d632fbf58001fcfc514', condicoes: '6afe1d632fbf58001fcfc515', coleta: '6afe1d632fbf58001fcfc516',
+  banco: '6afe242c643baa001fed117b', aprovado: '6afe3f78712e04001dd6f435',
+}
+const IDS = { 'CFZ - Proposta': 'f1', 'CFZ - Situação': 'f2', 'CFZ - Oferta': 'f3', 'CFZ - Unidade consumidora': 'f4', Valor: 'f5', 'Valor liberado (R$)': 'f6' }
+const DEAL = { _id: 'a'.repeat(24), deal_stage: { _id: ETAPA.condicoes }, contacts: [{ name: 'Maria Silva' }], deal_custom_fields: [{ custom_field_id: 'meta1', value: 'lead-123', custom_field: { label: 'Meta - ID do lead' } }] }
+const CONV = { prod: 6, id: 1, nome: 'NEOENERGIA PE', tab: 549, dados: [{ id: 12, nome: 'N° da Instalação', tipo: 1, formato: '^(?=.*[1-9])[0-9]{1,10}$' }, { id: 23, nome: 'Data de Leitura', tipo: 4, formato: '' }] }
+const BASE = { p: '1028865151', conv: CONV, renda: 2114.57, venc: '2026-12-18', lim: { max: 2500, parc: 381.89, min: 58.19 } }
+
+function planejar(acao, args, estado, extras = {}) {
+  const estadoNo = { ok: true, dealId: DEAL._id, deal: DEAL, ids: IDS, nome: 'Maria Silva', telefone: '5581999990000', etapa: extras.etapa || ETAPA.condicoes, estado, titular: extras.titular || 'Sim', ocupacao: 'CLT' }
+  const nos = { 'Pedido do agente': { acao, telefone: '5581999990000', ...args }, Estado: estadoNo, Config: { urlRetorno: 'https://x/webhook/r', vendedorNome: 'Sergio Gabriel', vendedorCelular: '81994017872' }, ...(extras.nos || {}) }
+  return rodar(fluxos.ferramentas, 'Planejar', nos)[0].json
+}
+
+function interpretar(acao, plano, resposta, etapaAtual) {
+  const estadoNo = { ok: true, dealId: DEAL._id, deal: DEAL, ids: IDS, etapa: etapaAtual, estado: plano.estadoAntes }
+  return rodar(fluxos.ferramentas, 'Interpretar', { Planejar: plano, Estado: estadoNo, 'Pedido do agente': { acao } }, resposta)[0].json
+}
+
+test('os três fluxos guardam só execução com erro e a ferramenta só aceita o fluxo de atendimento', () => {
+  const manifesto = JSON.parse(readFileSync(join(raiz, 'n8n/clientes-manifesto.json'), 'utf8'))
+  for (const [k, arquivo] of Object.entries(ARQUIVOS)) {
+    const f = fluxos[k]
+    assert.equal(f.settings.saveDataSuccessExecution, 'none')
+    assert.equal(f.settings.saveDataErrorExecution, 'all')
+    assert.equal(f.settings.saveManualExecutions, false)
+    assert.equal(manifesto['clientes/credaz/' + arquivo].nome, f.name)
+    assert.ok(!f.nodes.some((n) => n.parameters && n.parameters.options && n.parameters.options.saveExecutionProgress))
+  }
+  assert.equal(fluxos.ferramentas.settings.callerPolicy, 'workflowsFromAList')
+  assert.equal(fluxos.ferramentas.settings.callerIds, manifesto['clientes/credaz/atendimento-whatsapp.json'].id)
+  assert.equal(manifesto['clientes/credaz/cfz-ferramentas.json'].ativar, true)
+})
+
+test('cada método da API vira uma ferramenta do agente apontando para o subfluxo com a ação fixa', () => {
+  const manifesto = JSON.parse(readFileSync(join(raiz, 'n8n/clientes-manifesto.json'), 'utf8'))
+  const idFerramentas = manifesto['clientes/credaz/cfz-ferramentas.json'].id
+  const ferramentas = fluxos.atendimento.nodes.filter((n) => n.type === '@n8n/n8n-nodes-langchain.toolWorkflow')
+  assert.deepEqual(ferramentas.map((n) => n.name).sort(), ['calcular_vencimento', 'consultar_limite', 'consultar_proposta', 'criar_pre_analise', 'enviar_documento',
+    'finalizar_proposta', 'listar_documentos', 'listar_ofertas', 'selecionar_oferta', 'simular_oferta'])
+  for (const f of ferramentas) {
+    assert.equal(f.parameters.workflowId.value, idFerramentas)
+    assert.equal(f.parameters.workflowInputs.value.acao, f.name)
+    assert.ok(f.parameters.workflowInputs.value.telefone.includes('Normalizar'), 'telefone vem da conversa, não do modelo')
+    assert.ok((fluxos.atendimento.connections[f.name].ai_tool || []).flat().some((d) => d.node === 'Agente Credaz'))
+  }
+})
+
+test('WhatsApp: texto do lead, comando do time e arquivo guardado', () => {
+  const omni = ({ texto = 'oi', minha = false, tipo = 'TEXT', extra = {} } = {}) => ({ body: { message: {
+    _id: 'MSG1', metadata: { from_me: minha }, sender: { identifier: minha ? '558194017872' : '5581999990000', name: 'Maria' },
+    recipient: { identifier: minha ? '5581999990000' : '558194017872' },
+    contents: [{ type: tipo, message: texto, external_information: { webhook_type: 'ReceivedCallback', from_me: minha }, internal_information: {}, ...extra }] } } })
+  const normalizar = (corpo) => rodar(fluxos.atendimento, 'Normalizar', { 'WhatsApp (Omni)': corpo })[0].json
+  const lead = normalizar(omni({ texto: ' quero o crédito ' }))
+  assert.equal(lead.ignorar, false)
+  assert.equal(lead.telefone, '5581999990000')
+  assert.equal(lead.mensagem, 'quero o crédito')
+  const pausa = normalizar(omni({ texto: '#pausar', minha: true }))
+  assert.equal(pausa.ignorar, true)
+  assert.equal(pausa.comando, 'pausar')
+  assert.equal(pausa.telefone, '5581999990000')
+  assert.equal(normalizar(omni({ texto: '#bot', minha: true })).comando, 'retomar')
+  assert.equal(normalizar(omni({ texto: 'oi', minha: true })).comando, '')
+  const foto = normalizar(omni({ texto: '', tipo: 'IMAGE', extra: { media_url: 'https://cdn.exemplo/f.jpg' } }))
+  assert.equal(foto.arquivo.url, 'https://cdn.exemplo/f.jpg')
+  assert.ok(foto.mensagem.includes('enviar_documento'))
+  const audio = normalizar(omni({ texto: '', tipo: 'AUDIO' }))
+  assert.equal(audio.arquivo, null)
+  assert.ok(audio.mensagem.includes('áudio'))
+})
+
+test('pré-análise: valida CPF e titularidade, usa o nome do CRM e reserva uma proposta por negociação', () => {
+  const cidade = { 'Cidades necessárias': [{ papel: 'endereco', nomeCidade: 'Gravatá', uf: 'PE' }], 'CFZ · cidades': [{ body: { data: { endereco: [{ cidadeId: 1606, uf: 'PE', ufId: 17 }] } } }] }
+  assert.equal(planejar('criar_pre_analise', { cpf: '11111111111', nascimento: '10/07/1980', cidade: 'Gravatá', uf: 'PE' }, {}, { nos: cidade }).ok, false)
+  assert.equal(planejar('criar_pre_analise', { cpf: '52998224725', nascimento: '10/07/1980' }, {}, { titular: 'Não', nos: cidade }).ok, false)
+  const r = planejar('criar_pre_analise', { cpf: '529.982.247-25', nascimento: '10/07/1980', cidade: 'Gravatá', uf: 'PE' }, {}, { nos: cidade })
+  assert.equal(r.chamar, true)
+  assert.equal(r.reserva, 'pre:' + DEAL._id)
+  assert.deepEqual(r.corpo.cliente, { cpf: '52998224725', nome: 'Maria Silva', nascimento: '1980-07-10' })
+  assert.equal(r.corpo.profissional.ocupacaoId, 1)
+  assert.equal(r.corpo.endereco.cidadeId, 1606)
+  assert.equal(r.corpo.operacao.urlNotificacao, 'https://x/webhook/r')
+  assert.equal(planejar('criar_pre_analise', { cpf: '52998224725' }, { p: '1' }).ok, false)
+})
+
+test('a proposta criada vai na hora para o card do RD sem apagar os campos que já existem', () => {
+  const plano = planejar('criar_pre_analise', { cpf: '52998224725', nascimento: '10/07/1980', cidade: 'Gravatá', uf: 'PE' }, {},
+    { nos: { 'Cidades necessárias': [{ papel: 'endereco', nomeCidade: 'Gravatá', uf: 'PE' }], 'CFZ · cidades': [{ body: { data: { endereco: [{ cidadeId: 1606, uf: 'PE' }] } } }] } })
+  const r = interpretar('criar_pre_analise', plano, { statusCode: 202, body: { success: true, data: { processo: { id: 37031 }, proposta: { id: 1028865151 } } } }, '6afe1d632fbf58001fcfc512')
+  assert.equal(r.proposta, '1028865151')
+  assert.equal(r.processo, '37031')
+  assert.equal(r.situacaoOperacao, 'aguardando')
+  const campos = Object.fromEntries(r.corpoRd.deal.deal_custom_fields.map((c) => [c.custom_field_id, c.value]))
+  assert.equal(campos.f1, '1028865151')
+  assert.equal(campos.meta1, 'lead-123')
+  assert.equal(r.corpoRd.deal.deal_stage_id, ETAPA.analise)
+})
+
+test('regra do valor: simular outro valor invalida a oferta escolhida e volta a etapa para condições', () => {
+  const comOferta = { ...BASE, sim: { v: 1800, pz: [[24, 270.57], [20, 279.4]] }, sel: { v: 1800, pz: 20, parc: 279.4, ok: true }, fin: false }
+  const plano = planejar('simular_oferta', { valor: '1.500' }, comOferta)
+  assert.equal(plano.valor, 1500)
+  const r = interpretar('simular_oferta', plano, { statusCode: 200, body: { success: true, data: { proposta: { prazoValor: [{ prazo: 24, valorParcela: 230.1 }, { prazo: 12, valorParcela: 400 }] } } } }, ETAPA.coleta)
+  assert.equal(r.estado.sel.ok, false)
+  assert.deepEqual(r.estado.sim.pz, [[24, 230.1]], 'parcela acima do limite sai das opções')
+  assert.equal(r.corpoRd.deal.deal_stage_id, ETAPA.condicoes)
+  assert.ok(r.mensagem.includes('selecionar_oferta de novo'))
+  assert.equal(planejar('simular_oferta', { valor: '3000' }, comOferta).ok, false, 'acima do limite')
+})
+
+test('selecionar usa a parcela da simulação vigente, nunca a dita pelo modelo, e finalizar recusa oferta velha', () => {
+  const estado = { ...BASE, sim: { v: 1800, pz: [[24, 270.57], [20, 279.4]] } }
+  assert.equal(planejar('selecionar_oferta', { prazo: '18', unidade_consumidora: '166003', data_leitura: '26/10/2026' }, estado).ok, false)
+  const r = planejar('selecionar_oferta', { prazo: '20x', unidade_consumidora: '0000166003', data_leitura: '26/10/2026' }, estado)
+  assert.equal(r.corpo.operacao.valorParcela, 279.4)
+  assert.equal(r.corpo.operacao.valorSolicitado, 1800)
+  assert.deepEqual(r.corpo.produto.convenio.dadosAdicionais, [{ convenioDadosId: 12, valor: '0000166003', convenioId: 1 }, { convenioDadosId: 23, valor: '2026-10-26', convenioId: 1 }])
+  assert.ok(r.reserva.startsWith('sel:1028865151:1800:20:'))
+  const velha = { ...BASE, sim: { v: 1500, pz: [[24, 230.1]] }, sel: { v: 1800, pz: 20, parc: 279.4, ok: true }, docs: [{ id: 1 }, { id: 30 }] }
+  const fin = planejar('finalizar_proposta', {}, velha)
+  assert.equal(fin.ok, false)
+  assert.ok(fin.mensagem.includes('Refaça simular_oferta'))
+})
+
+test('finalizar monta o cadastro com os códigos da financeira e aponta o que falta', () => {
+  const pronto = { ...BASE, ocup: 3, sim: { v: 1800, pz: [[20, 279.4]] }, sel: { v: 1800, pz: 20, parc: 279.4, ok: true }, docs: [{ id: 1 }, { id: 30 }] }
+  const cidades = { 'Cidades necessárias': [{ papel: 'endereco', nomeCidade: 'Gravatá', uf: 'PE' }, { papel: 'naturalidade', nomeCidade: 'Caruaru', uf: 'PE' }],
+    'CFZ · cidades': [{ body: { data: { endereco: [{ cidadeId: 1606, uf: 'PE', ufId: 17 }] } } }, { body: { data: { endereco: [{ cidadeId: 1500, uf: 'PE', ufId: 17 }] } } }] }
+  const dados = { rg: '1234567', rg_emissor: 'sds', rg_uf: 'PE', rg_emissao: '10/11/2013', sexo: 'Feminino', estado_civil: 'solteira', naturalidade_cidade: 'Caruaru', naturalidade_uf: 'PE',
+    escolaridade: 'médio completo', nome_mae: 'Ana Silva', pep: 'não', cep: '55642-210', logradouro: 'Av. Agamenon', numero: '280', bairro: 'Prado', cidade: 'Gravatá', uf: 'PE',
+    ref1_nome: 'João', ref1_telefone: '(81) 98888-7777', ref1_tipo: 'parente', ref2_nome: 'Rita', ref2_telefone: '81977776666', ref2_tipo: 'vizinha',
+    banco: 'Caixa', agencia: '1234', agencia_digito: '', conta: '00012345-6', tipo_conta: 'poupança', tempo_conta: '4', empresa: 'INSS', tempo_emprego: '120' }
+  const r = planejar('finalizar_proposta', dados, pronto, { nos: cidades })
+  assert.equal(r.chamar, true, r.mensagem)
+  const c = r.corpo.proposta
+  assert.equal(c.cliente.rgUfId, 17)
+  assert.equal(c.cliente.sexo, 1)
+  assert.equal(c.cliente.grauInstrucaoId, 4)
+  assert.equal(c.cliente.naturalidadeCidadeId, 1500)
+  assert.equal(c.bancario.bancoId, '104')
+  assert.equal(c.bancario.tipoConta, 1)
+  assert.equal(c.bancario.tempoConta, 2)
+  assert.equal(c.profissional.tempoEmpregoAtual, 4)
+  assert.deepEqual(c.operacao, { produtoId: 6, tipoModalidade: 2, convenioId: 1, vencimento: '2026-12-18', tabelaJurosId: 549, valorSolicitado: 1800, prazo: 20, valorParcela: 279.4, renda: 2114.57, tipoRenda: 0 })
+  assert.equal(c.contatos.referencia[1].grau, 2)
+  const faltando = planejar('finalizar_proposta', { ...dados, nome_mae: '', banco: 'banco desconhecido' }, pronto, { nos: cidades })
+  assert.equal(faltando.ok, false)
+  assert.ok(faltando.mensagem.includes('nome_mae') && faltando.mensagem.includes('banco'))
+})
+
+test('consultar_proposta lê o CRM primeiro e só chama a financeira quando pedido', () => {
+  const r = planejar('consultar_proposta', {}, { p: '1', sit: 'Aguard. Análise' })
+  assert.equal(r.chamar, false)
+  assert.ok(r.mensagem.includes('Aguard. Análise'))
+  assert.equal(planejar('consultar_proposta', { atualizar: 'sim' }, { p: '1', sit: 'Aguard. Análise' }).chamar, true)
+  assert.equal(planejar('consultar_proposta', { atualizar: 'sim' }, { p: '1', lido: new Date().toISOString() }).chamar, false)
+})
+
+function decidir({ estado, etapa, situacao, evento, acao = '' }) {
+  const deal = { ...DEAL, deal_stage: { _id: etapa } }
+  const nos = {
+    'Localizar proposta': { deal_id: DEAL._id, telefone: '5581999990000', proposta_id: '1028865151', acao },
+    'CFZ · proposta': { body: { data: { proposta: { situacao: { nome: situacao, motivo: [] } } } } },
+    'RD · negociação': deal, 'IDs dos campos': IDS, 'Estado salvo': { estado: JSON.stringify(estado) },
+  }
+  if (evento) nos['CFZ · processamento'] = { body: { data: { evento } } }
+  return rodar(fluxos.retorno, 'Decidir', nos)[0].json
+}
+
+test('retorno: a situação da financeira só avança a etapa do RD', () => {
+  const r = decidir({ estado: { ...BASE, sit: 'Aguard. Análise' }, etapa: ETAPA.banco, situacao: 'Aguard. Assinatura' })
+  assert.equal(r.corpoRd.deal.deal_stage_id, ETAPA.aprovado)
+  assert.ok(r.mensagem.includes('assinatura'))
+  const atras = decidir({ estado: { ...BASE, sit: 'Aguard. Análise' }, etapa: ETAPA.aprovado, situacao: 'Aguard. Cadastro' })
+  assert.equal(atras.corpoRd.deal.deal_stage_id, undefined)
+})
+
+test('retorno: novo limite menor que a oferta derruba a oferta e volta para condições', () => {
+  const estado = { ...BASE, sim: { v: 1800, pz: [[20, 279.4]] }, sel: { v: 1800, pz: 20, parc: 279.4, ok: null }, proc: { acao: 'selecionar_oferta', id: '37033' } }
+  const r = decidir({ estado, etapa: ETAPA.coleta, situacao: 'Seleção Oferta', acao: 'selecionar_oferta',
+    evento: { id: 37033, status: 'sucesso', detalhes: { proposta: { aprovado: true, novoLimite: { valorLimiteSolicitado: 1500, valorLimiteParcela: 380 } } } } })
+  assert.equal(r.estado.sel.ok, false)
+  assert.equal(r.estado.lim.max, 1500)
+  assert.equal(r.estado.sim, undefined)
+  assert.equal(r.estado.proc, undefined)
+  assert.equal(r.corpoRd.deal.deal_stage_id, ETAPA.condicoes)
+  assert.ok(r.mensagem.includes('R$ 1.500,00'))
+})
+
+test('retorno: operação paga fecha como ganha com o valor liberado, e a recusa não é avisada duas vezes', () => {
+  const paga = decidir({ estado: { ...BASE, sit: 'Fila Pagamento', sel: { v: 1800, pz: 20, parc: 279.4, ok: true } }, etapa: ETAPA.aprovado, situacao: 'Operação Paga' })
+  assert.equal(paga.final, 'ganha')
+  const campos = Object.fromEntries(paga.corpoRd.deal.deal_custom_fields.map((c) => [c.custom_field_id, c.value]))
+  assert.equal(campos.f6, '1800')
+  const primeira = decidir({ estado: { ...BASE, sit: 'Pré-análise' }, etapa: ETAPA.analise, situacao: 'Pré-análise', acao: 'criar_pre_analise',
+    evento: { id: 1, status: 'sucesso', detalhes: { proposta: { aprovado: false } } } })
+  assert.ok(primeira.mensagem.includes('não aprovou'))
+  const depois = decidir({ estado: primeira.estado, etapa: ETAPA.analise, situacao: 'Negada' })
+  assert.equal(depois.final, 'perdida')
+  assert.equal(depois.mensagem, '')
+})
+
+test('perda por recusa usa o motivo "Crédito não aprovado" do RD da Credaz', () => {
+  const r = rodar(fluxos.retorno, 'Ganha ou perdida', {
+    Decidir: { final: 'perdida' },
+    'RD · motivos de perda': [{ _id: 'x1', name: 'Sem retorno do cliente' }, { _id: 'x2', name: 'Crédito não aprovado' }],
+  })[0].json
+  assert.deepEqual(r.corpo, { deal: { win: false, deal_lost_reason_id: 'x2' } })
+})

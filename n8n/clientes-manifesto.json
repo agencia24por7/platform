@@ -28,6 +28,19 @@
     "id": "SdrChatSite00001",
     "nome": "24/7 · SDR · Chat do site"
   },
+  "clientes/credaz/atendimento-whatsapp.json": {
+    "id": "CredazAtendWa0001",
+    "nome": "Credaz · Atendimento (WhatsApp)"
+  },
+  "clientes/credaz/cfz-ferramentas.json": {
+    "id": "CredazCfzFerram01",
+    "nome": "Credaz · CFZ · Ferramentas do agente",
+    "ativar": true
+  },
+  "clientes/credaz/cfz-retorno.json": {
+    "id": "CredazCfzRetorn01",
+    "nome": "Credaz · CFZ · Retorno da financeira"
+  },
   "clientes/credaz/coletor-diario.json": {
     "id": "ColetorCredazD001",
     "nome": "Credaz · Coletor diário (Meta + RD → Sheets)"
