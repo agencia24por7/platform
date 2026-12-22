@@ -1069,7 +1069,8 @@ const ofertaInequivoca = (t, valor, prazo, parcela, parcelasAceitas, prazosDaSim
   const numeroSobrando = (explicado.match(/\d[\d.,]*/g) || []).some((n) => Number(n.replace(/[.,]/g, '')) >= 100);
   const prazoForaDaSimulacao = (explicado.match(/\d+(?=\s*(x|vezes|parcelas|meses|prestacoes|mensais)(?![a-z]))/g) || []).length > 0;
   const valorPorExtenso = /(^|[^a-z])(cem|cento|duzent|trezent|quatrocent|quinhent|seiscent|setecent|oitocent|novecent|mil|milhao|milhoes|reais|real|conto|contos|k)([^a-z]|$)/.test(explicado);
-  const dinheiroSemPrefixo = numeroSobrando || prazoForaDaSimulacao || valorPorExtenso;
+  const numeroDepoisDoPrazo = /(x|vezes|parcelas?|prestac[a-z]*|mensais|mensal|por mes)\s*(de|por|a|com)?\s*\d/.test(semReais);
+  const dinheiroSemPrefixo = numeroSobrando || prazoForaDaSimulacao || valorPorExtenso || numeroDepoisDoPrazo;
   return !dinheiroSemPrefixo && reaisCitados.some((v) => igual(v, valor)) && reaisCitados.some((v) => igual(v, parcela))
     && reaisCitados.every((v) => igual(v, valor) || parcelasAceitas.some((pc) => igual(v, pc)))
     && pares.every(([n, v]) => n !== prazo || igual(v, parcela));
