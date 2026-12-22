@@ -223,6 +223,13 @@ test('download do arquivo: só hosts de mídia, sem redirecionamento', () => {
   const baixar = no(fluxos.ferramentas, 'Baixar arquivo').parameters.options
   assert.equal(baixar.redirect.redirect.followRedirects, false)
   assert.ok(JSON.stringify(no(fluxos.ferramentas, 'Tem arquivo?').parameters).includes('z-api'))
+  assert.ok(!JSON.stringify(no(fluxos.ferramentas, 'Tem arquivo?').parameters).includes('amazonaws'))
+  const ligacoes = fluxos.ferramentas.connections
+  assert.equal(ligacoes['Tem arquivo?'].main[0][0].node, 'Tamanho do arquivo')
+  assert.equal(no(fluxos.ferramentas, 'Tamanho do arquivo').parameters.method, 'HEAD')
+  assert.equal(ligacoes['Cabe no limite?'].main[0][0].node, 'URL para baixar')
+  assert.equal(ligacoes['Cabe no limite?'].main[1][0].node, 'Arquivo em base64')
+  assert.ok(JSON.stringify(no(fluxos.ferramentas, 'Cabe no limite?').parameters).includes('5242880'))
 })
 
 test('retorno: a situação da financeira só avança a etapa do RD', () => {

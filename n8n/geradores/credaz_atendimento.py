@@ -14,7 +14,7 @@ if AMBIENTE not in ('homologacao', 'producao'):
 CFZ_BASE = {'homologacao': 'https://api-externo-stag.crefazon.com.br/api/v2/',
             'producao': 'https://api-externo.crefazon.com.br/api/v2/'}[AMBIENTE]
 N8N_WEBHOOK = 'https://n8n.agencia24por7.com/webhook/'
-MIDIA_HOSTS = ('z-api.io', 'whatsapp.net', 'amazonaws.com')
+MIDIA_HOSTS = ('z-api.io', 'whatsapp.net')
 RE_URL_MIDIA = r'/^https:\/\/([a-z0-9-]+\.)*(' + '|'.join(h.replace('.', r'\.') for h in MIDIA_HOSTS) + r')(:443)?\//i'
 LIMITE_ARQUIVO = 5 * 1024 * 1024
 CAMINHO_RETORNO = 'credaz-cfz-retorno-5b8e1f7c3a94d2e6'
@@ -1009,13 +1009,22 @@ def gerar_ferramentas():
     baixar = B.no('Baixar arquivo', 'n8n-nodes-base.httpRequest', 4.2, {
         'url': '={{ $json.url }}', 'options': {'timeout': 30000, 'redirect': {'redirect': {'followRedirects': False}}, 'response': {'response': {'responseFormat': 'file'}}}},
         onError='continueRegularOutput')
+    tamanho = B.no('Tamanho do arquivo', 'n8n-nodes-base.httpRequest', 4.2, {
+        'method': 'HEAD', 'url': '={{ $json.url }}',
+        'options': {'timeout': 15000, 'redirect': {'redirect': {'followRedirects': False}}, 'response': {'response': {'fullResponse': True}}}},
+        onError='continueRegularOutput')
+    cabe_q = B.se('Cabe no limite?', 'Number((($json.headers || {})["content-length"]) || 0) > 0 && Number($json.headers["content-length"]) <= ' + str(LIMITE_ARQUIVO))
+    url_baixar = B.codigo('URL para baixar', "return [{ json: { url: $('Último arquivo').first().json.url } }];")
     base64 = B.codigo('Arquivo em base64', JS_BASE64)
     B.ligar(cfz_cidades, doc_q)
     B.ligar(tem_cidade_q, doc_q, 1)
     B.ligar(doc_q, ultimo, 0)
     B.cadeia(ultimo, tem_arq_q)
-    B.ligar(tem_arq_q, baixar, 0)
-    B.cadeia(baixar, base64)
+    B.ligar(tem_arq_q, tamanho, 0)
+    B.cadeia(tamanho, cabe_q)
+    B.ligar(cabe_q, url_baixar, 0)
+    B.cadeia(url_baixar, baixar, base64)
+    B.ligar(cabe_q, base64, 1)
     for n in B.nos:
         if n['name'] in (doc_q, ultimo):
             n['executeOnce'] = True
