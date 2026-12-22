@@ -14,6 +14,9 @@ if AMBIENTE not in ('homologacao', 'producao'):
 CFZ_BASE = {'homologacao': 'https://api-externo-stag.crefazon.com.br/api/v2/',
             'producao': 'https://api-externo.crefazon.com.br/api/v2/'}[AMBIENTE]
 N8N_WEBHOOK = 'https://n8n.agencia24por7.com/webhook/'
+MIDIA_HOSTS = ('z-api.io', 'whatsapp.net', 'amazonaws.com')
+RE_URL_MIDIA = r'/^https:\/\/([a-z0-9-]+\.)*(' + '|'.join(h.replace('.', r'\.') for h in MIDIA_HOSTS) + r')(:443)?\//i'
+LIMITE_ARQUIVO = 5 * 1024 * 1024
 CAMINHO_RETORNO = 'credaz-cfz-retorno-5b8e1f7c3a94d2e6'
 CAMINHO_ENTRADA = 'credaz-omni-entrada-9d2c4a7e1b36'
 
@@ -255,7 +258,7 @@ const legenda = omni
 const tipoOmni = String(conteudo.type || '').toUpperCase();
 const procurarUrl = (o, profundidade) => {
   if (!o || typeof o !== 'object' || profundidade > 3) return '';
-  for (const [k, v] of Object.entries(o)) if (typeof v === 'string' && /^https:\/\//.test(v) && /url|link|file|media/i.test(k)) return v;
+  for (const [k, v] of Object.entries(o)) if (typeof v === 'string' && /^(url|media_?url|file_?url|download_?url|link)$/i.test(k) && @@RE_URL_MIDIA@@.test(v)) return v;
   for (const v of Object.values(o)) { const achou = procurarUrl(v, profundidade + 1); if (achou) return achou; }
   return '';
 };
@@ -263,7 +266,7 @@ let arquivo = null;
 if (omni && (tipoOmni === 'IMAGE' || tipoOmni === 'DOCUMENT')) arquivo = { url: procurarUrl(conteudo, 0), mime: String(conteudo.mime_type || conteudo.mimetype || ((conteudo.media || {}).mime_type) || (tipoOmni === 'IMAGE' ? 'image/jpeg' : 'application/pdf')) };
 if (!omni && b.image) arquivo = { url: String(b.image.imageUrl || ''), mime: String(b.image.mimeType || 'image/jpeg') };
 if (!omni && b.document) arquivo = { url: String(b.document.documentUrl || ''), mime: String(b.document.mimeType || 'application/pdf') };
-if (arquivo && !/^https:\/\//.test(arquivo.url)) arquivo = null;
+if (arquivo && !@@RE_URL_MIDIA@@.test(arquivo.url)) arquivo = null;
 const outraMidia = omni ? ({ AUDIO: 'um áudio', VIDEO: 'um vídeo', STICKER: 'uma figurinha' })[tipoOmni] || '' : b.audio ? 'um áudio' : b.video ? 'um vídeo' : '';
 let texto = legenda;
 if (arquivo) texto = '[O lead enviou um arquivo (' + (tipoOmni === 'DOCUMENT' || b.document ? 'documento' : 'foto') + '). Ele ficou guardado. Se for o documento com foto ou a conta de luz pedidos, use a ferramenta enviar_documento.]' + (legenda ? ' Legenda: ' + legenda : '');
@@ -281,7 +284,7 @@ return [{ json: {
   ignorar, comando, telefone, arquivo,
   nome: String(nome || '').replace(/[^\p{L} '.-]/gu, '').trim().slice(0, 80),
   mensagem: texto.slice(0, 2000), message_id: messageId, recebido_em: new Date().toISOString()
-} }];"""
+} }];""".replace("@@RE_URL_MIDIA@@", RE_URL_MIDIA)
 
 JS_PLANO_NEGOCIACAO = r"""const msg = $('Normalizar').first().json;
 const c = $('RD · contato').first().json;
@@ -589,9 +592,17 @@ return pedidos.filter((p) => p.nomeCidade && /^[A-Z]{2}$/.test(p.uf)).map((p) =>
 JS_BASE64 = r"""const item = $input.first();
 const midia = $('Último arquivo').first().json;
 if (!item || !item.binary || !item.binary.data) return [{ json: { ok: false } }];
+const UNIDADES = { b: 1, kb: 1024, mb: 1024 * 1024, gb: 1024 * 1024 * 1024 };
+const tamanhoDeclarado = (texto) => {
+  const m = String(texto || '').trim().toLowerCase().match(/^([\d.,]+)\s*(b|kb|mb|gb)$/);
+  return m ? Number(m[1].replace(',', '.')) * UNIDADES[m[2]] : 0;
+};
+const declarado = Number(item.binary.data.bytes || 0) || tamanhoDeclarado(item.binary.data.fileSize);
+if (declarado > @@LIMITE@@) return [{ json: { ok: false, tamanho: declarado, message_id: midia.message_id } }];
 const buffer = await this.helpers.getBinaryDataBuffer(0, 'data');
+if (buffer.length === 0 || buffer.length > @@LIMITE@@) return [{ json: { ok: false, tamanho: buffer.length, message_id: midia.message_id } }];
 const mime = String(item.binary.data.mimeType || midia.mime || 'image/jpeg').split(';')[0];
-return [{ json: { ok: buffer.length > 0 && buffer.length <= 5 * 1024 * 1024, tamanho: buffer.length, mime, base64: buffer.toString('base64'), message_id: midia.message_id } }];"""
+return [{ json: { ok: true, tamanho: buffer.length, mime, base64: buffer.toString('base64'), message_id: midia.message_id } }];""".replace('@@LIMITE@@', str(LIMITE_ARQUIVO))
 
 JS_PLANEJAR = JS_COMUM + r"""
 const e = $('Pedido do agente').first().json;
@@ -994,9 +1005,9 @@ def gerar_ferramentas():
     doc_q = B.se('Precisa de arquivo?', '$("Pedido do agente").first().json.acao === "enviar_documento"')
     ultimo = B.sql('Último arquivo', 'select message_id, url, mime from credaz_wa_midias where telefone = $1 and enviada_em is null order by recebido_em desc limit 1',
                    '[$("Pedido do agente").first().json.telefone]', alwaysOutputData=True)
-    tem_arq_q = B.se('Tem arquivo?', 'Boolean($json.url)')
+    tem_arq_q = B.se('Tem arquivo?', RE_URL_MIDIA + '.test(String($json.url || ""))')
     baixar = B.no('Baixar arquivo', 'n8n-nodes-base.httpRequest', 4.2, {
-        'url': '={{ $json.url }}', 'options': {'timeout': 30000, 'response': {'response': {'responseFormat': 'file'}}}},
+        'url': '={{ $json.url }}', 'options': {'timeout': 30000, 'redirect': {'redirect': {'followRedirects': False}}, 'response': {'response': {'responseFormat': 'file'}}}},
         onError='continueRegularOutput')
     base64 = B.codigo('Arquivo em base64', JS_BASE64)
     B.ligar(cfz_cidades, doc_q)
@@ -1088,7 +1099,9 @@ const ids = $('IDs dos campos').first().json;
 if (!deal) return [{ json: { agir: false, motivo: 'negociação não encontrada' } }];
 const est = lerEstado(($('Estado salvo').first().json || {}).estado);
 const etapaAtual = String((deal.deal_stage || {})._id || (deal.deal_stage || {}).id || '');
-const evento = (processoLido.data || {}).evento || null;
+const eventoLido = (processoLido.data || {}).evento || null;
+const propostaDoEvento = String((((eventoLido || {}).detalhes || {}).proposta || {}).id || '');
+const evento = eventoLido && (!propostaDoEvento || propostaDoEvento === String(loc.proposta_id)) ? eventoLido : null;
 const situacao = ((propostaLida.data || {}).proposta || {}).situacao || {};
 const nomeSituacao = String(situacao.nome || '');
 const motivos = (Array.isArray(situacao.motivo) ? situacao.motivo : []).map((m) => m.nome || m).filter(Boolean).join(', ');
@@ -1193,11 +1206,13 @@ def gerar_retorno():
     valido_q = C.se('Evento válido?', '$json.valido === true')
     tabelas = C.sql('Garantir tabelas', DDL)
     localizar = C.sql('Localizar proposta',
-                      "select coalesce(p.deal_id, o.deal_id) as deal_id, coalesce(p.telefone, o.telefone) as telefone, coalesce(p.proposta_id, o.proposta_id) as proposta_id, o.acao, o.chave "
+                      "select coalesce(p.deal_id, o.deal_id) as deal_id, coalesce(p.telefone, o.telefone) as telefone, coalesce(o.proposta_id, p.proposta_id) as proposta_id, o.acao, o.chave "
                       "from (select nullif($1, '') as processo, nullif($2, '') as proposta) x "
                       "left join credaz_cfz_operacoes o on o.processo_id = x.processo "
-                      "left join credaz_cfz_propostas p on p.proposta_id = coalesce(x.proposta, o.proposta_id) "
-                      "where coalesce(p.deal_id, o.deal_id) is not null limit 1",
+                      "left join credaz_cfz_propostas p on p.proposta_id = case when x.processo is null then x.proposta else o.proposta_id end "
+                      "where (x.processo is null or o.chave is not null) "
+                      "and (x.processo is null or x.proposta is null or x.proposta = o.proposta_id) "
+                      "and coalesce(p.deal_id, o.deal_id) is not null limit 1",
                       '[$("Ler evento").first().json.processoId, $("Ler evento").first().json.propostaId]', alwaysOutputData=True)
     conhecida_q = C.se('Proposta nossa?', 'Boolean($json.deal_id) && Boolean($json.proposta_id)')
     C.cadeia(gatilho, ack, evento, valido_q)

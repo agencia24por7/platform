@@ -732,7 +732,7 @@
           "conditions": [
             {
               "id": "c21",
-              "leftValue": "={{ Boolean($json.url) }}",
+              "leftValue": "={{ /^https:\\/\\/([a-z0-9-]+\\.)*(z-api\\.io|whatsapp\\.net|amazonaws\\.com)(:443)?\\//i.test(String($json.url || \"\")) }}",
               "rightValue": true,
               "operator": {
                 "type": "boolean",
@@ -758,6 +758,11 @@
         "url": "={{ $json.url }}",
         "options": {
           "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
           "response": {
             "response": {
               "responseFormat": "file"
@@ -778,7 +783,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const item = $input.first();\nconst midia = $('Último arquivo').first().json;\nif (!item || !item.binary || !item.binary.data) return [{ json: { ok: false } }];\nconst buffer = await this.helpers.getBinaryDataBuffer(0, 'data');\nconst mime = String(item.binary.data.mimeType || midia.mime || 'image/jpeg').split(';')[0];\nreturn [{ json: { ok: buffer.length > 0 && buffer.length <= 5 * 1024 * 1024, tamanho: buffer.length, mime, base64: buffer.toString('base64'), message_id: midia.message_id } }];"
+        "jsCode": "const item = $input.first();\nconst midia = $('Último arquivo').first().json;\nif (!item || !item.binary || !item.binary.data) return [{ json: { ok: false } }];\nconst UNIDADES = { b: 1, kb: 1024, mb: 1024 * 1024, gb: 1024 * 1024 * 1024 };\nconst tamanhoDeclarado = (texto) => {\n  const m = String(texto || '').trim().toLowerCase().match(/^([\\d.,]+)\\s*(b|kb|mb|gb)$/);\n  return m ? Number(m[1].replace(',', '.')) * UNIDADES[m[2]] : 0;\n};\nconst declarado = Number(item.binary.data.bytes || 0) || tamanhoDeclarado(item.binary.data.fileSize);\nif (declarado > 5242880) return [{ json: { ok: false, tamanho: declarado, message_id: midia.message_id } }];\nconst buffer = await this.helpers.getBinaryDataBuffer(0, 'data');\nif (buffer.length === 0 || buffer.length > 5242880) return [{ json: { ok: false, tamanho: buffer.length, message_id: midia.message_id } }];\nconst mime = String(item.binary.data.mimeType || midia.mime || 'image/jpeg').split(';')[0];\nreturn [{ json: { ok: true, tamanho: buffer.length, mime, base64: buffer.toString('base64'), message_id: midia.message_id } }];"
       }
     },
     {

@@ -99,8 +99,11 @@ test('WhatsApp: texto do lead, comando do time e arquivo guardado', () => {
   assert.equal(pausa.telefone, '5581999990000')
   assert.equal(normalizar(omni({ texto: '#bot', minha: true })).comando, 'retomar')
   assert.equal(normalizar(omni({ texto: 'oi', minha: true })).comando, '')
-  const foto = normalizar(omni({ texto: '', tipo: 'IMAGE', extra: { media_url: 'https://cdn.exemplo/f.jpg' } }))
-  assert.equal(foto.arquivo.url, 'https://cdn.exemplo/f.jpg')
+  const foto = normalizar(omni({ texto: '', tipo: 'IMAGE', extra: { media_url: 'https://storage.z-api.io/f.jpg' } }))
+  assert.equal(foto.arquivo.url, 'https://storage.z-api.io/f.jpg')
+  for (const extra of [{ media_url: 'https://169.254.169.254/latest' }, { media_url: 'https://z-api.io.evil.com/f.jpg' }, { media_url: 'https://z-api.io@evil.com/f.jpg' }, { file_name: 'https://storage.z-api.io/f.pdf' }]) {
+    assert.equal(normalizar(omni({ texto: '', tipo: 'DOCUMENT', extra })).arquivo, null, JSON.stringify(extra))
+  }
   assert.ok(foto.mensagem.includes('enviar_documento'))
   const audio = normalizar(omni({ texto: '', tipo: 'AUDIO' }))
   assert.equal(audio.arquivo, null)
@@ -204,6 +207,23 @@ function decidir({ estado, etapa, situacao, evento, acao = '' }) {
   if (evento) nos['CFZ · processamento'] = { body: { data: { evento } } }
   return rodar(fluxos.retorno, 'Decidir', nos)[0].json
 }
+
+test('retorno: o processo só vale para a proposta a que pertence', () => {
+  const sql = no(fluxos.retorno, 'Localizar proposta').parameters.query
+  assert.ok(sql.includes('x.processo is null or o.chave is not null'))
+  assert.ok(sql.includes('x.proposta = o.proposta_id'))
+  const estado = { ...BASE, sel: { v: 1800, pz: 20, parc: 279.4, ok: null } }
+  const alheio = decidir({ estado, etapa: ETAPA.condicoes, situacao: 'Seleção Oferta', acao: 'selecionar_oferta',
+    evento: { id: 9, status: 'sucesso', detalhes: { proposta: { id: 999, aprovado: false } } } })
+  assert.equal(alheio.estado.sel.ok, null)
+  assert.equal(alheio.mensagem, '')
+})
+
+test('download do arquivo: só hosts de mídia, sem redirecionamento', () => {
+  const baixar = no(fluxos.ferramentas, 'Baixar arquivo').parameters.options
+  assert.equal(baixar.redirect.redirect.followRedirects, false)
+  assert.ok(JSON.stringify(no(fluxos.ferramentas, 'Tem arquivo?').parameters).includes('z-api'))
+})
 
 test('retorno: a situação da financeira só avança a etapa do RD', () => {
   const r = decidir({ estado: { ...BASE, sit: 'Aguard. Análise' }, etapa: ETAPA.banco, situacao: 'Aguard. Assinatura' })
