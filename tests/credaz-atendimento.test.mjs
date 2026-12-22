@@ -401,3 +401,27 @@ test('retorno: aprovação de uma oferta que já mudou não vale para a oferta n
   assert.equal(certo.estado.sel.ok, true)
   assert.equal(certo.corpoRd.deal.deal_stage_id, ETAPA.coleta)
 })
+
+test('valor ilegível bloqueia simular, selecionar e finalizar, não é sobrescrito e não deixa aprovar a oferta', () => {
+  const estado = { ...BASE, sim: { v: 1800, pz: [[20, 279.4]] }, sel: { v: 1800, pz: 20, parc: 279.4, ok: null }, vEscrito: 1800 }
+  const deal = { ...DEAL, deal_custom_fields: [campo('Valor', 'mil e oitocentos')] }
+  const r = contexto({ deal, estado })
+  assert.equal(r.estado.bloqueio, 'valor-ilegivel')
+  assert.ok(!r.corpoRd.deal.deal_custom_fields.some((c) => c.custom_field_id === 'f5' && c.value === 1800))
+  for (const acao of ['simular_oferta', 'selecionar_oferta', 'finalizar_proposta']) {
+    const p = planejar(acao, { valor: '1800', prazo: '20', unidade_consumidora: '123', data_leitura: '01/12/2026' }, r.estado)
+    assert.equal(p.ok, false, acao)
+    assert.ok(p.mensagem.includes('ilegível'), acao)
+  }
+  const aprovada = decidir({ estado: { ...r.estado, proc: { acao: 'selecionar_oferta', id: '7', v: 1800, pz: 20, parc: 279.4 } }, etapa: ETAPA.condicoes, situacao: 'Seleção Oferta', acao: 'selecionar_oferta',
+    evento: { id: 7, status: 'sucesso', detalhes: { proposta: { aprovado: true } } } })
+  assert.equal(aprovada.estado.sel.ok, false)
+})
+
+test('pausa de 24 h: releitura com erro não grava no card, e o sucesso atualiza a cópia local', () => {
+  const a = fluxos.atendimento
+  assert.equal(a.connections['RD · reler negociação'].main[0][0].node, 'Releu a negociação?')
+  assert.equal(a.connections['Releu a negociação?'].main[0][0].node, 'Corpo da pausa')
+  assert.equal(a.connections['Releu a negociação?'].main[1][0].node, 'Pausar para o time')
+  assert.equal(a.connections['Pausou no CRM?'].main[0][0].node, 'Copiar pausa de 24h')
+})

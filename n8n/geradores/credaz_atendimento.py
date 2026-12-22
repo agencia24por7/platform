@@ -124,7 +124,9 @@ const alinharComCrm = (estado, campos) => {
   let voltar = false;
   const valorCrm = numeroCrm((campos || {})['Valor']);
   const igual = (a, b) => Math.abs(Number(a) - Number(b)) <= 0.009;
+  if (!Number.isNaN(valorCrm)) delete est.bloqueio;
   if (est.sel && Number.isNaN(valorCrm)) {
+    est.bloqueio = 'valor-ilegivel';
     est.sel = { ...est.sel, ok: false };
     delete est.sim;
     est.fin = false;
@@ -155,6 +157,7 @@ const montarCampos = (deal, ids, estado, extras) => {
   const atuais = (deal && Array.isArray(deal.deal_custom_fields) ? deal.deal_custom_fields : [])
     .filter((f) => f.custom_field_id).map((f) => ({ custom_field_id: String(f.custom_field_id), value: f.value }));
   const novos = { ...camposDoEstado(estado), ...(extras || {}) };
+  if (estado.bloqueio === 'valor-ilegivel') delete novos['Valor'];
   if (novos['Valor'] !== undefined && ids['Valor']) estado.vEscrito = Number(novos['Valor']);
   const faltando = Object.keys(novos).filter((rotulo) => !ids[rotulo]);
   const mapa = new Map(atuais.map((f) => [f.custom_field_id, f]));
@@ -682,7 +685,10 @@ def gerar_atendimento():
     reler = A.rd('RD · reler negociação', 'GET', 'deals/{{ $("Contexto").first().json.dealId }}')
     corpo_pausa = A.codigo('Corpo da pausa', JS_PAUSA_HUMANO)
     pausar_crm = A.rd('RD · pausar agente', 'PUT', 'deals/{{ $("Contexto").first().json.dealId }}', corpo='JSON.stringify($("Corpo da pausa").first().json.corpo)')
-    pausou_q = A.se('Pausou no CRM?', '!$json.error && Boolean($json._id || $json.id) && !$("RD · reler negociação").first().json.error')
+    releu_q = A.se('Releu a negociação?', '!$json.error && Boolean($json._id || $json.id) && Array.isArray($json.deal_custom_fields)')
+    pausou_q = A.se('Pausou no CRM?', '!$json.error && Boolean($json._id || $json.id)')
+    copiar_24h = A.sql('Copiar pausa de 24h', "insert into credaz_wa_pausa_crm (telefone, ate) values ($1, now() + interval '24 hours') on conflict (telefone) do update set ate = excluded.ate, atualizado_em = now()",
+                       '[$("Resultado").first().json.telefone]')
     pausar_humano = A.sql('Pausar para o time', "insert into credaz_wa_pausa (telefone, ate, motivo) values ($1, now() + interval '24 hours', 'chamar_humano') on conflict (telefone) do update set ate = excluded.ate, motivo = excluded.motivo",
                           '[$("Resultado").first().json.telefone]')
     A.ligar(agente, preparar, 0)
@@ -696,12 +702,16 @@ def gerar_atendimento():
     A.ligar(criar_tarefa, pausar_crm_q)
     A.ligar(criar_tarefa_q, pausar_crm_q, 1)
     A.ligar(pausar_crm_q, reler, 0)
-    A.cadeia(reler, corpo_pausa, pausar_crm)
+    A.cadeia(reler, releu_q)
+    A.ligar(releu_q, corpo_pausa, 0)
+    A.ligar(releu_q, pausar_humano, 1)
+    A.cadeia(corpo_pausa, pausar_crm)
     A.ligar(pausar_crm_q, pausar_humano, 1)
     A.cadeia(pausar_crm, pausou_q)
+    A.ligar(pausou_q, copiar_24h, 0)
     A.ligar(pausou_q, pausar_humano, 1)
     for n in A.nos:
-        if n['name'] in (humano_q, tarefa, criar_tarefa_q, criar_tarefa, pausar_crm_q, reler, corpo_pausa, pausar_crm, pausou_q, pausar_humano):
+        if n['name'] in (humano_q, tarefa, criar_tarefa_q, criar_tarefa, pausar_crm_q, reler, releu_q, corpo_pausa, pausar_crm, pausou_q, copiar_24h, pausar_humano):
             n['executeOnce'] = True
     A.salvar('atendimento-whatsapp.json', 'Credaz · Atendimento (WhatsApp)')
 
@@ -798,6 +808,7 @@ const cidadeDe = (papel) => {
 const produto = () => ({ id: est.conv.prod, convenio: { id: est.conv.id }, tabelaJuros: { id: est.conv.tab } });
 const chamar = (o) => [{ json: { chamar: true, ok: true, reserva: '', ...o, estadoAntes: s.estado || {} } }];
 if (!s.ok) return recusa(s.motivo);
+if (est.bloqueio && ['simular_oferta', 'selecionar_oferta', 'finalizar_proposta'].includes(e.acao)) return recusa('O valor da negociação no CRM está ilegível. Não siga com a oferta: use chamar_humano para o time corrigir o campo Valor.');
 const p = est.p;
 const situacao = normalizar(est.sit);
 const travada = ['aguard assinatura', 'aguard efetivacao', 'aguard averbacao', 'fila pagamento', 'operacao paga', 'negada', 'cancelada'].some((x) => situacao.startsWith(x));
@@ -1293,7 +1304,7 @@ if (evento && String(evento.status || '').toLowerCase()) {
       est.sel.ok = false; delete est.sim; est.fin = false;
       avisar('novo-limite:' + evento.id, ola + 'a financeira ajustou o valor máximo para ' + reais(est.lim.max) + '. Vamos refazer a simulação dentro desse valor? Me diz quanto você quer.');
       voltar = true; etapa = ETAPAS.condicoes;
-    } else if (!(procAntes && procAntes.acao === 'selecionar_oferta' && String(procAntes.id) === String(evento.id) && est.sel
+    } else if (!(procAntes && procAntes.acao === 'selecionar_oferta' && String(procAntes.id) === String(evento.id) && est.sel && est.sel.ok !== false && !est.bloqueio
         && Number(procAntes.v) === Number(est.sel.v) && Number(procAntes.pz) === Number(est.sel.pz) && Number(procAntes.parc) === Number(est.sel.parc))) {
       if (est.sel) est.sel.ok = false;
       delete est.sim; est.fin = false;
