@@ -308,14 +308,15 @@ test('contexto: o agente vê se o número é novo e as outras negociações dele
   const antigo = contexto({ historico: [
     { _id: id24('3'), name: 'Maria · Cartão', created_at: '2026-11-01T10:00:00Z', win: true, amount_total: 1500 },
     { _id: id24('1'), name: 'Maria · Conta de luz', created_at: '2026-10-01T10:00:00Z', win: false, deal_lost_reason: { name: 'Crédito não aprovado' } }] })
-  assert.ok(antigo.entrada.includes('Maria · Cartão, criada em 01/11/2026: ganha (R$ 1.500,00)'))
-  assert.ok(antigo.entrada.includes('perdida (Crédito não aprovado)'))
+  assert.ok(antigo.entrada.includes('pedido de 11/2026: já é cliente (contratou)'))
+  assert.ok(antigo.entrada.includes('pedido de 10/2026: crédito não aprovado'))
+  assert.ok(!antigo.entrada.includes('Maria · Cartão') && !antigo.entrada.includes('1.500'))
   assert.equal(antigo.gravar, false)
   assert.equal(antigo.pausado, false)
 })
 
 test('contexto: valor mudado pelo time no CRM derruba a oferta e volta para condições; valor que o fluxo já gravou não', () => {
-  const estado = { ...BASE, sim: { v: 1800, pz: [[20, 279.4]] }, sel: { v: 1800, pz: 20, parc: 279.4, ok: true }, vs: [1800] }
+  const estado = { ...BASE, sim: { v: 1800, pz: [[20, 279.4]] }, sel: { v: 1800, pz: 20, parc: 279.4, ok: true }, vEscrito: 1800 }
   const deal = { ...DEAL, deal_stage: { _id: ETAPA.coleta }, deal_custom_fields: [campo('Valor', 1200)] }
   const r = contexto({ deal, estado })
   assert.equal(r.gravar, true)
@@ -326,9 +327,16 @@ test('contexto: valor mudado pelo time no CRM derruba a oferta e volta para cond
   assert.ok(r.entrada.includes('O time mudou o valor no CRM para R$ 1.200,00'))
   const valores = Object.fromEntries(r.corpoRd.deal.deal_custom_fields.map((c) => [c.custom_field_id, c.value]))
   assert.equal(valores.f5, 1200)
-  const velho = contexto({ deal: { ...deal, deal_custom_fields: [campo('Valor', 1500)] }, estado: { ...estado, vs: [1500, 1800] } })
-  assert.equal(velho.gravar, false)
-  assert.equal(velho.estado.sel.ok, true)
+  for (const igual of [1800, '1800', '1.800,00', 'R$ 1.800,00']) {
+    const r2 = contexto({ deal: { ...deal, deal_custom_fields: [campo('Valor', igual)] }, estado })
+    assert.equal(r2.gravar, false, String(igual))
+    assert.equal(r2.estado.sel.ok, true, String(igual))
+  }
+  const antigo = contexto({ deal: { ...deal, deal_custom_fields: [campo('Valor', 1500)] }, estado: { ...estado, vEscrito: 1500 } })
+  assert.equal(antigo.estado.sel.ok, false)
+  const ilegivel = contexto({ deal: { ...deal, deal_custom_fields: [campo('Valor', 'mil e oitocentos')] }, estado })
+  assert.equal(ilegivel.estado.sel.ok, false)
+  assert.ok(ilegivel.entrada.includes('ilegível'))
 })
 
 test('pausa: o campo do CRM manda; #pausar e #bot pendentes são aplicados no CRM na próxima mensagem', () => {
@@ -346,7 +354,11 @@ test('pausa: o campo do CRM manda; #pausar e #bot pendentes são aplicados no CR
   assert.equal(pausar.pausado, true)
   assert.match(Object.fromEntries(pausar.corpoRd.deal.deal_custom_fields.map((c) => [c.custom_field_id, c.value])).f13, /^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/)
   assert.ok(pausar.pausarNoCrm)
-  assert.ok(pausar.corpoPausa.deal.deal_custom_fields.some((c) => c.custom_field_id === 'f13' && /^\d{2}\/\d{2}\/\d{4}/.test(c.value)))
+  assert.equal(contexto({ deal: { ...DEAL, deal_custom_fields: [campo('Agente IA - pausado até', 'amanhã')] } }).pausado, true)
+  const semCrm = { error: 'timeout' }
+  assert.equal(contexto({ deal: semCrm, pendente: { ate: '', motivo: '', copia: String(futuro.getTime()) } }).pausado, true)
+  assert.equal(contexto({ deal: semCrm, pendente: { ate: '', motivo: '', copia: '' } }).pausado, false)
+  assert.equal(contexto({ deal: { ...DEAL, deal_custom_fields: [campo('Agente IA - pausado até', texto)] } }).copiaNova !== '', true)
 })
 
 test('o card do RD espelha pré-análise, limite, vencimento, prazo, parcela e documentos', () => {
@@ -359,16 +371,33 @@ test('o card do RD espelha pré-análise, limite, vencimento, prazo, parcela e d
   assert.equal(v.f10, 20)
   assert.equal(v.f11, 279.4)
   assert.equal(v.f12, 'Identificação, Conta de luz')
-  assert.deepEqual(r.estado.vs, [1800])
+  assert.equal(r.estado.vEscrito, 1800)
 })
 
 test('fiação: o agente só roda depois de alinhar com o CRM e conferir a pausa', () => {
   const a = fluxos.atendimento
   assert.ok(!a.nodes.some((n) => n.name === 'Agente pausado?'))
   assert.equal(a.connections['Agente ativo?'].main[0][0].node, 'Agente Credaz')
-  assert.equal(a.connections['Contexto'].main[0][0].node, 'Atualizar o CRM?')
+  assert.equal(a.connections['Contexto'].main[0][0].node, 'Guardar cópia da pausa')
+  assert.equal(a.connections['Guardar cópia da pausa'].main[0][0].node, 'Atualizar o CRM?')
   assert.ok(no(a, 'Agente Credaz').parameters.text.includes('$("Contexto")'))
   assert.equal(a.connections['Tem histórico?'].main[0][0].node, 'RD · histórico')
-  assert.equal(a.connections['Pausar no CRM?'].main[0][0].node, 'RD · pausar agente')
+  assert.equal(a.connections['Pausar no CRM?'].main[0][0].node, 'RD · reler negociação')
+  const corpo = rodar(a, 'Corpo da pausa', { 'RD · reler negociação': { deal_custom_fields: [campo('CFZ - Proposta', '999'), campo('Agente IA - pausado até', '')] }, 'IDs dos campos': IDS })[0].json.corpo
+  const v = Object.fromEntries(corpo.deal.deal_custom_fields.map((c) => [c.custom_field_id, c.value]))
+  assert.equal(v.f1, '999')
+  assert.match(v.f13, /^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/)
   assert.ok(no(a, 'Religar o agente').parameters.query.includes("'religar'"))
+})
+
+test('retorno: aprovação de uma oferta que já mudou não vale para a oferta nova', () => {
+  const estado = { ...BASE, sel: { v: 1200, pz: 20, parc: 190, ok: false }, proc: { acao: 'selecionar_oferta', id: '500', v: 1800, pz: 20, parc: 279.4 } }
+  const r = decidir({ estado, etapa: ETAPA.condicoes, situacao: 'Seleção Oferta', acao: 'selecionar_oferta',
+    evento: { id: 500, status: 'sucesso', detalhes: { proposta: { aprovado: true } } } })
+  assert.equal(r.estado.sel.ok, false)
+  assert.ok(r.mensagem.includes('já mudou'))
+  const certo = decidir({ estado: { ...estado, sel: { v: 1800, pz: 20, parc: 279.4, ok: null } }, etapa: ETAPA.condicoes, situacao: 'Seleção Oferta', acao: 'selecionar_oferta',
+    evento: { id: 500, status: 'sucesso', detalhes: { proposta: { aprovado: true } } } })
+  assert.equal(certo.estado.sel.ok, true)
+  assert.equal(certo.corpoRd.deal.deal_stage_id, ETAPA.coleta)
 })

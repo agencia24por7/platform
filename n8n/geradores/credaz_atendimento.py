@@ -49,6 +49,7 @@ PRODUTO_ENERGIA = '6afe1e2214058c001fa1b07c'
 
 DDL = """create table if not exists credaz_wa_mensagens (message_id text primary key, telefone text not null, recebido_em timestamptz not null default now());
 create table if not exists credaz_wa_pausa (telefone text primary key, ate timestamptz not null, motivo text);
+create table if not exists credaz_wa_pausa_crm (telefone text primary key, ate timestamptz, atualizado_em timestamptz not null default now());
 create table if not exists credaz_wa_midias (message_id text primary key, telefone text not null, url text not null, mime text, recebido_em timestamptz not null default now(), enviada_em timestamptz, documento_id int);
 create table if not exists credaz_cfz_operacoes (chave text primary key, acao text not null, telefone text not null, deal_id text, proposta_id text, processo_id text, situacao text not null default 'reservada', criado_em timestamptz not null default now(), atualizado_em timestamptz not null default now());
 create index if not exists credaz_cfz_operacoes_processo on credaz_cfz_operacoes (processo_id);
@@ -94,7 +95,15 @@ const lerEstado = (texto) => {
 };
 const reais = (v) => 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 const textoDaOferta = (e) => e.sel ? reais(e.sel.v) + ' em ' + e.sel.pz + 'x de ' + reais(e.sel.parc) + (e.sel.ok === false ? ' (refazer simulação)' : '') : '';
-const numeroCrm = (v) => { const n = Number(String(v == null ? '' : v).trim().replace(',', '.')); return Number.isFinite(n) ? n : 0; };
+const numeroCrm = (v) => {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : NaN;
+  let t = String(v == null ? '' : v).trim().replace(/[R$\s]/g, '');
+  if (!t) return 0;
+  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
+  else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
+  const n = Number(t);
+  return Number.isFinite(n) ? n : NaN;
+};
 const dataBr = (v) => { const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : String(v || ''); };
 const NOMES_DOCUMENTO = { 1: 'Identificação', 30: 'Conta de luz', 50: 'Outros' };
 const textoDosDocumentos = (e) => (Array.isArray(e.docs) ? e.docs : []).map((d) => NOMES_DOCUMENTO[d.id] || d.nome || String(d.id)).join(', ');
@@ -114,9 +123,14 @@ const alinharComCrm = (estado, campos) => {
   const avisos = [];
   let voltar = false;
   const valorCrm = numeroCrm((campos || {})['Valor']);
-  const escritos = Array.isArray(est.vs) ? est.vs.map(Number) : [];
   const igual = (a, b) => Math.abs(Number(a) - Number(b)) <= 0.009;
-  if (est.sel && valorCrm > 0 && !igual(valorCrm, est.sel.v) && !escritos.some((v) => igual(v, valorCrm))) {
+  if (est.sel && Number.isNaN(valorCrm)) {
+    est.sel = { ...est.sel, ok: false };
+    delete est.sim;
+    est.fin = false;
+    voltar = true;
+    avisos.push('O campo Valor do CRM está ilegível. Não siga com a oferta: use chamar_humano.');
+  } else if (est.sel && valorCrm > 0 && !igual(valorCrm, est.sel.v) && !(est.vEscrito !== undefined && igual(valorCrm, est.vEscrito) && igual(est.vEscrito, est.sel.v))) {
     est.sel = { ...est.sel, v: valorCrm, ok: false };
     delete est.sim;
     est.fin = false;
@@ -141,7 +155,7 @@ const montarCampos = (deal, ids, estado, extras) => {
   const atuais = (deal && Array.isArray(deal.deal_custom_fields) ? deal.deal_custom_fields : [])
     .filter((f) => f.custom_field_id).map((f) => ({ custom_field_id: String(f.custom_field_id), value: f.value }));
   const novos = { ...camposDoEstado(estado), ...(extras || {}) };
-  if (novos['Valor'] !== undefined && ids['Valor']) estado.vs = [...(Array.isArray(estado.vs) ? estado.vs : []).filter((v) => Number(v) !== Number(novos['Valor'])), Number(novos['Valor'])].slice(-10);
+  if (novos['Valor'] !== undefined && ids['Valor']) estado.vEscrito = Number(novos['Valor']);
   const faltando = Object.keys(novos).filter((rotulo) => !ids[rotulo]);
   const mapa = new Map(atuais.map((f) => [f.custom_field_id, f]));
   for (const [rotulo, valor] of Object.entries(novos)) if (ids[rotulo]) mapa.set(ids[rotulo], { custom_field_id: ids[rotulo], value: valor });
@@ -361,28 +375,34 @@ const e = alinhado.est;
 const encerrada = deal.win === true || deal.win === false;
 const nome = (deal.contacts && deal.contacts[0] && deal.contacts[0].name) || msg.nome || 'Cliente';
 const anteriores = $('RD · histórico').isExecuted ? $('RD · histórico').all().map((i) => i.json).filter((n) => n && !n.error && (n._id || n.id)) : [];
-const situacaoDe = (n) => n.win === true ? 'ganha' + (Number(n.amount_total) > 0 ? ' (' + reais(n.amount_total) + ')' : '')
-  : n.win === false ? 'perdida' + ((n.deal_lost_reason || {}).name ? ' (' + n.deal_lost_reason.name + ')' : '')
-  : 'aberta, etapa ' + ((n.deal_stage || {}).name || '?');
-const historico = anteriores.map((n) => `- ${n.name || 'Negociação'}${dataBr(n.created_at).match(/^\d/) ? ', criada em ' + dataBr(n.created_at) : ''}: ${situacaoDe(n)}`);
+const situacaoDe = (n) => n.win === true ? 'já é cliente (contratou)'
+  : n.win === false ? (/credito|aprova|margem|liberad/.test(normalizar((n.deal_lost_reason || {}).name)) ? 'crédito não aprovado' : 'não seguiu')
+  : 'outro pedido ainda aberto';
+const historico = anteriores.map((n) => `- pedido de ${dataBr(n.created_at).match(/^\d/) ? dataBr(n.created_at).slice(3) : 'data desconhecida'}: ${situacaoDe(n)}`);
 const pendente = $('Comando pendente').first().json || {};
-let pausaCrm = String(campos['Agente IA - pausado até'] || '');
+const crmLido = temDeal && Boolean(ids['Agente IA - pausado até']);
+let pausaCrm = String(campos['Agente IA - pausado até'] || '').trim();
 let gravarPausa = false;
 if (pendente.motivo) {
   pausaCrm = pendente.motivo === 'religar' ? '' : formatarPausa(new Date(Number(pendente.ate)));
-  gravarPausa = temDeal && Boolean(ids['Agente IA - pausado até']);
+  gravarPausa = crmLido;
 }
 const ate = lerPausa(pausaCrm);
-const pausado = Boolean(ate && ate.getTime() > Date.now());
+const ilegivel = Boolean(pausaCrm) && !ate;
+const copia = Number(pendente.copia || 0);
+let pausado;
+if (crmLido) pausado = ilegivel || Boolean(ate && ate.getTime() > Date.now());
+else if (pendente.motivo) pausado = pendente.motivo !== 'religar' && Number(pendente.ate) > Date.now();
+else pausado = copia > Date.now();
+const copiaNova = crmLido ? (ilegivel ? String(Date.now() + 7 * 86400000) : ate ? String(ate.getTime()) : '') : null;
 const etapaAtual = String((deal.deal_stage || {})._id || (deal.deal_stage || {}).id || '');
 const gravar = temDeal && !encerrada && (gravarPausa || alinhado.voltar);
 const montado = montarCampos(deal, ids, e, gravarPausa ? { 'Agente IA - pausado até': pausaCrm } : {});
 const destino = alinhado.voltar ? decidirEtapa(etapaAtual, ETAPAS.condicoes, true) : '';
-const pausa24h = montarCampos(deal, ids, JSON.parse(JSON.stringify(e)), { 'Agente IA - pausado até': formatarPausa(new Date(Date.now() + 24 * 3600000)) });
 const linhas = [
   `Lead: ${nome} | WhatsApp ${msg.telefone}`,
-  !contato.conhecido ? 'CRM: número novo, sem cadastro anterior.' : contato.contatos > 1 ? `CRM: este WhatsApp aparece em ${contato.contatos} contatos.` : '',
-  historico.length ? 'Outras negociações deste WhatsApp no CRM (mais recentes primeiro):\n' + historico.join('\n') : contato.conhecido ? 'Outras negociações deste WhatsApp no CRM: nenhuma.' : '',
+  !contato.conhecido ? 'CRM: número novo, sem cadastro anterior.' : contato.contatos > 1 ? `CRM: este WhatsApp aparece em ${contato.contatos} contatos; pode ser de outra pessoa da família. Não cite pedidos anteriores sem o lead tocar no assunto.` : '',
+  historico.length ? 'Pedidos anteriores deste WhatsApp no CRM (só para você entender o cliente, não repita ao lead):\n' + historico.join('\n') : contato.conhecido ? 'Pedidos anteriores deste WhatsApp no CRM: nenhum.' : '',
   ...alinhado.avisos.map((a) => 'Mudança feita pelo time no CRM: ' + a),
   `Negociação no CRM: ${deal._id || deal.id ? 'sim, etapa ' + ((deal.deal_stage || {}).name || '?') + (encerrada ? ' (ENCERRADA: não use ferramentas; chame o time)' : '') : 'não encontrada (as ferramentas vão recusar; chame o time se precisar)'}`,
   `Do formulário: titular da conta de luz: ${campos['Titular da conta de luz'] || 'não informado'}; conta de luz: ${campos['Conta de luz em dia'] || 'não informado'}; ocupação: ${campos['Ocupação'] || 'não informada'}`,
@@ -397,9 +417,9 @@ const linhas = [
   e.fin ? 'Proposta finalizada e enviada para a análise da financeira.' : '',
   `Mensagem do lead (responda a ela): ${msg.mensagem}`
 ].filter(Boolean);
-return [{ json: { entrada: linhas.join('\n'), telefone: msg.telefone, nome, dealId: String(deal._id || deal.id || ''), pausado, gravar, gravarPausa,
+return [{ json: { entrada: linhas.join('\n'), telefone: msg.telefone, nome, dealId: String(deal._id || deal.id || ''), pausado, gravar, gravarPausa, copiaNova,
   estado: e, corpoRd: { deal: { deal_custom_fields: montado.campos, ...(destino ? { deal_stage_id: destino } : {}) } },
-  pausarNoCrm: temDeal && !encerrada && Boolean(ids['Agente IA - pausado até']), corpoPausa: { deal: { deal_custom_fields: pausa24h.campos } } } }];"""
+  pausarNoCrm: temDeal && !encerrada && Boolean(ids['Agente IA - pausado até']) } }];"""
 
 PROMPT = """Agora é {{ $now.setZone('America/Recife').toFormat("cccc, dd/MM/yyyy HH:mm") }} (America/Recife).
 
@@ -431,7 +451,8 @@ REGRAS DE DINHEIRO E CRÉDITO
 
 O CRM É A FONTE DA VERDADE
 - O CONTEXTO traz o que o CRM sabe deste WhatsApp: se é número novo e as outras negociações dele. Leia antes de responder.
-- Já é cliente (negociação ganha): trate como cliente e agradeça a volta. Teve crédito negado ou perdido antes: seja cuidadoso, não prometa nada e não comente motivos internos; siga o passo a passo normalmente. Tem outra negociação aberta de outro produto: não misture; se o lead falar dela, use chamar_humano.
+- "Já é cliente": trate como cliente e agradeça a volta. "Crédito não aprovado" ou "não seguiu": seja cuidadoso, não prometa nada e não comente o pedido anterior; siga o passo a passo normalmente. "Outro pedido ainda aberto": não misture; se o lead falar dele, use chamar_humano.
+- O histórico pode ser de outra pessoa com o mesmo número: nunca revele dados, valores ou resultados de pedidos anteriores ao lead.
 - Se o CONTEXTO disser que o time mudou algo no CRM, siga o CRM e explique ao lead de forma simples.
 
 SEGURANÇA
@@ -472,6 +493,15 @@ if (prazo.getHours() >= 18 || prazo.getHours() < 8) { if (prazo.getHours() >= 18
 const d = (n) => String(n).padStart(2, '0');
 return [{ json: { criar: /^[a-f0-9]{24}$/.test(String(r.dealId || '')), corpo: { task: { deal_id: r.dealId, subject: 'Atendimento: o lead pediu uma pessoa no WhatsApp (agente pausado; mande #bot para religar)', type: 'whatsapp',
   date: `${prazo.getFullYear()}-${d(prazo.getMonth() + 1)}-${d(prazo.getDate())}`, hour: `${d(prazo.getHours())}:${d(prazo.getMinutes())}` } } } }];"""
+
+JS_PAUSA_HUMANO = JS_COMUM + r"""
+const lido = $('RD · reler negociação').first().json || {};
+const ids = $('IDs dos campos').first().json || {};
+const atuais = Array.isArray(lido.deal_custom_fields) ? lido.deal_custom_fields : [];
+const campos = atuais.filter((f) => f.custom_field_id).map((f) => ({ custom_field_id: String(f.custom_field_id), value: f.value }))
+  .filter((f) => f.custom_field_id !== ids['Agente IA - pausado até']);
+campos.push({ custom_field_id: ids['Agente IA - pausado até'], value: formatarPausa(new Date(Date.now() + 24 * 3600000)) });
+return [{ json: { corpo: { deal: { deal_custom_fields: campos } } } }];"""
 
 CAMPOS_FERRAMENTA = {
     'cpf': 'CPF do titular da conta de luz, só números',
@@ -575,7 +605,8 @@ def gerar_atendimento():
     campos_rd = rd_campos(A, 'RD · campos')
     ids_campos = A.codigo('IDs dos campos', JS_IDS_DOS_CAMPOS.replace('@@NO@@', 'RD · campos').replace('return ids;', 'return [{ json: ids }];'))
     pendente = A.sql('Comando pendente', "select coalesce((select (extract(epoch from ate) * 1000)::bigint::text from credaz_wa_pausa where telefone = $1), '') as ate, "
-                     "coalesce((select motivo from credaz_wa_pausa where telefone = $1), '') as motivo", '[$("Normalizar").first().json.telefone]')
+                     "coalesce((select motivo from credaz_wa_pausa where telefone = $1), '') as motivo, "
+                     "coalesce((select (extract(epoch from ate) * 1000)::bigint::text from credaz_wa_pausa_crm where telefone = $1), '') as copia", '[$("Normalizar").first().json.telefone]')
     ctx = A.codigo('Contexto', JS_CONTEXTO)
     A.ligar(plano, criar_q)
     A.ligar(criar_q, reservar, 0)
@@ -590,6 +621,9 @@ def gerar_atendimento():
     A.ligar(hist_q, historico, 0)
     A.ligar(hist_q, campos_rd, 1)
     A.cadeia(historico, campos_rd, ids_campos, pendente, ctx)
+    copia = A.sql('Guardar cópia da pausa', "insert into credaz_wa_pausa_crm (telefone, ate) select $1, case when $2 = '' then null else to_timestamp($2::bigint / 1000.0) end where $3 = 'true' "
+                  "on conflict (telefone) do update set ate = excluded.ate, atualizado_em = now()",
+                  '[$("Contexto").first().json.telefone, $("Contexto").first().json.copiaNova || "", String($("Contexto").first().json.copiaNova !== null)]')
     sync_q = A.se('Atualizar o CRM?', '$("Contexto").first().json.gravar === true')
     sync = A.rd('RD · atualizar negociação', 'PUT', 'deals/{{ $("Contexto").first().json.dealId }}', corpo='JSON.stringify($("Contexto").first().json.corpoRd)')
     sync_estado = A.sql('Salvar estado alinhado', "insert into credaz_cfz_estado (deal_id, estado) values ($1, $2::jsonb) on conflict (deal_id) do update set estado = excluded.estado, atualizado_em = now()",
@@ -597,12 +631,12 @@ def gerar_atendimento():
     apagar_pendente = A.sql('Apagar comando aplicado', "delete from credaz_wa_pausa where telefone = $1 and $2 = 'true' and $3 = 'true'",
                             '[$("Contexto").first().json.telefone, String($("Contexto").first().json.gravarPausa), String(!$("RD · atualizar negociação").first().json.error)]')
     ativo_q = A.se('Agente ativo?', '$("Contexto").first().json.pausado !== true')
-    A.ligar(ctx, sync_q)
+    A.cadeia(ctx, copia, sync_q)
     A.ligar(sync_q, sync, 0)
     A.cadeia(sync, sync_estado, apagar_pendente, ativo_q)
     A.ligar(sync_q, ativo_q, 1)
     for n in A.nos:
-        if n['name'] in (ctx, ler, ler_q, salvo, anteriores, ids_campos, pendente, sync_q, sync, sync_estado, apagar_pendente, ativo_q):
+        if n['name'] in (ctx, ler, ler_q, salvo, anteriores, ids_campos, pendente, copia, sync_q, sync, sync_estado, apagar_pendente, ativo_q):
             n['executeOnce'] = True
 
     agente = A.no('Agente Credaz', '@n8n/n8n-nodes-langchain.agent', 3.1, {
@@ -645,8 +679,10 @@ def gerar_atendimento():
     criar_tarefa_q = A.se('Tem negociação para a tarefa?', '$json.criar === true')
     criar_tarefa = A.rd('RD · criar tarefa', 'POST', 'tasks', corpo='JSON.stringify($json.corpo)')
     pausar_crm_q = A.se('Pausar no CRM?', '$("Contexto").first().json.pausarNoCrm === true')
-    pausar_crm = A.rd('RD · pausar agente', 'PUT', 'deals/{{ $("Contexto").first().json.dealId }}', corpo='JSON.stringify($("Contexto").first().json.corpoPausa)')
-    pausou_q = A.se('Pausou no CRM?', '!$json.error && Boolean($json._id || $json.id)')
+    reler = A.rd('RD · reler negociação', 'GET', 'deals/{{ $("Contexto").first().json.dealId }}')
+    corpo_pausa = A.codigo('Corpo da pausa', JS_PAUSA_HUMANO)
+    pausar_crm = A.rd('RD · pausar agente', 'PUT', 'deals/{{ $("Contexto").first().json.dealId }}', corpo='JSON.stringify($("Corpo da pausa").first().json.corpo)')
+    pausou_q = A.se('Pausou no CRM?', '!$json.error && Boolean($json._id || $json.id) && !$("RD · reler negociação").first().json.error')
     pausar_humano = A.sql('Pausar para o time', "insert into credaz_wa_pausa (telefone, ate, motivo) values ($1, now() + interval '24 hours', 'chamar_humano') on conflict (telefone) do update set ate = excluded.ate, motivo = excluded.motivo",
                           '[$("Resultado").first().json.telefone]')
     A.ligar(agente, preparar, 0)
@@ -659,12 +695,13 @@ def gerar_atendimento():
     A.ligar(criar_tarefa_q, criar_tarefa, 0)
     A.ligar(criar_tarefa, pausar_crm_q)
     A.ligar(criar_tarefa_q, pausar_crm_q, 1)
-    A.ligar(pausar_crm_q, pausar_crm, 0)
+    A.ligar(pausar_crm_q, reler, 0)
+    A.cadeia(reler, corpo_pausa, pausar_crm)
     A.ligar(pausar_crm_q, pausar_humano, 1)
     A.cadeia(pausar_crm, pausou_q)
     A.ligar(pausou_q, pausar_humano, 1)
     for n in A.nos:
-        if n['name'] in (humano_q, tarefa, criar_tarefa_q, criar_tarefa, pausar_crm_q, pausar_crm, pausou_q, pausar_humano):
+        if n['name'] in (humano_q, tarefa, criar_tarefa_q, criar_tarefa, pausar_crm_q, reler, corpo_pausa, pausar_crm, pausou_q, pausar_humano):
             n['executeOnce'] = True
     A.salvar('atendimento-whatsapp.json', 'Credaz · Atendimento (WhatsApp)')
 
@@ -1021,7 +1058,7 @@ switch (e.acao) {
   }
   case 'selecionar_oferta': {
     processo = String((dados.processo || {}).id || '');
-    est.proc = { acao: 'selecionar_oferta', id: processo, em: agora };
+    est.proc = { acao: 'selecionar_oferta', id: processo, em: agora, v: est.sel ? est.sel.v : 0, pz: est.sel ? est.sel.pz : 0, parc: est.sel ? est.sel.parc : 0 };
     mensagem = 'Oferta enviada para a segunda análise da financeira. O resultado chega por mensagem automática.';
     break;
   }
@@ -1237,6 +1274,7 @@ if (evento && String(evento.status || '').toLowerCase()) {
   const sucesso = String(evento.status).toLowerCase() === 'sucesso';
   const det = (evento.detalhes || {}).proposta || {};
   situacaoOperacao = sucesso ? 'concluida' : 'erro';
+  const procAntes = est.proc ? { ...est.proc } : null;
   if (est.proc && String(est.proc.id) === String(evento.id)) delete est.proc;
   if (!sucesso) {
     avisar('instabilidade:' + evento.id, 'A financeira está com instabilidade agora. Assim que normalizar eu sigo com a sua proposta por aqui.');
@@ -1254,6 +1292,12 @@ if (evento && String(evento.status || '').toLowerCase()) {
       est.lim = { max: Number(novo.valorLimiteSolicitado), parc: Number(novo.valorLimiteParcela || 0), min: Number(novo.valorLimiteMinimoParcela || 0) };
       est.sel.ok = false; delete est.sim; est.fin = false;
       avisar('novo-limite:' + evento.id, ola + 'a financeira ajustou o valor máximo para ' + reais(est.lim.max) + '. Vamos refazer a simulação dentro desse valor? Me diz quanto você quer.');
+      voltar = true; etapa = ETAPAS.condicoes;
+    } else if (!(procAntes && procAntes.acao === 'selecionar_oferta' && String(procAntes.id) === String(evento.id) && est.sel
+        && Number(procAntes.v) === Number(est.sel.v) && Number(procAntes.pz) === Number(est.sel.pz) && Number(procAntes.parc) === Number(est.sel.parc))) {
+      if (est.sel) est.sel.ok = false;
+      delete est.sim; est.fin = false;
+      avisar('oferta-desatualizada:' + evento.id, ola + 'a financeira respondeu sobre uma oferta que já mudou. Vamos refazer a simulação com o valor atual?');
       voltar = true; etapa = ETAPAS.condicoes;
     } else {
       if (est.sel) est.sel.ok = true;
@@ -1286,7 +1330,10 @@ if (nomeSituacao && atual !== anterior) {
 }
 const chaveEvento = [loc.proposta_id, atual, evento ? String(evento.id) + ':' + String(evento.status) : ''].join('|');
 const destino = final ? '' : decidirEtapa(etapaAtual, etapa, voltar);
-const valorLiberado = est.sel && est.sel.v ? String(est.sel.v) : '';
+const propostaFinal = (propostaLida.data || {}).proposta || {};
+const valorDaFinanceira = [propostaFinal.valorLiberado, propostaFinal.valorContratado, (propostaFinal.operacao || {}).valorLiberado, (propostaFinal.operacao || {}).valor, propostaFinal.valor]
+  .map((v) => numeroCrm(v)).find((v) => v > 0);
+const valorLiberado = valorDaFinanceira ? String(valorDaFinanceira) : est.sel && est.sel.ok === true && est.sel.v ? String(est.sel.v) : '';
 const extras = final === 'ganha' && valorLiberado ? { 'Valor liberado (R$)': valorLiberado } : {};
 const { campos: listaCampos, faltando } = montarCampos(deal, ids, est, extras);
 return [{ json: {

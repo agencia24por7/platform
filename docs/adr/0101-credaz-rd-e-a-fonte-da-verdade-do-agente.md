@@ -20,8 +20,8 @@ Além disso, o fluxo usava só o primeiro contato que batia com o telefone e só
    - `CFZ - Vencimento` e `CFZ - Documentos` (texto)
    - `Agente IA - pausado até` (texto, `dd/mm/aaaa hh:mm`, horário de Recife; só a data vale até 23:59)
 2. **O fluxo lê do RD o que é decisão do time:**
-   - **Valor.** Um valor diferente da oferta escolhida, e que o próprio fluxo nunca gravou, conta como edição do time. A oferta deixa de valer, a simulação é descartada e o negócio volta para "Condições comerciais". O agente fica sabendo pelo contexto. O fluxo guarda os últimos valores que gravou (`vs`) para que uma gravação que falhou não pareça edição.
-   - **Pausa.** Data futura em `Agente IA - pausado até` pausa o agente; campo vazio religa.
+   - **Valor.** Qualquer valor diferente da oferta escolhida conta como edição do time: a oferta deixa de valer, a simulação é descartada e o negócio volta para "Condições comerciais". O agente fica sabendo pelo contexto. Um valor ilegível também derruba a oferta, e o agente chama o time. Na dúvida, o fluxo falha para o lado seguro: se uma gravação do fluxo não chegou ao RD, a oferta cai e o lead simula de novo.
+   - **Pausa.** Data futura em `Agente IA - pausado até` pausa o agente; campo vazio religa; texto ilegível conta como pausa. A última pausa lida do RD fica copiada em `credaz_wa_pausa_crm`. Se o RD não responder, vale a cópia.
 3. **O que é fato da Crefaz fica só como espelho no card:** proposta, situação, oferta, unidade consumidora, pré-análise, limite, vencimento, prazo, parcela e documentos. Editar esses campos não muda nada na Crefaz, e o fluxo regrava o valor certo no passo seguinte. Apagar o número da proposta no card não apaga a proposta na Crefaz, por isso o fluxo não interpreta isso como recomeço.
 4. **O Postgres guarda só o que é técnico ou exige atomicidade:**
    - deduplicação de mensagens e eventos;
@@ -36,12 +36,15 @@ Além disso, o fluxo usava só o primeiro contato que batia com o telefone e só
    - se há mais de um contato com o número;
    - a lista das outras negociações (nome, data, aberta na etapa X, ganha com valor ou perdida com motivo).
 
-   O prompt orienta: cliente que já comprou é tratado como cliente; crédito negado antes pede cuidado, sem promessa nem motivo interno; negociação aberta de outro produto vai para o time.
+   Para o modelo vai só a situação e o mês de cada pedido: "já é cliente", "crédito não aprovado", "não seguiu" ou "outro pedido ainda aberto". Não vão nomes, valores nem o texto do motivo, porque o mesmo número pode ser de outra pessoa da família. O prompt proíbe revelar pedidos anteriores ao lead.
+7. **Aprovação ligada à oferta enviada:** ao selecionar a oferta, o fluxo guarda valor, prazo e parcela enviados. Um aviso de aprovação só confirma a oferta se ela ainda for a mesma; senão o negócio volta para "Condições comerciais". O "Valor liberado (R$)" da negociação ganha vem do valor lido na proposta da Crefaz; o valor da oferta só é usado se a Crefaz não trouxer nenhum.
+8. **Pausa de 24 h por pedido de humano:** o fluxo relê a negociação logo antes de gravar e muda só o campo da pausa, para não sobrescrever o que o agente gravou no mesmo turno.
 
 ## Riscos conhecidos e aceitos
 
 - Cada mensagem do lead faz mais chamadas ao RD: até 5 leituras de histórico, a lista de campos e, às vezes, uma gravação. O limite de chamadas da API do RD não foi medido.
-- Valor digitado pelo time igual a um valor que o fluxo já gravou antes não é reconhecido como edição.
+- Se uma gravação de Valor no RD falhar, a oferta cai na próxima mensagem e o lead simula de novo (falha segura, com atrito).
+- Os nomes dos campos de valor na proposta da Crefaz (`valorLiberado`, `valorContratado`) não foram confirmados na documentação; sem eles, vale o valor da oferta.
 - `#pausar` só aparece no card na mensagem seguinte do lead. Até lá, quem olha o card não vê a pausa, mas o agente já está pausado.
 - A lista de negociações dentro do contato (`contacts[].deals`) e os campos `win`, `deal_lost_reason` e `amount_total` da API v1 do RD não foram conferidos com uma resposta real. A validação é em homologação.
 - Quando o número já tem contato no RD mas nenhuma negociação aberta, a negociação nova ainda é criada com um contato novo. Ligar a negociação ao contato existente fica para depois.
