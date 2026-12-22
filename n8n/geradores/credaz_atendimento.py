@@ -722,7 +722,7 @@ function numerosCitados(frase) {
   for (const m of s.matchAll(new RegExp('(?<![\\d§])' + NUMERO, 'g'))) {
     const antes = s.slice(Math.max(0, m.index - 60), m.index);
     const depois = s.slice(m.index + m[0].length, m.index + m[0].length + 12);
-    const contexto = /\b(?:parcel|tax|limit|valor|pegar\b|pega\b|emprest|credit|sald|entrada|total)\w*(?:\s+[^\s.!?,;]+){0,3}\s*$|\b(?:por|ate|de)\s*$/.test(antes) || /^\s*(por mes|ao mes|\/mes|mensa)/.test(depois);
+    const contexto = /\b(?:parcel|tax|limit|valor|pegar\b|pega\b|emprest|credit|sald|entrada|total)\w*\W*(?:\s+[^\s.!?,;]+){0,3}\W*$|\b(?:por|ate|de)\W*$/.test(antes) || /^\s*(por mes|ao mes|\/mes|mensa)/.test(depois);
     const valor = numeroBr(m[1]);
     const pequeno = /^\d+$/.test(m[1]) && !/^0\d/.test(m[1]) && valor <= 31 && !contexto;
     achados.push({ valor, pequeno, dinheiro: contexto });
