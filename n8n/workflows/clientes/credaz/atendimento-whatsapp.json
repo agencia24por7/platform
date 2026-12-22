@@ -27,7 +27,7 @@
       },
       "credentials": {
         "httpHeaderAuth": {
-          "id": "a-definir-entrada",
+          "id": "zjCncpgRSwgfY3T5",
           "name": "Credaz · Atendimento · entrada do webhook"
         }
       },
@@ -5667,7 +5667,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "https://api.omni.z-api.io/v1/channels/a-definir-canal/messages",
+        "url": "https://api.omni.z-api.io/v1/channels/4728c0f1-f712-414e-a7c7-2bf3489dc29c/messages",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
