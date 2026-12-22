@@ -627,7 +627,7 @@ SEGURANÇA
 - Dados pessoais só servem para a proposta: nunca os repita sem necessidade.
 
 SAÍDA
-Responda no formato estruturado: resposta (texto para o WhatsApp) e estagio: conversando, aguardando_financeira, chamar_humano ou sem_interesse. Use chamar_humano se o lead pedir uma pessoa, estiver irritado, quiser outro produto, cancelar, ou se algo fugir do passo a passo.
+Responda no formato estruturado: resposta (texto para o WhatsApp) e estagio: conversando, aguardando_financeira, chamar_humano ou sem_interesse. Use chamar_humano só quando o lead pedir explicitamente para falar com uma pessoa (ou nos casos de CRM e negociação descritos acima). Em todo o resto, resolva você mesmo e siga o passo a passo: se ele pedir garantia de aprovação, explique com calma que quem decide é a Crefaz e continue de onde parou; se estiver irritado, acolha e siga; se quiser outro produto ou cancelar, explique o que você pode fazer e pergunte se ele quer falar com uma pessoa do time.
 
 CONHECIMENTO
 @@CONHECIMENTO@@""".replace('@@CONHECIMENTO@@', CONHECIMENTO)
@@ -649,8 +649,13 @@ SCHEMA = json.dumps({
     'required': ['resposta', 'estagio'],
 }, ensure_ascii=False)
 
-RESPOSTA_BLOQUEADA = ('Para não te passar nenhuma informação errada, vou pedir para uma pessoa do time da Credaz continuar com você. '
-                      'Quem analisa e aprova o crédito é a financeira parceira. Já avisei o time e alguém fala com você em instantes.')
+RESPOSTA_BLOQUEADA = ('Vou pedir para uma pessoa do time da Credaz continuar com você. '
+                      'Quem analisa e aprova o crédito é a financeira parceira. Já avisei o time e alguém fala com você assim que possível, no horário de atendimento.')
+
+RESPOSTA_SEGURA = ('Não consigo te garantir aprovação, valor nem prazo: quem analisa e decide tudo isso é a Crefaz, a financeira parceira. '
+                   'O que eu faço é levar o seu pedido até ela do jeito mais completo possível.')
+
+CONTINUAR = 'Podemos seguir com o seu pedido?'
 
 JS_TRAVA_DE_PROMESSA = r"""const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const PROMESSAS = [
@@ -759,22 +764,27 @@ const estado = typeof $json.estado === 'string' ? JSON.parse($json.estado || '{}
 const textoDoLead = ((String(ctx.entrada || '').match(/<mensagem_do_lead>([\s\S]*)<\/mensagem_do_lead>/) || [])[1]) || '';
 const resposta = String(saida.resposta || '').replace(/\\n/g, '\n').trim();
 const motivo = vetarPromessa(resposta, estado, textoDoLead);
-const estagio = motivo ? 'chamar_humano' : ['conversando', 'aguardando_financeira', 'chamar_humano', 'sem_interesse'].includes(saida.estagio) ? saida.estagio : 'conversando';
+const estagio = ['conversando', 'aguardando_financeira', 'chamar_humano', 'sem_interesse'].includes(saida.estagio) ? saida.estagio : 'conversando';
 const bloqueio = motivo ? { motivo, original: resposta } : null;
-let partes = motivo ? [@@BLOQUEADA@@] : (resposta || 'Só um instante, já te respondo.').split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+function perguntaSegura() {
+  const perguntas = resposta.split(/(?<=[.!?])\s+|\n+/).map((f) => f.trim()).filter((f) => /\?$/.test(f) && !/\d/.test(f));
+  const ultima = perguntas.reverse().find((f) => vetarPromessa(f, estado, textoDoLead) === '');
+  return ultima || @@CONTINUAR@@;
+}
+let partes = motivo ? [estagio === 'chamar_humano' ? @@BLOQUEADA@@ : @@SEGURA@@ + ' ' + perguntaSegura()] : (resposta || 'Só um instante, já te respondo.').split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
 if (partes.length > 3) partes = [partes[0], partes[1], partes.slice(2).join('\n\n')];
 if (!motivo && numerosCitados(semAcento(resposta)).some((n) => n.dinheiro || !n.pequeno)) partes = [...partes, @@AVISO_OFERTA@@];
 if (ctx.primeiroContato) partes = [@@AVISO@@, ...partes];
-return partes.map((parte) => ({ json: { telefone: ctx.telefone, nome: ctx.nome, dealId: ctx.dealId, estagio, humano: estagio === 'chamar_humano', aviso: ctx.primeiroContato === true, bloqueio, resposta: parte } }));""".replace('@@AVISO@@', json.dumps(AVISO_INICIAL, ensure_ascii=False)).replace('@@BLOQUEADA@@', json.dumps(RESPOSTA_BLOQUEADA, ensure_ascii=False)).replace('@@AVISO_OFERTA@@', json.dumps(AVISO_OFERTA, ensure_ascii=False))
+return partes.map((parte) => ({ json: { telefone: ctx.telefone, nome: ctx.nome, dealId: ctx.dealId, estagio, humano: estagio === 'chamar_humano', aviso: ctx.primeiroContato === true, bloqueio, resposta: parte } }));""".replace('@@AVISO@@', json.dumps(AVISO_INICIAL, ensure_ascii=False)).replace('@@BLOQUEADA@@', json.dumps(RESPOSTA_BLOQUEADA, ensure_ascii=False)).replace('@@AVISO_OFERTA@@', json.dumps(AVISO_OFERTA, ensure_ascii=False)).replace('@@SEGURA@@', json.dumps(RESPOSTA_SEGURA, ensure_ascii=False)).replace('@@CONTINUAR@@', json.dumps(CONTINUAR, ensure_ascii=False))
 
 JS_CONTINGENCIA = r"""const ctx = $('Contexto').first().json;
-const partes = [...(ctx.primeiroContato ? [@@AVISO@@] : []), 'Tive um probleminha aqui para te responder agora. Já avisei o time da Credaz e alguém fala com você em instantes.'];
-return partes.map((resposta) => ({ json: { telefone: ctx.telefone, nome: ctx.nome, dealId: ctx.dealId, estagio: 'chamar_humano', humano: true, aviso: ctx.primeiroContato === true, resposta } }));""".replace('@@AVISO@@', json.dumps(AVISO_INICIAL, ensure_ascii=False))
+const partes = [...(ctx.primeiroContato ? [@@AVISO@@] : []), 'Tive um probleminha aqui para te responder agora. Já avisei o time da Credaz e alguém fala com você assim que possível, no horário de atendimento.'];
+return partes.map((resposta) => ({ json: { telefone: ctx.telefone, nome: ctx.nome, dealId: ctx.dealId, estagio: 'chamar_humano', humano: true, falha: true, aviso: ctx.primeiroContato === true, resposta } }));""".replace('@@AVISO@@', json.dumps(AVISO_INICIAL, ensure_ascii=False))
 
 JS_TAREFA_HUMANO = JS_COMUM + r"""
 const r = $('Resultado').first().json;
 const prazo = prazoComercial(30);
-return [{ json: { criar: /^[a-f0-9]{24}$/.test(String(r.dealId || '')), corpo: { task: { deal_id: r.dealId, subject: 'Atendimento: o lead pediu uma pessoa no WhatsApp (agente pausado; mande #bot para religar)', type: 'whatsapp',
+return [{ json: { criar: /^[a-f0-9]{24}$/.test(String(r.dealId || '')), corpo: { task: { deal_id: r.dealId, subject: r.falha === true ? 'Atendimento: o agente teve uma falha técnica e não respondeu o lead no WhatsApp (agente pausado; mande #bot para religar)' : 'Atendimento: o lead pediu uma pessoa no WhatsApp (agente pausado; mande #bot para religar)', type: 'whatsapp',
   date: prazo.date, hour: prazo.hour } } } }];"""
 
 JS_PAUSA_HUMANO = JS_COMUM + r"""

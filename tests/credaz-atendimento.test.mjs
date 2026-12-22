@@ -725,9 +725,9 @@ test('nenhuma consulta SQL saiu com argumento vazio por aspas coladas no gerador
   assert.ok(no(fluxos.atendimento, 'Registrar mensagem').parameters.query.includes("nullif($3, '')"))
 })
 
-const responder = (resposta, estado = {}, lead = 'quero simular') => rodar(fluxos.atendimento, 'Preparar resposta',
+const responder = (resposta, estado = {}, lead = 'quero simular', estagio = 'conversando') => rodar(fluxos.atendimento, 'Preparar resposta',
   { Contexto: { telefone: TEL, nome: 'Maria', dealId: 'd1', primeiroContato: false, entrada: 'CONTEXTO\n<mensagem_do_lead>' + lead + '</mensagem_do_lead>' },
-    'Agente Credaz': { output: { resposta, estagio: 'conversando' } } }, { estado }).map((i) => i.json)
+    'Agente Credaz': { output: { resposta, estagio } } }, { estado }).map((i) => i.json)
 
 test('trava de promessa: nenhuma promessa de crédito sai para o lead, só valores e aprovação vindos da financeira', () => {
   const bloqueadas = [
@@ -784,8 +784,8 @@ test('trava de promessa: nenhuma promessa de crédito sai para o lead, só valor
     const partes = responder(texto, estado)
     assert.equal(partes.length, 1, texto)
     assert.ok(partes[0].bloqueio && partes[0].bloqueio.original === texto, texto)
-    assert.equal(partes[0].estagio, 'chamar_humano', texto)
-    assert.equal(partes[0].humano, true, texto)
+    assert.equal(partes[0].estagio, 'conversando', texto)
+    assert.equal(partes[0].humano, false, texto)
     assert.ok(!partes[0].resposta.includes(texto), texto)
     assert.ok(partes[0].resposta.includes('financeira parceira'), texto)
   }
@@ -847,4 +847,29 @@ test('SQL: parâmetro que pode vir vazio só é convertido via nullif, porque o 
   }
   assert.match(no(fluxos.atendimento, 'Guardar cópia da pausa').parameters.query, /to_timestamp\(nullif\(\$2, ''\)::bigint/)
   assert.match(no(fluxos.atendimento, 'Guardar histórico em cache').parameters.query, /nullif\(\$2, ''\)::jsonb/)
+})
+
+test('trava de promessa sem transbordo: veta a frase, explica que quem decide é a Crefaz e segue com a pergunta segura', () => {
+  const [p] = responder('Fica tranquila que vai dar tudo certo! Me passa seu nome completo, como está no documento?', {}, 'me garante que vai ser aprovado?')
+  assert.equal(p.humano, false)
+  assert.equal(p.estagio, 'conversando')
+  assert.equal(p.bloqueio.motivo, 'tranquilização sobre o resultado')
+  assert.ok(p.resposta.includes('quem analisa e decide tudo isso é a Crefaz'))
+  assert.ok(p.resposta.endsWith('Me passa seu nome completo, como está no documento?'))
+  assert.ok(!p.resposta.includes('tudo certo'))
+  const [semPergunta] = responder('Seu crédito está garantido!', {}, 'garante?')
+  assert.ok(semPergunta.resposta.endsWith('Podemos seguir com o seu pedido?'))
+  const [perguntaComValor] = responder('Seu crédito está garantido! Quer os R$ 3.000,00?', {}, 'quero 3 mil')
+  assert.ok(perguntaComValor.resposta.endsWith('Podemos seguir com o seu pedido?'), 'pergunta com número nunca é reaproveitada')
+  const [pediuPessoa] = responder('Seu crédito está garantido! Vou chamar o time.', {}, 'quero falar com uma pessoa', 'chamar_humano')
+  assert.equal(pediuPessoa.humano, true)
+  assert.ok(!pediuPessoa.resposta.includes('em instantes'))
+})
+
+test('transbordo: só quando o lead pede uma pessoa; tarefa diz o motivo e ninguém promete "em instantes"', () => {
+  const prompt = JSON.stringify(fluxos.atendimento)
+  assert.ok(prompt.includes('Use chamar_humano só quando o lead pedir explicitamente para falar com uma pessoa'))
+  assert.ok(!prompt.includes('em instantes'))
+  const codigo = no(fluxos.atendimento, 'Tarefa para o time').parameters.jsCode
+  assert.ok(codigo.includes('falha técnica') && codigo.includes('o lead pediu uma pessoa'))
 })

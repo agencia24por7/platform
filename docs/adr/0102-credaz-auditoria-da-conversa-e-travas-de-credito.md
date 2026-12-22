@@ -132,9 +132,17 @@ aprovação, o aviso inicial (enviado por código) diz que quem analisa, aprova 
 toda mensagem com valor em reais ganha, por código, uma última parte fixa: quem decide é a Crefaz e os valores não
 garantem a aprovação.
 
-Bloqueada, a mensagem não sai: o lead recebe um texto fixo dizendo que uma pessoa do time vai continuar, o estágio vira
-`chamar_humano` (tarefa e pausa de 24 h) e a auditoria guarda o motivo e a resposta original mascarada.
+Bloqueada, a mensagem não sai. O lead recebe um texto fixo: o agente não garante aprovação, valor nem prazo, e quem
+decide é a Crefaz. Junto vai a última pergunta da resposta original, se ela passar sozinha na trava e não tiver
+número; se não houver uma, vai "Podemos seguir com o seu pedido?". A auditoria guarda o motivo e a resposta original
+mascarada.
 
-A trava erra para o lado seguro: uma frase legítima que caia num padrão também vai para o time. A frequência desses
+Revisão de 22/12/2026, depois do 1º teste real: a trava **não** passa mais a conversa para o time. Antes, todo
+bloqueio virava `chamar_humano` (tarefa e pausa de 24 h), e um lead que só pediu garantia de aprovação perdia o
+atendimento. Agora o agente só chama o time quando o lead pede uma pessoa explicitamente, ou nos casos de sistema
+(negociação encerrada ou não encontrada, outro pedido aberto, falha técnica). A tarefa no RD diz se foi pedido do
+lead ou falha técnica, e o texto ao lead promete retorno "no horário de atendimento", não "em instantes".
+
+A trava erra para o lado seguro: uma frase legítima que caia num padrão também é trocada pelo texto fixo. A frequência desses
 bloqueios é conferida na homologação e no começo da produção. Avisos de aprovação e de liberação ao lead saem só do
 `Credaz · CFZ · Retorno da financeira`, por código, a partir da situação lida na Crefaz.
