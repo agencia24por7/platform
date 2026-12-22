@@ -13,9 +13,9 @@ APELIDOS_PROFISSAO = {'aposentado': 196, 'aposentada': 196, 'pensionista': 196, 
                       'empregada domestica': 137, 'cozinheira': 114, 'cozinheiro': 114, 'garcom': 114, 'garconete': 114, 'vigilante': 310, 'porteiro': 271,
                       'cabeleireira': 68, 'cabeleireiro': 68, 'manicure': 208, 'costureira': 113, 'mecanico': 216, 'eletricista': 136, 'mei': 224}
 
-if len(sys.argv) != 8:
-    sys.exit('uso: credaz_atendimento.py <pasta> <canalId> <credEntrada> <credCfz> <homologacao|producao> <vendedorNome> <vendedorCelular>')
-PASTA, CANAL_ID, CRED_ENTRADA, CRED_CFZ, AMBIENTE, VENDEDOR_NOME, VENDEDOR_CELULAR = sys.argv[1:8]
+if len(sys.argv) != 9:
+    sys.exit('uso: credaz_atendimento.py <pasta> <canalId> <credOmni> <credEntrada> <credCfz> <homologacao|producao> <vendedorNome> <vendedorCelular>')
+PASTA, CANAL_ID, CRED_OMNI, CRED_ENTRADA, CRED_CFZ, AMBIENTE, VENDEDOR_NOME, VENDEDOR_CELULAR = sys.argv[1:9]
 if AMBIENTE not in ('homologacao', 'producao'):
     sys.exit('ambiente deve ser homologacao ou producao')
 
@@ -29,7 +29,7 @@ CAMINHO_RETORNO = 'credaz-cfz-retorno-5b8e1f7c3a94d2e6'
 CAMINHO_ENTRADA = 'credaz-omni-entrada-9d2c4a7e1b36'
 
 CRED = {
-    'omni': {'httpHeaderAuth': {'id': '3DXiwmqVhs45M0rx', 'name': '24/7 · Z-API Omni'}},
+    'omni': {'httpHeaderAuth': {'id': CRED_OMNI, 'name': 'Credaz · Z-API Omni'}},
     'gemini': {'googlePalmApi': {'id': 'J5st3mPkw4OOxxgm', 'name': '24/7 · Gemini'}},
     'pg': {'postgres': {'id': 'SdrPgMemoria0001', 'name': '24/7 · Postgres n8n (memória)'}},
     'rd': {'httpQueryAuth': {'id': 'FJQikKfa2pFHXK6a', 'name': 'Credaz · RD Station CRM'}},
