@@ -93,6 +93,7 @@ Retenção no RD Station: definida pela Credaz.
 | Dados da conversa no fornecedor do modelo (Google Gemini) | Certa | Médio | Só a conversa e o contexto necessários; uso para treino a confirmar nos termos do fornecedor (plano de ação, item 9); cláusulas-padrão | **Avaliar pela Credaz** |
 | Resultado de crédito no RD Station | Certa | Médio | Campos `CFZ - …` só no card da negociação; acesso definido pela Credaz | **Avaliar pela Credaz** |
 | Retenção excessiva da auditoria | Média | Médio | Prazo provisório de 5 anos; dados mascarados | **Definir pela Credaz** |
+| Lead sem saber que fala com um robô | Baixa | Médio | Aviso enviado por código na primeira resposta; pedido de humano a qualquer momento | Baixo |
 
 ## 5. Plano de ação
 
