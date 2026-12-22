@@ -746,6 +746,11 @@ test('trava de promessa: nenhuma promessa de crédito sai para o lead, só valor
     ['Você pode pegar 5.000,00 hoje', { ...BASE, pre: true }],
     ['Fica 20x de 90 por mês', { ...BASE, pre: true }],
     ['Consigo cinco mil reais pra você', { ...BASE, pre: true }],
+    ['Você pode pegar até 5000', { ...BASE, pre: true }],
+    ['São 12 parcelas de 230', { ...BASE, pre: true }],
+    ['Fica mil e oitocentos reais', { ...BASE, pre: true }],
+    ['A parcela sai novecentos reais', { ...BASE, pre: true }],
+    ['Seu limite é de dois mil e quinhentos', { ...BASE, pre: true }],
   ]
   for (const [texto, estado] of bloqueadas) {
     const partes = responder(texto, estado)
@@ -791,4 +796,8 @@ test('trava de promessa: número do lead só passa como eco de simulação, nunc
   bloqueia('Vou simular R$ 3.000,00 pra você.', 'quero 3 mil')
   passa('Vou simular R$ 2.000,00 pra você.', 'quero 2 mil')
   passa('Você pediu R$ 1.500,00, certo? Vou simular.', 'pode ser 1500')
+  bloqueia('Vou simular R$ 2.000,00 pra você.', 'quero 2 mil', {})
+  bloqueia('Posso te emprestar R$ 2.000,00, como você pediu.', 'quero 2 mil')
+  bloqueia('Vou simular R$ 2.000,00 e dá pra pegar mais.', 'quero 2 mil')
+  passa('Mande 2 fotos: frente e verso do RG. O vencimento é 18/12/2026, dia 18, em 12x.', 'ok')
 })
