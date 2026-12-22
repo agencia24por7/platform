@@ -1,0 +1,1445 @@
+{
+ "fonte": "API Parceiro V2 da Crefaz, Contexto > Tabela de profissões (campo profissaoId do PUT proposta-credito)",
+ "profissoes": [
+  [
+   1,
+   "ABATEDOR"
+  ],
+  [
+   2,
+   "ACOMPANHANTE"
+  ],
+  [
+   3,
+   "AÇOUGUEIRO"
+  ],
+  [
+   4,
+   "ACUPUNTURISTA"
+  ],
+  [
+   5,
+   "ADESTRADOR"
+  ],
+  [
+   6,
+   "ADMINISTRADOR"
+  ],
+  [
+   7,
+   "ADMINISTRADOR DE COMARCA"
+  ],
+  [
+   8,
+   "ADMINISTRADOR DE TRIBUNAL"
+  ],
+  [
+   9,
+   "ADVOGADO"
+  ],
+  [
+   10,
+   "AGENCIADOR DE PROPAGANDA"
+  ],
+  [
+   11,
+   "AGENTE COMUNITÁRIO DE SAÚDE"
+  ],
+  [
+   12,
+   "AGENTE DE SERVIÇOS FUNERÁRIOS E EMBALSAMADOR"
+  ],
+  [
+   13,
+   "AGENTE DE VIAGEM"
+  ],
+  [
+   14,
+   "AGENTE OU ASSISTENTE ADMINISTRATIVO"
+  ],
+  [
+   15,
+   "AGRICULTOR"
+  ],
+  [
+   16,
+   "AGRIMENSOR"
+  ],
+  [
+   17,
+   "AGRONOMO"
+  ],
+  [
+   18,
+   "AGROPECUARISTA"
+  ],
+  [
+   19,
+   "AJUDANTE"
+  ],
+  [
+   20,
+   "ALFAIATE"
+  ],
+  [
+   21,
+   "ALMOXARIFE"
+  ],
+  [
+   22,
+   "AMBULANTE"
+  ],
+  [
+   23,
+   "ANALISTA ADMINISTRATIVOS, FINANCEIROS, CRÉDITO E DE RISCOS"
+  ],
+  [
+   24,
+   "ANALISTA DE COMERCIALIZAÇÃO, MARKETING E COMUNICAÇÃO"
+  ],
+  [
+   25,
+   "ANALISTA DE INSTITUIÇÃO DE SERVIÇOS EDUCACIONAIS"
+  ],
+  [
+   26,
+   "ANALISTA DE MANUTENÇÃO"
+  ],
+  [
+   27,
+   "ANALISTA DE OBRAS EM EMPRESA DE CONSTRUÇÃO"
+  ],
+  [
+   28,
+   "ANALISTA DE OPERAÇÕES COMERCIAIS E DE ASSISTÊNCIA TÉCNICA"
+  ],
+  [
+   29,
+   "ANALISTA DE OPERAÇÕES DE SERVIÇOS EM EMPRESA DE TRANSPORTE, DE COMUNICAÇÃO E DE LOGÍSTICA(ARMAZENAGEM E DISTRIBUIÇÃO)"
+  ],
+  [
+   30,
+   "ANALISTA DE OPERAÇÕES DE SERVIÇOS EM EMPRESA DE TURISMO, DE ALOJAMENTO E ALIMENTAÇÃO"
+  ],
+  [
+   31,
+   "ANALISTA DE OPERAÇÕES DE SERVIÇOS EM INSTITUIÇÃO DE INTERMEDIAÇÃO FINANCEIRA"
+  ],
+  [
+   32,
+   "ANALISTA DE OPERAÇÕES EM EMPRESA DE SERVIÇOS DE SAÚDE"
+  ],
+  [
+   33,
+   "ANALISTA DE OPERAÇÕES EM EMPRESA DE SERVIÇOS PESSOAIS, EM EMPRESA DE SERVIÇOS PESSOAIS, SOCIAIS E CULTURAIS"
+  ],
+  [
+   34,
+   "ANALISTA DE PESQUISA E DESENVOLVIMENTO"
+  ],
+  [
+   35,
+   "ANALISTA DE PRODUÇÃO E OPERAÇÕES EM EMPRESA AGROPECUÁRIA, PESQUEIRA, AQUÍCOLA E FLORESTAL"
+  ],
+  [
+   36,
+   "ANALISTA DE PRODUÇÃO E OPERAÇÕES EM EMPRESA DA INDÚSTRIA EXTRATIVA, DE TRANSFORMAÇÃO E DE SERVIÇOS DE UTILIDADE PÚBLICA"
+  ],
+  [
+   37,
+   "ANALISTA DE RECURSOS HUMANOS E DE RELAÇÕES DO TRABALHO"
+  ],
+  [
+   38,
+   "ANALISTA DE SUPRIMENTOS E AFINS"
+  ],
+  [
+   39,
+   "ANALISTA DE TECNOLOGIA DA INFORMAÇÃO"
+  ],
+  [
+   40,
+   "ANTIQUARIO"
+  ],
+  [
+   41,
+   "ANTROPÓLOGO"
+  ],
+  [
+   42,
+   "APICULTOR"
+  ],
+  [
+   43,
+   "APRENDIZ"
+  ],
+  [
+   44,
+   "AQUICULTOR"
+  ],
+  [
+   45,
+   "ÁRBITRO"
+  ],
+  [
+   46,
+   "ARMEIRO"
+  ],
+  [
+   47,
+   "ARQUEÓLOGO OU MUSEOLOGO"
+  ],
+  [
+   48,
+   "ARQUITETO OU PAISAGISTA"
+  ],
+  [
+   49,
+   "ARTESÃO"
+  ],
+  [
+   50,
+   "ARTISTA PLÁSTICO"
+  ],
+  [
+   51,
+   "ASSISTENTE SOCIAL"
+  ],
+  [
+   52,
+   "ASTRÓLOGO"
+  ],
+  [
+   53,
+   "ASTRONOMO"
+  ],
+  [
+   54,
+   "ATENDENTE, RECEPCIONISTA"
+  ],
+  [
+   55,
+   "ATLETA PROFISSIONAL OU TECNICO EM DESPORTOS"
+  ],
+  [
+   56,
+   "ATOR OU DIRETOR DE ESPETÁCULOS"
+  ],
+  [
+   57,
+   "AUXILIAR ADMINISTRATIVO"
+  ],
+  [
+   58,
+   "AUXILIAR DE ENFERMAGEM"
+  ],
+  [
+   59,
+   "AUXILIAR DE ESCRITÓRIO E ASSEMELHADOS"
+  ],
+  [
+   60,
+   "AUXILIAR DE LABORATÓRIOS E RAIOS X"
+  ],
+  [
+   61,
+   "AUXILIAR DE NUTRIÇÃO"
+  ],
+  [
+   62,
+   "AUXILIAR DE PRODUÇÃO"
+  ],
+  [
+   63,
+   "AUXILIAR DE SERVIÇOS GERAIS"
+  ],
+  [
+   64,
+   "AVICULTOR"
+  ],
+  [
+   65,
+   "BABÁ OU CUIDADOR"
+  ],
+  [
+   66,
+   "BAILARINO, CENÓGRAFO, COREÓGRAFO, DANÇARINO"
+  ],
+  [
+   67,
+   "BANCÁRIO OU ECONOMIÁRIO"
+  ],
+  [
+   68,
+   "BARBEIRO OU CABELEREIRO"
+  ],
+  [
+   69,
+   "BIBLIOTECÁRIO"
+  ],
+  [
+   70,
+   "BIÓLOGO, BIOQUÍMICO, BIOFISICO"
+  ],
+  [
+   71,
+   "BOLSISTA"
+  ],
+  [
+   72,
+   "BOMBEIRO MILITAR"
+  ],
+  [
+   73,
+   "BORRACHEIRO"
+  ],
+  [
+   74,
+   "CAIXA"
+  ],
+  [
+   75,
+   "CALDEREIRO"
+  ],
+  [
+   76,
+   "CAMINHONEIRO"
+  ],
+  [
+   77,
+   "CAPITALISTA"
+  ],
+  [
+   78,
+   "CARTEIRO"
+  ],
+  [
+   79,
+   "CATADOR DE PAPEL"
+  ],
+  [
+   80,
+   "CERAMISTA"
+  ],
+  [
+   81,
+   "CHAVEIRO"
+  ],
+  [
+   82,
+   "COBRADOR, FISCAL DE ÔNIBUS"
+  ],
+  [
+   83,
+   "COMERCIÁRIO"
+  ],
+  [
+   84,
+   "COMISSÁRIO DE BORDO"
+  ],
+  [
+   85,
+   "COMUNICOLOGO"
+  ],
+  [
+   86,
+   "CONFERENTE, REPOSITOR, EMBALADOR, ESTOQUISTA"
+  ],
+  [
+   87,
+   "CONSELHO TUTELAR"
+  ],
+  [
+   88,
+   "CONSULTOR"
+  ],
+  [
+   89,
+   "CONSULTOR LEGISLATIVO"
+  ],
+  [
+   90,
+   "CONTADOR"
+  ],
+  [
+   91,
+   "COORDENADOR"
+  ],
+  [
+   92,
+   "COORDENADOR ADMINISTRATIVOS, FINANCEIROS, CRÉDITO E DE RISCOS"
+  ],
+  [
+   93,
+   "COORDENADOR DE CALLCENTER"
+  ],
+  [
+   94,
+   "COORDENADOR DE COMERCIALIZAÇÃO, MARKETING E COMUNICAÇÃO"
+  ],
+  [
+   95,
+   "COORDENADOR DE INSTITUIÇÃO DE SERVIÇOS EDUCACIONAIS"
+  ],
+  [
+   96,
+   "COORDENADOR DE MANUTENÇÃO"
+  ],
+  [
+   97,
+   "COORDENADOR DE OBRAS EM EMPRESA DE CONSTRUÇÃO"
+  ],
+  [
+   98,
+   "COORDENADOR DE OPERAÇÕES COMERCIAIS E DE ASSISTÊNCIA TÉCNICA"
+  ],
+  [
+   99,
+   "COORDENADOR DE OPERAÇÕES DE SERVIÇOS EM EMPRESA DE TRANSPORTE, DE COMUNICAÇÃO E DE LOGÍSTICA(ARMAZENAGEM E DISTRIBUIÇÃO)"
+  ],
+  [
+   100,
+   "COORDENADOR DE OPERAÇÕES DE SERVIÇOS EM EMPRESA DE TURISMO, DE ALOJAMENTO E ALIMENTAÇÃO"
+  ],
+  [
+   101,
+   "COORDENADOR DE OPERAÇÕES DE SERVIÇOS EM INSTITUIÇÃO DE INTERMEDIAÇÃO FINANCEIRA"
+  ],
+  [
+   102,
+   "COORDENADOR DE OPERAÇÕES EM EMPRESA DE SERVIÇOS DE SAÚDE"
+  ],
+  [
+   103,
+   "COORDENADOR DE OPERAÇÕES EM EMPRESA DE SERVIÇOS PESSOAIS, EM EMPRESA DE SERVIÇOS PESSOAIS, SOCIAIS E CULTURAIS"
+  ],
+  [
+   104,
+   "COORDENADOR DE PESQUISA E DESENVOLVIMENTO"
+  ],
+  [
+   105,
+   "COORDENADOR DE PRODUÇÃO E OPERAÇÕES EM EMPRESA AGROPECUÁRIA, PESQUEIRA, AQUÍCOLA E FLORESTAL"
+  ],
+  [
+   106,
+   "COORDENADOR DE PRODUÇÃO E OPERAÇÕES EM EMPRESA DA INDÚSTRIA EXTRATIVA, DE TRANSFORMAÇÃO E DE SERVIÇOS DE UTILIDADE PÚBLICA"
+  ],
+  [
+   107,
+   "COORDENADOR DE RECURSOS HUMANOS E DE RELAÇÕES DO TRABALHO"
+  ],
+  [
+   108,
+   "COORDENADOR DE SUPRIMENTOS E AFINS"
+  ],
+  [
+   109,
+   "COORDENADOR DE TECNOLOGIA DA INFORMAÇÃO"
+  ],
+  [
+   110,
+   "CO-PILOTO"
+  ],
+  [
+   111,
+   "CORREGEDOR"
+  ],
+  [
+   112,
+   "CORRETOR"
+  ],
+  [
+   113,
+   "COSTUREIRO"
+  ],
+  [
+   114,
+   "COZINHEIRO, COPEIRO, GARÇOM, BARMAN, CAMAREIRO"
+  ],
+  [
+   115,
+   "DECORADOR"
+  ],
+  [
+   116,
+   "DEFENSOR PÚBLICO"
+  ],
+  [
+   117,
+   "DELEGADO DE POLÍCIA"
+  ],
+  [
+   118,
+   "DENTISTA, ODONTÓLOGO"
+  ],
+  [
+   119,
+   "DEPUTADO ESTADUAL/DISTRITAL"
+  ],
+  [
+   120,
+   "DEPUTADO FEDERAL"
+  ],
+  [
+   121,
+   "DESEMBARGADOR"
+  ],
+  [
+   122,
+   "DESENHISTA"
+  ],
+  [
+   123,
+   "DESENHISTA COMERCIAL"
+  ],
+  [
+   124,
+   "DESENHISTA INDUSTRIAL"
+  ],
+  [
+   125,
+   "DESENHISTA TECNICO"
+  ],
+  [
+   126,
+   "DESPACHANTE"
+  ],
+  [
+   127,
+   "DETETIVE PARTICULAR"
+  ],
+  [
+   128,
+   "DIARISTA, FAXINEIRO"
+  ],
+  [
+   129,
+   "DIGITADOR"
+  ],
+  [
+   130,
+   "DIPLOMATA"
+  ],
+  [
+   131,
+   "DIRETOR"
+  ],
+  [
+   132,
+   "DISCOTECARIO / DJ"
+  ],
+  [
+   133,
+   "DO LAR"
+  ],
+  [
+   134,
+   "ECOLOGISTA"
+  ],
+  [
+   135,
+   "ECONOMISTA"
+  ],
+  [
+   136,
+   "ELETRICIÁRIO, ELETRICISTA E ASSEMELHADOS"
+  ],
+  [
+   137,
+   "EMPREGADO DOMÉSTICO"
+  ],
+  [
+   138,
+   "EMPRESÁRIO (11 ATÉ 50 FUNCIONÁRIOS)"
+  ],
+  [
+   139,
+   "EMPRESÁRIO (ATÉ 10 FUNCIONÁRIOS )"
+  ],
+  [
+   140,
+   "EMPRESÁRIO (MAIS DE 50 FUNCIONARIOS)"
+  ],
+  [
+   141,
+   "ENCANADOR"
+  ],
+  [
+   142,
+   "ENCARREGADO"
+  ],
+  [
+   143,
+   "ENFERMEIRO"
+  ],
+  [
+   144,
+   "ENGENHEIRO"
+  ],
+  [
+   145,
+   "ENGRAXATE, SAPATEIRO"
+  ],
+  [
+   146,
+   "ESCREVENTE, AUXILIAR DE CARTÓRIO"
+  ],
+  [
+   147,
+   "ESCRITOR"
+  ],
+  [
+   148,
+   "ESCULTOR, PINTOR"
+  ],
+  [
+   149,
+   "ESTADUAL"
+  ],
+  [
+   150,
+   "ESTAGIÁRIO E ASSEMELHADOS"
+  ],
+  [
+   151,
+   "ESTATÍSTICO"
+  ],
+  [
+   152,
+   "ESTETICISTA"
+  ],
+  [
+   153,
+   "ESTIVADOR, CARREGADOR"
+  ],
+  [
+   154,
+   "ESTUDANTE"
+  ],
+  [
+   155,
+   "FARMACÊUTICO"
+  ],
+  [
+   156,
+   "FEDERAL"
+  ],
+  [
+   157,
+   "FEIRANTE"
+  ],
+  [
+   158,
+   "FERRAMENTEIRO"
+  ],
+  [
+   159,
+   "FERROVIRÁRIO"
+  ],
+  [
+   160,
+   "FILÓLOGO"
+  ],
+  [
+   161,
+   "FILÓSOFO"
+  ],
+  [
+   162,
+   "FISCAL, AUDITOR E ASSEMELHADOS"
+  ],
+  [
+   163,
+   "FÍSICO"
+  ],
+  [
+   164,
+   "FISIOTERAPEUTA OU TERAPEUTA OCUPACIONAL"
+  ],
+  [
+   165,
+   "FLORICULTURA"
+  ],
+  [
+   166,
+   "FONOAUDIÓLOGO"
+  ],
+  [
+   167,
+   "FOTÓGRAFO"
+  ],
+  [
+   168,
+   "FRENTISTA"
+  ],
+  [
+   169,
+   "FUNILEIRO"
+  ],
+  [
+   170,
+   "GARI"
+  ],
+  [
+   171,
+   "GARIMPEIRO"
+  ],
+  [
+   172,
+   "GEÓGRAFO"
+  ],
+  [
+   173,
+   "GEÓLOGO"
+  ],
+  [
+   174,
+   "GERENTE"
+  ],
+  [
+   175,
+   "GERENTE ADMINISTRATIVOS, FINANCEIROS, CRÉDITO E DE RISCOS"
+  ],
+  [
+   176,
+   "GERENTE DE COMERCIALIZAÇÃO, MARKETING E COMUNICAÇÃO"
+  ],
+  [
+   177,
+   "GERENTE DE INSTITUIÇÃO DE SERVIÇOS EDUCACIONAIS"
+  ],
+  [
+   178,
+   "GERENTE DE MANUTENÇÃO"
+  ],
+  [
+   179,
+   "GERENTE DE OBRAS EM EMPRESA DE CONSTRUÇÃO"
+  ],
+  [
+   180,
+   "GERENTE DE OPERAÇÕES COMERCIAIS E DE ASSISTÊNCIA TÉCNICA"
+  ],
+  [
+   181,
+   "GERENTE DE OPERAÇÕES DE SERVIÇOS EM EMPRESA DE TRANSPORTE, DE COMUNICAÇÃO E DE LOGÍSTICA(ARMAZENAGEM E DISTRIBUIÇÃO)"
+  ],
+  [
+   182,
+   "GERENTE DE OPERAÇÕES DE SERVIÇOS EM EMPRESA DE TURISMO, DE ALOJAMENTO E ALIMENTAÇÃO"
+  ],
+  [
+   183,
+   "GERENTE DE OPERAÇÕES DE SERVIÇOS EM INSTITUIÇÃO DE INTERMEDIAÇÃO FINANCEIRA"
+  ],
+  [
+   184,
+   "GERENTE DE OPERAÇÕES EM EMPRESA DE SERVIÇOS DE SAÚDE"
+  ],
+  [
+   185,
+   "GERENTE DE OPERAÇÕES EM EMPRESA DE SERVIÇOS PESSOAIS, EM EMPRESA DE SERVIÇOS PESSOAIS, SOCIAIS E CULTURAIS"
+  ],
+  [
+   186,
+   "GERENTE DE PESQUISA E DESENVOLVIMENTO"
+  ],
+  [
+   187,
+   "GERENTE DE PRODUÇÃO E OPERAÇÕES EM EMPRESA AGROPECUÁRIA, PESQUEIRA, AQUÍCOLA E FLORESTAL"
+  ],
+  [
+   188,
+   "GERENTE DE PRODUÇÃO E OPERAÇÕES EM EMPRESA DA INDÚSTRIA EXTRATIVA, DE TRANSFORMAÇÃO E DE SERVIÇOS DE UTILIDADE PÚBLICA"
+  ],
+  [
+   189,
+   "GERENTE DE RECURSOS HUMANOS E DE RELAÇÕES DO TRABALHO"
+  ],
+  [
+   190,
+   "GERENTE DE SUPRIMENTOS E AFINS"
+  ],
+  [
+   191,
+   "GERENTE DE TECNOLOGIA DA INFORMAÇÃO"
+  ],
+  [
+   192,
+   "GOVERNADOR, VICE-GOVERNADOR"
+  ],
+  [
+   193,
+   "HISTORIADOR"
+  ],
+  [
+   194,
+   "IMPRESSOR"
+  ],
+  [
+   195,
+   "INDUSTRIÁRIO"
+  ],
+  [
+   196,
+   "INSS"
+  ],
+  [
+   197,
+   "INSTRUTOR"
+  ],
+  [
+   198,
+   "JARDINEIRO"
+  ],
+  [
+   199,
+   "JOALHEIRO OU OURIVES"
+  ],
+  [
+   200,
+   "JORNALEIRO"
+  ],
+  [
+   201,
+   "JORNALISTA, REPÓRTER"
+  ],
+  [
+   202,
+   "JUIZ"
+  ],
+  [
+   203,
+   "LANTERNEIRO OU PINTOR DE VEICULOS"
+  ],
+  [
+   204,
+   "LAVADOR DE CARROS"
+  ],
+  [
+   205,
+   "LEILOEIRO OU AVALIADOR"
+  ],
+  [
+   206,
+   "LOCATÁRIO"
+  ],
+  [
+   207,
+   "LOCUTOR, COMENTARISTA OU RADIALISTA"
+  ],
+  [
+   208,
+   "MANICURE, PEDICURE"
+  ],
+  [
+   209,
+   "MANOBRISTA"
+  ],
+  [
+   210,
+   "MAQUINISTA OU FOGUISTA"
+  ],
+  [
+   211,
+   "MARCENEIRO"
+  ],
+  [
+   212,
+   "MARINHEIRO"
+  ],
+  [
+   213,
+   "MASSAGISTA"
+  ],
+  [
+   214,
+   "MATEMÁTICO OU ATUÁRIO"
+  ],
+  [
+   215,
+   "MECÂNICO DE MANUTENÇÃO DE MÁQUINAS INDUSTRIAIS"
+  ],
+  [
+   216,
+   "MECÂNICO DE VEICULOS AUTOMOTORES"
+  ],
+  [
+   217,
+   "MECÂNICO DE VOO"
+  ],
+  [
+   218,
+   "MÉDICO"
+  ],
+  [
+   219,
+   "MEEIRO"
+  ],
+  [
+   220,
+   "MERGULHADOR"
+  ],
+  [
+   221,
+   "MESTRE DE OBRAS, CONSTRUTOR"
+  ],
+  [
+   222,
+   "METALURGICO OU SIDERURGICO"
+  ],
+  [
+   223,
+   "METEREOLOGISTA"
+  ],
+  [
+   224,
+   "MICROEMPREENDEDOR INDIVIDUAL"
+  ],
+  [
+   225,
+   "MILITAR REFORMADO"
+  ],
+  [
+   226,
+   "MILITARES REFORMADOS"
+  ],
+  [
+   227,
+   "MINISTRO DE ESTADO"
+  ],
+  [
+   228,
+   "MISSIONÁRIO"
+  ],
+  [
+   229,
+   "MODELISTA OU CORTADOR"
+  ],
+  [
+   230,
+   "MODELO DE MODA"
+  ],
+  [
+   231,
+   "MODISTA"
+  ],
+  [
+   232,
+   "MOTO TAXI"
+  ],
+  [
+   233,
+   "MOTOCICLISTA (TRANSPORTE DE MERCADORIAS OU ASSEMELHADOS)"
+  ],
+  [
+   234,
+   "MOTORISTA"
+  ],
+  [
+   235,
+   "MOTORISTA DE MÁQUINAS PESADAS"
+  ],
+  [
+   236,
+   "MOTORISTA DE VEÍCULOS DE TRANSPOSRTE DE CARGA"
+  ],
+  [
+   237,
+   "MUNICIPAL"
+  ],
+  [
+   238,
+   "MÚSICO, CANTOR OU COMPOSITOR"
+  ],
+  [
+   239,
+   "NUTRICIONISTA"
+  ],
+  [
+   240,
+   "OCEANÓGRAFO"
+  ],
+  [
+   241,
+   "OFICIAIS GENERAIS (GENERAL, BRIGADEIRO)"
+  ],
+  [
+   242,
+   "OFICIAIS INTERMEDIÁRIOS (CAPITÃO, CAPITÃO-TENENTE)"
+  ],
+  [
+   243,
+   "OFICIAIS SUBALTERNOS (ASPIRANTE, PRIMEIRO-TENENTE, SEGUNDO-TENENTE)"
+  ],
+  [
+   244,
+   "OFICIAIS SUPERIORES (MAJOR, TENENTE-CORONEL, CORONEL)"
+  ],
+  [
+   245,
+   "OFICIAL DE JUSTIÇA"
+  ],
+  [
+   246,
+   "OLEIRO"
+  ],
+  [
+   247,
+   "OPERADOR DE CÂMERA DE CINEMA E TELEVISÃO"
+  ],
+  [
+   248,
+   "OPERADOR DE COMPUTADOR"
+  ],
+  [
+   249,
+   "OPERADOR DE MÁQUINAS AGROPECUÁRIAS"
+  ],
+  [
+   250,
+   "OPERADOR DE TELEMARKETING"
+  ],
+  [
+   251,
+   "OUTROS"
+  ],
+  [
+   252,
+   "PADEIRO"
+  ],
+  [
+   253,
+   "PASTOR"
+  ],
+  [
+   254,
+   "PECUARISTA"
+  ],
+  [
+   255,
+   "PEDAGOGO"
+  ],
+  [
+   256,
+   "PEDREIRO, PINTOR, CARPINTEIRO, SERRALHEIRO"
+  ],
+  [
+   257,
+   "PEIXEIRO"
+  ],
+  [
+   258,
+   "PENSÃO ALIMENTÍCIA PARTICULAR COMPROVADA"
+  ],
+  [
+   259,
+   "PESCADOR"
+  ],
+  [
+   260,
+   "PESCADOR COM FINS COMERCIAIS"
+  ],
+  [
+   261,
+   "PETROLEIRO"
+  ],
+  [
+   262,
+   "PILOTO"
+  ],
+  [
+   263,
+   "PINTOR"
+  ],
+  [
+   264,
+   "POLÍCIA CIVIL - AGENTE PENITENCIÁRIO, INSPETOR, DETETIVE, INVESTIGADOR, ESCRIVÃO"
+  ],
+  [
+   265,
+   "POLÍCIA CIVIL - DELEGADO"
+  ],
+  [
+   266,
+   "POLÍCIA CIVIL - PERITO"
+  ],
+  [
+   267,
+   "POLÍCIA FEDERAL - DELEGADO"
+  ],
+  [
+   268,
+   "POLÍCIA FEDERAL - INSPETOR, DETETIVE, INVESTIGADOR, ESCRIVÃO"
+  ],
+  [
+   269,
+   "POLÍCIA FEDERAL - PERITO"
+  ],
+  [
+   270,
+   "POLÍTICO"
+  ],
+  [
+   271,
+   "PORTEIRO DE EDIFICIO, ASCENSORISTA OU GARAGISTA"
+  ],
+  [
+   272,
+   "PORTUÁRIO"
+  ],
+  [
+   273,
+   "PRAÇAS OU GRADUADOS (SARGENTO, MARINHEIRO, SOLDADO, CABO)"
+  ],
+  [
+   274,
+   "PREFEITO, VICE-PREFEITO"
+  ],
+  [
+   275,
+   "PREVIDÊNCIA PRIVADA"
+  ],
+  [
+   276,
+   "PROCURADOR DE JUSTIÇA"
+  ],
+  [
+   277,
+   "PRODUTOR DE ESPETÁCULOS"
+  ],
+  [
+   278,
+   "PRODUTOR RURAL"
+  ],
+  [
+   279,
+   "PROFESSOR"
+  ],
+  [
+   280,
+   "PROFESSOR DE ENSINO FUNDAMENTAL"
+  ],
+  [
+   281,
+   "PROFESSOR DE ENSINO MÉDIO"
+  ],
+  [
+   282,
+   "PROFESSOR DE ENSINO SUPERIOR"
+  ],
+  [
+   283,
+   "PROFISSIONAL DE LETRAS E ARTES"
+  ],
+  [
+   284,
+   "PROGRAMADOR DE SISTEMAS"
+  ],
+  [
+   285,
+   "PROMOTOR DE JUSTIÇA"
+  ],
+  [
+   286,
+   "PROMOTOR DE VENDAS"
+  ],
+  [
+   287,
+   "PROPRIETÁRIO DE LOJA (CONFECÇÃO)"
+  ],
+  [
+   288,
+   "PROPRIETÁRIO DE PADARIA E SIMILARES"
+  ],
+  [
+   289,
+   "PROPRIETÁRIO DE RESTAURANTE"
+  ],
+  [
+   290,
+   "PROTÉTICO"
+  ],
+  [
+   291,
+   "PSICÓLOGO"
+  ],
+  [
+   292,
+   "PUBLICITÁRIO"
+  ],
+  [
+   293,
+   "QUÍMICO"
+  ],
+  [
+   294,
+   "RADIOTÉCNICO"
+  ],
+  [
+   295,
+   "REDATOR"
+  ],
+  [
+   296,
+   "RELAÇÕES PÚBLICAS"
+  ],
+  [
+   297,
+   "RELOJOEIRO"
+  ],
+  [
+   298,
+   "RENTISTA OU LOCADOR"
+  ],
+  [
+   299,
+   "REPRESENTANTE COMERCIAL"
+  ],
+  [
+   300,
+   "RODOVIÁRIOS"
+  ],
+  [
+   301,
+   "SACERDOTE"
+  ],
+  [
+   302,
+   "SALVA VIDAS"
+  ],
+  [
+   303,
+   "SAPATEIRO"
+  ],
+  [
+   304,
+   "SECRETÁRIA"
+  ],
+  [
+   305,
+   "SECRETÁRIO"
+  ],
+  [
+   306,
+   "SECRETÁRIO ESTADUAL"
+  ],
+  [
+   307,
+   "SECRETÁRIO FEDERAL"
+  ],
+  [
+   308,
+   "SECRETÁRIO MUNICIPAL"
+  ],
+  [
+   309,
+   "SECURITÁRIO"
+  ],
+  [
+   310,
+   "SEGURANÇA OU VIGILANTE"
+  ],
+  [
+   311,
+   "SENADOR"
+  ],
+  [
+   312,
+   "SERRALHEIRO"
+  ],
+  [
+   313,
+   "SERVENTUÁRIO DE JUSTIÇA"
+  ],
+  [
+   314,
+   "SERVIDOR PÚBLICO ESTADUAL"
+  ],
+  [
+   315,
+   "SERVIDOR PÚBLICO FEDERAL"
+  ],
+  [
+   316,
+   "SERVIDOR PÚBLICO MUNICIPAL"
+  ],
+  [
+   317,
+   "SOCIÓLOGO"
+  ],
+  [
+   318,
+   "SOLDADO/INVESTIGADOR/PERITO"
+  ],
+  [
+   319,
+   "SUCATEIRO"
+  ],
+  [
+   320,
+   "SUPERVISOR, INSPETOR, AGENTE DE COMPRAS E VENDAS"
+  ],
+  [
+   321,
+   "TABELIÃO OU OFICIAL DE REGISTRO"
+  ],
+  [
+   322,
+   "TAPECEIRO"
+  ],
+  [
+   323,
+   "TAQUIGRAFO"
+  ],
+  [
+   324,
+   "TAXISTA"
+  ],
+  [
+   325,
+   "TÉCNICO AGRICOLA"
+  ],
+  [
+   326,
+   "TÉCNICO DE EDIFICAÇÕES"
+  ],
+  [
+   327,
+   "TÉCNICO DE ELETRICIDADE, ELETRÔNICA E TELECOMUNICAÇÕES"
+  ],
+  [
+   328,
+   "TÉCNICO DE ENFERMAGEM"
+  ],
+  [
+   329,
+   "TÉCNICO DE INFORMÁTICA"
+  ],
+  [
+   330,
+   "TÉCNICO DE LABORATÓRIO E RAIOS X"
+  ],
+  [
+   331,
+   "TÉCNICO DE QUÍMICA"
+  ],
+  [
+   332,
+   "TÉCNICO EM BIOLOGIA"
+  ],
+  [
+   333,
+   "TÉCNICO EM CONTABILIDADE"
+  ],
+  [
+   334,
+   "TECNICO EM GERAL"
+  ],
+  [
+   335,
+   "TÉCNICO EM MECÂNICA"
+  ],
+  [
+   336,
+   "TÉCNICO EM SEGURANÇA DO TRABALHO"
+  ],
+  [
+   337,
+   "TÉCNICO INSTRUMENTISTA"
+  ],
+  [
+   338,
+   "TECNÓLOGO"
+  ],
+  [
+   339,
+   "TELEFONISTA"
+  ],
+  [
+   340,
+   "TENENTE"
+  ],
+  [
+   341,
+   "TESOUREIRO"
+  ],
+  [
+   342,
+   "TINTUREIRO"
+  ],
+  [
+   343,
+   "TIPÓGRAFO E DEMAIS TRABALHADORES DE ARTES GRÁFICAS"
+  ],
+  [
+   344,
+   "TOPÓGRAFO"
+  ],
+  [
+   345,
+   "TORNEIRO MECÂNICO"
+  ],
+  [
+   346,
+   "TRABALHADOR DE CONSTRUÇÃO CIVIL"
+  ],
+  [
+   347,
+   "TRABALHADOR DE EXTRAÇÃO DE MINÉRIOS"
+  ],
+  [
+   348,
+   "TRABALHADOR DE EXTRAÇÃO VEGETAL"
+  ],
+  [
+   349,
+   "TRABALHADOR FLORESTAL"
+  ],
+  [
+   350,
+   "TRABALHADOR INFORMAL"
+  ],
+  [
+   351,
+   "TRABALHADOR NA FABRICAÇÃO DE ROUPAS"
+  ],
+  [
+   352,
+   "TRABALHADOR RURAL"
+  ],
+  [
+   353,
+   "TRABALHADOR USINAGEM DE METAIS"
+  ],
+  [
+   354,
+   "TRADUTOR"
+  ],
+  [
+   355,
+   "VENDEDOR DE COMÉRCIO VAREJISTA OU ATACADISTA"
+  ],
+  [
+   356,
+   "VENDEDOR PRACISTA OU REPRESENTANTE COMERCIAL"
+  ],
+  [
+   357,
+   "VEREADOR"
+  ],
+  [
+   358,
+   "VETERINÁRIO OU ZOOTECNISTA"
+  ],
+  [
+   359,
+   "VIDRACEIRO"
+  ],
+  [
+   360,
+   "ZELADOR"
+  ]
+ ]
+}
