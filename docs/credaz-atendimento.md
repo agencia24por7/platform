@@ -37,14 +37,25 @@ Decisão: ADR 0100. Três fluxos em `n8n/workflows/clientes/credaz/`, gerados po
 
 ## O time no controle
 
-- `#pausar` enviado pelo WhatsApp da Credaz, dentro da conversa com o lead, pausa o agente para aquele número por 7 dias. `#bot` religa.
+- **Pelo card (preferido):** o campo `Agente IA - pausado até` manda. Escreva uma data futura (`dd/mm/aaaa hh:mm`, ou só a data, que vale até 23:59) para pausar; apague para religar. Vale a partir da próxima mensagem do lead.
+- **Pelo WhatsApp:** `#pausar` enviado pelo WhatsApp da Credaz, dentro da conversa com o lead, pausa o agente para aquele número por 7 dias. `#bot` religa. O comando vai para o card na próxima mensagem do lead.
+
+## O RD é a fonte da verdade (ADR 0101)
+
+| Campo da negociação | Quem decide | O que acontece se o time editar |
+|---|---|---|
+| `Valor` | time e lead | um valor novo derruba a oferta, volta para "Condições comerciais" e o agente simula de novo com o lead |
+| `Agente IA - pausado até` | time | pausa ou religa o agente |
+| `CFZ - Proposta`, `CFZ - Situação`, `CFZ - Oferta`, `CFZ - Unidade consumidora`, `CFZ - Pré-análise`, `CFZ - Limite (R$)`, `CFZ - Vencimento`, `CFZ - Prazo (meses)`, `CFZ - Parcela (R$)`, `CFZ - Documentos` | Crefaz (espelho) | nada; o fluxo regrava o valor certo no passo seguinte |
+
+Antes de responder, o agente confere todos os contatos do RD com aquele WhatsApp e lê até 5 outras negociações do número (ganhas, perdidas e abertas).
 - Quando o lead pede uma pessoa, o fluxo cria uma tarefa no RD e pausa o agente por 24 horas.
 - Cancelar proposta fica com o time, no portal da Crefaz. O agente não cancela.
 
 ## Implantação (passos do humano)
 
 1. **Crefaz:** pedir ao gerente comercial login, senha e API Key da API Parceiro V2, de homologação e de produção.
-2. **RD da Credaz:** criar 4 campos de texto em Negociação: `CFZ - Proposta`, `CFZ - Situação`, `CFZ - Oferta` e `CFZ - Unidade consumidora`. O fluxo acha os campos pelo nome exato.
+2. **RD da Credaz** (feito em 22/12/2026): 11 campos de negociação. Os 4 do ADR 0100 (`CFZ - Proposta`, `CFZ - Situação`, `CFZ - Oferta`, `CFZ - Unidade consumidora`) e os 7 do ADR 0101. O fluxo acha os campos pelo nome exato; não renomeie.
 3. **n8n, credenciais:**
    - `Credaz · CFZ · login`, do tipo Custom Auth, com o JSON `{"body": {"usuario": {"login": "…", "senha": "…", "apiKey": "…"}}}`.
    - `Credaz · Atendimento · entrada do webhook`, do tipo Header Auth, nome `X-API-Key` e um valor aleatório longo.

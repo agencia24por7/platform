@@ -38,7 +38,8 @@ const ETAPA = {
   analise: '6afe1d632fbf58001fcfc514', condicoes: '6afe1d632fbf58001fcfc515', coleta: '6afe1d632fbf58001fcfc516',
   banco: '6afe242c643baa001fed117b', aprovado: '6afe3f78712e04001dd6f435',
 }
-const IDS = { 'CFZ - Proposta': 'f1', 'CFZ - Situação': 'f2', 'CFZ - Oferta': 'f3', 'CFZ - Unidade consumidora': 'f4', Valor: 'f5', 'Valor liberado (R$)': 'f6' }
+const IDS = { 'CFZ - Proposta': 'f1', 'CFZ - Situação': 'f2', 'CFZ - Oferta': 'f3', 'CFZ - Unidade consumidora': 'f4', Valor: 'f5', 'Valor liberado (R$)': 'f6',
+  'CFZ - Pré-análise': 'f7', 'CFZ - Limite (R$)': 'f8', 'CFZ - Vencimento': 'f9', 'CFZ - Prazo (meses)': 'f10', 'CFZ - Parcela (R$)': 'f11', 'CFZ - Documentos': 'f12', 'Agente IA - pausado até': 'f13' }
 const DEAL = { _id: 'a'.repeat(24), deal_stage: { _id: ETAPA.condicoes }, contacts: [{ name: 'Maria Silva' }], deal_custom_fields: [{ custom_field_id: 'meta1', value: 'lead-123', custom_field: { label: 'Meta - ID do lead' } }] }
 const CONV = { prod: 6, id: 1, nome: 'NEOENERGIA PE', tab: 549, dados: [{ id: 12, nome: 'N° da Instalação', tipo: 1, formato: '^(?=.*[1-9])[0-9]{1,10}$' }, { id: 23, nome: 'Data de Leitura', tipo: 4, formato: '' }] }
 const BASE = { p: '1028865151', conv: CONV, renda: 2114.57, venc: '2026-12-18', lim: { max: 2500, parc: 381.89, min: 58.19 } }
@@ -271,4 +272,103 @@ test('perda por recusa usa o motivo "Crédito não aprovado" do RD da Credaz', (
     'RD · motivos de perda': [{ _id: 'x1', name: 'Sem retorno do cliente' }, { _id: 'x2', name: 'Crédito não aprovado' }],
   })[0].json
   assert.deepEqual(r.corpo, { deal: { win: false, deal_lost_reason_id: 'x2' } })
+})
+
+const TEL = '5581999990000'
+const id24 = (c) => c.repeat(24)
+const campo = (label, value) => ({ custom_field_id: IDS[label], value, custom_field: { label } })
+
+test('RD · contato junta todos os contatos do número, escolhe a negociação aberta mais recente e guarda o histórico', () => {
+  const variantes = [{ phone: '+' + TEL }, { phone: TEL.slice(2) }]
+  const contatos = { contacts: [
+    { _id: 'c1', phones: [{ phone: '+55 81 99999-0000' }], deals: [
+      { _id: id24('1'), created_at: '2026-10-01', win: false, closed_at: '2026-10-05' },
+      { _id: id24('2'), created_at: '2026-12-01' }] },
+    { _id: 'c2', phones: [{ phone: '81999990000' }], deals: [{ _id: id24('3'), created_at: '2026-11-01', win: true, closed_at: '2026-11-20' }] },
+    { _id: 'c3', phones: [{ phone: '+5511988887777' }], deals: [{ _id: id24('4'), created_at: '2026-12-10' }] }] }
+  const r = rodar(fluxos.atendimento, 'RD · contato', { 'RD · variantes': variantes }, contatos)[0].json
+  assert.equal(r.conhecido, true)
+  assert.equal(r.contatos, 2)
+  assert.equal(r.dealId, id24('2'))
+  assert.deepEqual(r.historico, [id24('3'), id24('1')])
+})
+
+function contexto({ deal = DEAL, estado = {}, historico, pendente = { ate: '', motivo: '' }, contato = { conhecido: true, contatos: 1, historico: [] } } = {}) {
+  const nos = {
+    Normalizar: { telefone: TEL, mensagem: 'oi', nome: 'Maria' }, 'RD · contato': contato, 'RD · negociação': deal,
+    'IDs dos campos': IDS, 'Estado salvo': { estado: JSON.stringify(estado) }, 'Comando pendente': pendente,
+  }
+  if (historico) nos['RD · histórico'] = historico
+  return rodar(fluxos.atendimento, 'Contexto', nos)[0].json
+}
+
+test('contexto: o agente vê se o número é novo e as outras negociações dele no CRM', () => {
+  const novo = contexto({ contato: { conhecido: false, contatos: 0, historico: [] } })
+  assert.ok(novo.entrada.includes('número novo'))
+  const antigo = contexto({ historico: [
+    { _id: id24('3'), name: 'Maria · Cartão', created_at: '2026-11-01T10:00:00Z', win: true, amount_total: 1500 },
+    { _id: id24('1'), name: 'Maria · Conta de luz', created_at: '2026-10-01T10:00:00Z', win: false, deal_lost_reason: { name: 'Crédito não aprovado' } }] })
+  assert.ok(antigo.entrada.includes('Maria · Cartão, criada em 01/11/2026: ganha (R$ 1.500,00)'))
+  assert.ok(antigo.entrada.includes('perdida (Crédito não aprovado)'))
+  assert.equal(antigo.gravar, false)
+  assert.equal(antigo.pausado, false)
+})
+
+test('contexto: valor mudado pelo time no CRM derruba a oferta e volta para condições; valor que o fluxo já gravou não', () => {
+  const estado = { ...BASE, sim: { v: 1800, pz: [[20, 279.4]] }, sel: { v: 1800, pz: 20, parc: 279.4, ok: true }, vs: [1800] }
+  const deal = { ...DEAL, deal_stage: { _id: ETAPA.coleta }, deal_custom_fields: [campo('Valor', 1200)] }
+  const r = contexto({ deal, estado })
+  assert.equal(r.gravar, true)
+  assert.equal(r.estado.sel.ok, false)
+  assert.equal(r.estado.sel.v, 1200)
+  assert.equal(r.estado.sim, undefined)
+  assert.equal(r.corpoRd.deal.deal_stage_id, ETAPA.condicoes)
+  assert.ok(r.entrada.includes('O time mudou o valor no CRM para R$ 1.200,00'))
+  const valores = Object.fromEntries(r.corpoRd.deal.deal_custom_fields.map((c) => [c.custom_field_id, c.value]))
+  assert.equal(valores.f5, 1200)
+  const velho = contexto({ deal: { ...deal, deal_custom_fields: [campo('Valor', 1500)] }, estado: { ...estado, vs: [1500, 1800] } })
+  assert.equal(velho.gravar, false)
+  assert.equal(velho.estado.sel.ok, true)
+})
+
+test('pausa: o campo do CRM manda; #pausar e #bot pendentes são aplicados no CRM na próxima mensagem', () => {
+  const futuro = new Date(Date.now() + 2 * 86400000)
+  const z = (n) => String(n).padStart(2, '0')
+  const recife = new Date(futuro.getTime() - 3 * 3600000)
+  const texto = `${z(recife.getUTCDate())}/${z(recife.getUTCMonth() + 1)}/${recife.getUTCFullYear()} 10:00`
+  assert.equal(contexto({ deal: { ...DEAL, deal_custom_fields: [campo('Agente IA - pausado até', texto)] } }).pausado, true)
+  assert.equal(contexto({ deal: { ...DEAL, deal_custom_fields: [campo('Agente IA - pausado até', '01/01/2020 10:00')] } }).pausado, false)
+  const religar = contexto({ deal: { ...DEAL, deal_custom_fields: [campo('Agente IA - pausado até', texto)] }, pendente: { ate: String(Date.now()), motivo: 'religar' } })
+  assert.equal(religar.pausado, false)
+  assert.equal(religar.gravar, true)
+  assert.equal(Object.fromEntries(religar.corpoRd.deal.deal_custom_fields.map((c) => [c.custom_field_id, c.value])).f13, '')
+  const pausar = contexto({ pendente: { ate: String(futuro.getTime()), motivo: 'comando' } })
+  assert.equal(pausar.pausado, true)
+  assert.match(Object.fromEntries(pausar.corpoRd.deal.deal_custom_fields.map((c) => [c.custom_field_id, c.value])).f13, /^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/)
+  assert.ok(pausar.pausarNoCrm)
+  assert.ok(pausar.corpoPausa.deal.deal_custom_fields.some((c) => c.custom_field_id === 'f13' && /^\d{2}\/\d{2}\/\d{4}/.test(c.value)))
+})
+
+test('o card do RD espelha pré-análise, limite, vencimento, prazo, parcela e documentos', () => {
+  const estado = { ...BASE, pre: true, sel: { v: 1800, pz: 20, parc: 279.4, ok: true }, docs: [{ id: 1 }, { id: 30 }], sit: 'Aguard. Análise' }
+  const r = decidir({ estado, etapa: ETAPA.banco, situacao: 'Aguard. Análise' })
+  const v = Object.fromEntries(r.corpoRd.deal.deal_custom_fields.map((c) => [c.custom_field_id, c.value]))
+  assert.equal(v.f7, 'Aprovada')
+  assert.equal(v.f8, 2500)
+  assert.equal(v.f9, '18/12/2026')
+  assert.equal(v.f10, 20)
+  assert.equal(v.f11, 279.4)
+  assert.equal(v.f12, 'Identificação, Conta de luz')
+  assert.deepEqual(r.estado.vs, [1800])
+})
+
+test('fiação: o agente só roda depois de alinhar com o CRM e conferir a pausa', () => {
+  const a = fluxos.atendimento
+  assert.ok(!a.nodes.some((n) => n.name === 'Agente pausado?'))
+  assert.equal(a.connections['Agente ativo?'].main[0][0].node, 'Agente Credaz')
+  assert.equal(a.connections['Contexto'].main[0][0].node, 'Atualizar o CRM?')
+  assert.ok(no(a, 'Agente Credaz').parameters.text.includes('$("Contexto")'))
+  assert.equal(a.connections['Tem histórico?'].main[0][0].node, 'RD · histórico')
+  assert.equal(a.connections['Pausar no CRM?'].main[0][0].node, 'RD · pausar agente')
+  assert.ok(no(a, 'Religar o agente').parameters.query.includes("'religar'"))
 })
