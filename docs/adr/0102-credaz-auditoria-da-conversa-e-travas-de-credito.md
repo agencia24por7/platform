@@ -103,3 +103,22 @@ Uma revisão completa dos 8 fluxos da Credaz foi conferida contra a documentaç�
 - O atendimento passa a ter um registro completo e verificável por telefone, negociação e proposta.
 - As regras de crédito não dependem mais de o modelo obedecer ao prompt.
 - O fluxo do atendimento passa de 68 para 85 nós, o das ferramentas de 44 para 61 e o do retorno de 38 para 53.
+
+## Adendo: trava de promessa na saída do agente (22/12/2026)
+
+O prompt pede ao agente que não prometa crédito, mas instrução ao modelo não é garantia. Por isso toda resposta passa,
+antes do envio, pelo nó `Preparar resposta`, que relê o estado da proposta em `credaz.cfz_estado` (nó `Estado após o
+agente`, porque as ferramentas mudam o estado durante a resposta) e bloqueia a mensagem quando ela:
+
+- promete crédito: "garantido", "100%", "aprovação certa", "com certeza vai aprovar", "sem consulta", "liberado",
+  "depositado", "cai na conta";
+- diz "aprovado" ou "pré-aprovado" sem a pré-análise aprovada pela Crefaz (só "pré-análise aprovada" passa, e só com
+  `pre === true`; frases negativas como "não foi aprovada" passam);
+- cita valor em reais que não veio da Crefaz (limite, simulação, oferta escolhida) nem do próprio lead na mensagem.
+
+Bloqueada, a mensagem não sai: o lead recebe um texto fixo dizendo que uma pessoa do time vai continuar, o estágio vira
+`chamar_humano` (tarefa e pausa de 24 h) e a auditoria guarda o motivo e a resposta original mascarada.
+
+A trava erra para o lado seguro: uma frase legítima que caia num padrão também vai para o time. A frequência desses
+bloqueios é conferida na homologação e no começo da produção. Avisos de aprovação e de liberação ao lead saem só do
+`Credaz · CFZ · Retorno da financeira`, por código, a partir da situação lida na Crefaz.

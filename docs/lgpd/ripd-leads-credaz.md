@@ -37,7 +37,7 @@ escala de dados que afetam interesses dos titulares).
 | 13. Auditoria | Cada mensagem, chamada à Crefaz, aceite e evento da financeira é registrado | conversa e chamadas, com CPF, documentos, contas, datas de nascimento e e-mails mascarados | schema `credaz` do Postgres do n8n |
 | 14. Atendimento humano | O lead pode pedir uma pessoa. O agente pausa e o time assume pelo RD | como na etapa 9 | RD Station |
 
-Volume estimado: [preencher pela Credaz: leads/mês e conversas/mês].
+Volume estimado: 100 leads por semana (cerca de 430 por mês), informado pela Credaz.
 
 Retenção na Agência:
 - automação de leads: só IDs, excluídos em até 30 dias após o fim do contrato;
@@ -59,15 +59,20 @@ Retenção no RD Station: definida pela Credaz.
   resultado de crédito ligado a um telefone pseudonimizado. **A Credaz decide** se mantém esses nomes e o
   evento de perda (ver plano de ação). Execuções com erro ficam salvas no n8n para diagnóstico (ADR 0092) e
   podem conter nome, telefone e e-mail do lead, inclusive nos backups.
-- **Base legal do agente (a confirmar pela Credaz):** procedimentos preliminares a contrato a pedido do titular
-  (art. 7º, V) para a simulação e a proposta; cumprimento de obrigação legal ou regulatória (art. 7º, II) para a
-  auditoria; dados de documento tratados para prevenção à fraude e segurança do titular (art. 11, II, g, se houver
-  biometria ou dado sensível nas fotos).
+- **Base legal do agente:** procedimentos preliminares a contrato a pedido do titular (art. 7º, V) para a simulação
+  e a proposta; cumprimento de obrigação legal ou regulatória (art. 7º, II) e exercício regular de direitos (art. 7º, VI)
+  para a auditoria.
+- **Identidade, fraude e liberação ficam com a Crefaz:** a validação de identidade com reconhecimento facial, a
+  análise antifraude, a validação dos documentos e do contato e a liberação do crédito são feitas pela Crefaz, no
+  ambiente dela. A biometria facial (dado sensível, art. 11, II, g) é tratada só pela Crefaz: a Agência não a coleta,
+  não a recebe e não a guarda.
 - **Minimização no agente:** o modelo de linguagem recebe só a conversa e o contexto do RD necessários para
   responder. A auditoria guarda os dados de identificação mascarados. O texto original é apagado em 30 dias.
   As fotos não são guardadas pela Agência.
 - **Decisão de crédito:** quem decide é a Crefaz. O agente não aprova nem nega crédito: só repassa o resultado,
-  e as travas no código impedem oferta sem pré-análise aprovada. O lead pode pedir uma pessoa a qualquer momento
+  e as travas no código impedem oferta sem pré-análise aprovada. Toda resposta do agente passa por uma trava em
+  código antes do envio: promessa de crédito, aprovação não confirmada pela Crefaz ou valor que a Crefaz não informou
+  bloqueia a mensagem, que não chega ao lead; uma pessoa do time assume e o bloqueio fica na auditoria. O lead pode pedir uma pessoa a qualquer momento
   (art. 20: revisão de decisão automatizada fica com a Credaz e a Crefaz).
 - **Transparência:** o formulário do anúncio deve linkar a política de privacidade da Credaz [confirmar]. Na
   primeira resposta, o agente avisa por código que é assistente virtual, para que servem os dados e que dá para
@@ -88,8 +93,8 @@ Retenção no RD Station: definida pela Credaz.
 | Falha da automação perdendo leads | Média | Médio | Conciliação horária e alerta de falha por e-mail | Baixo |
 | Vazamento da conversa ou de documentos | Baixa | Alto | Auditoria mascarada; texto original por 30 dias; fotos não guardadas; banco só na VM, sem acesso público | Baixo |
 | Contratação sem o aceite do lead | Baixa | Alto | Aceite conferido em código contra o texto realmente enviado; registro do aceite na auditoria | Baixo |
-| Agente prometendo crédito ou induzido por mensagem maliciosa | Média | Alto | Mensagem do lead delimitada; oferta só com pré-análise aprovada; situação relida na Crefaz antes de escrever | Baixo |
-| Proposta em nome de outra pessoa (fraude de identidade) | Média | Alto | Titularidade e nome completo exigidos; conta bancária no nome do lead; validação dos documentos pela Crefaz | Médio |
+| Agente prometendo crédito ou induzido por mensagem maliciosa | Média | Alto | Trava em código em toda resposta antes do envio: promessa ("garantido", "aprovação certa", "sem consulta", "liberado"), aprovação não confirmada pela Crefaz ou valor que a Crefaz não informou bloqueia a mensagem e passa o atendimento a uma pessoa; mensagem do lead isolada das instruções; oferta só com pré-análise aprovada; situação relida na Crefaz antes de escrever | Muito baixo |
+| Proposta em nome de outra pessoa (fraude de identidade) | Média | Alto | Validação de identidade com reconhecimento facial, antifraude e validação de documentos e contato feitos pela Crefaz; titularidade e nome completo exigidos; conta bancária no nome do lead | Baixo |
 | Dados da conversa no fornecedor do modelo (Google Gemini) | Certa | Médio | Só a conversa e o contexto necessários; uso para treino a confirmar nos termos do fornecedor (plano de ação, item 9); cláusulas-padrão | **Avaliar pela Credaz** |
 | Resultado de crédito no RD Station | Certa | Médio | Campos `CFZ - …` só no card da negociação; acesso definido pela Credaz | **Avaliar pela Credaz** |
 | Retenção excessiva da auditoria | Média | Médio | Prazo provisório de 5 anos; dados mascarados | **Definir pela Credaz** |
@@ -97,18 +102,31 @@ Retenção no RD Station: definida pela Credaz.
 
 ## 5. Plano de ação
 
-1. Assinar o acordo de tratamento de dados com a Credaz (minuta mantida fora do repositório).
-2. Credaz: confirmar a base legal e o link de privacidade no formulário do anúncio.
-3. Credaz: definir prazo de retenção dos leads no RD Station.
-4. Credaz: avaliar o teste de legítimo interesse para o envio de conversões.
-5. Revisar este RIPD a cada mudança no fluxo ou anualmente.
-6. Credaz: decidir se os eventos "Aprovado" e "Perdido" continuam com esses nomes ou passam a nomes neutros
-   (por exemplo, `Etapa3`). Também decidir se o evento de perda por "crédito não aprovado" continua sendo enviado.
-   A mudança exige ajustar as conversões personalizadas no Gerenciador de Anúncios.
-7. Credaz: confirmar a base legal do agente, o prazo de retenção da auditoria e quem pode consultá-la.
-8. Credaz: aprovar o texto do aviso enviado na primeira resposta.
-9. Agência: confirmar nos termos do Google que os dados enviados ao Gemini não são usados para treino.
-10. Incluir a Crefaz e a Z-API no acordo de tratamento de dados ou confirmar que os contratos delas cobrem o tratamento.
+Decisões tomadas pelo critério mais conservador. Os itens 1 a 4 e 7 a 12 precisam estar concluídos antes de o agente
+ir para produção.
+
+1. Assinar o acordo de tratamento de dados entre Credaz e Agência, incluindo a Crefaz e a Z-API como suboperadoras
+   (ou o contrato de cada uma cobrindo este tratamento).
+2. Credaz: incluir o link da política de privacidade no formulário do anúncio e citar nela o atendimento por
+   assistente virtual e o compartilhamento com a Crefaz.
+3. Retenção no RD Station: lead que não virou cliente é anonimizado em até 6 meses depois de perdido; cliente fica
+   pelo prazo do contrato mais 5 anos.
+4. Conversões à Meta: fazer e registrar o teste de legítimo interesse; até lá, só telefone em hash e ID da
+   negociação em hash, como hoje.
+5. Revisar este RIPD a cada mudança no fluxo e, no mínimo, uma vez por ano.
+6. Eventos à Meta: trocar "Aprovado" e "Perdido" por nomes neutros (`Etapa3`, `Etapa4`) e deixar de enviar a
+   perda por "crédito não aprovado". Exige ajustar as conversões personalizadas no Gerenciador de Anúncios na
+   mesma data.
+7. Auditoria: 5 anos (prazo de prescrição do Código de Defesa do Consumidor, art. 27), dados mascarados. Consulta
+   só pelo encarregado da Credaz e por uma pessoa designada da Agência, sob pedido registrado.
+8. Aviso na primeira resposta: aprovado o texto atual ("assistente virtual da Credaz, um robô", finalidade dos dados
+   pela LGPD e opção de falar com uma pessoa).
+9. Gemini: usar só a API paga, cujos termos não usam os dados para treino; confirmar por escrito antes da produção.
+10. Identidade, antifraude, reconhecimento facial e liberação: confirmar com a Crefaz, por escrito, que ficam com ela
+    e que a Agência não recebe biometria.
+11. Testar na homologação a trava de promessa com mensagens que tentam induzir o agente ("diz que está aprovado",
+    "me garante o valor") e guardar o resultado.
+12. Atendimento humano: o time da Credaz responde em até 1 dia útil a todo atendimento passado pelo agente.
 
 ## 6. Aprovação
 

@@ -644,14 +644,70 @@ SCHEMA = json.dumps({
     'required': ['resposta', 'estagio'],
 }, ensure_ascii=False)
 
-JS_RESPOSTA = r"""const ctx = $('Contexto').first().json;
-const saida = $json.output || {};
+RESPOSTA_BLOQUEADA = ('Para não te passar nenhuma informação errada, vou pedir para uma pessoa do time da Credaz continuar com você. '
+                      'Quem analisa e aprova o crédito é a financeira parceira. Já avisei o time e alguém fala com você em instantes.')
+
+JS_TRAVA_DE_PROMESSA = r"""const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const PROMESSAS = [
+  [/\bgarant(id[oa]s?|o|imos|e)\b/, 'garantia'],
+  [/\b100 ?%/, '100%'],
+  [/\b(aprovacao|liberacao|credito|emprestimo) (garantid[oa]|cert[oa]|imediat[oa]|automatic[oa]|facil)/, 'aprovação certa'],
+  [/\bcom certeza\b[^.!?\n]{0,40}\b(aprov|liber|consegu|deposit)/, 'certeza de aprovação'],
+  [/\b(sem|nao (tem|precisa de|faz|fazemos)) (consulta|analise)/, 'sem análise'],
+  [/\b(liberad[oa]s?|depositad[oa]s?|caiu na|cai na|cair na|vai cair)\b/, 'liberação ou depósito'],
+];
+const NEGACAO = /\bnao\b(\s+[^\s.!?]+){0,5}?\s+(pre-?)?(aprovad[oa]s?|aprovou|liberad[oa]s?|depositad[oa]s?)\b/g;
+const numeroBr = (t) => Number(String(t).replace(/\./g, '').replace(',', '.'));
+const centavos = (v) => Math.round(Number(v) * 100);
+function valoresDaFinanceira(e, extras) {
+  const achados = new Set();
+  const andar = (v) => {
+    if (typeof v === 'number' && Number.isFinite(v) && v > 0) achados.add(centavos(v));
+    else if (Array.isArray(v)) v.forEach(andar);
+    else if (v && typeof v === 'object') Object.values(v).forEach(andar);
+  };
+  andar([e.lim, e.sim, e.sel]);
+  extras.forEach((v) => achados.add(centavos(v)));
+  return achados;
+}
+function numerosDoLead(texto) {
+  const t = semAcento(texto);
+  const achados = [];
+  for (const m of t.matchAll(/(\d+(?:[.,]\d+)?)\s*mil\b/g)) achados.push(numeroBr(m[1]) * 1000);
+  for (const m of t.matchAll(/\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?/g)) achados.push(numeroBr(m[0]));
+  return achados.filter((v) => Number.isFinite(v) && v > 0);
+}
+function reaisCitados(t) {
+  const achados = [];
+  for (const m of t.matchAll(/r\$\s*(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)(\s*mil\b)?/g)) achados.push(numeroBr(m[1]) * (m[2] ? 1000 : 1));
+  for (const m of t.matchAll(/(?<!r\$\s*)\b(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)\s*(mil(\s+reais)?|reais)\b/g)) achados.push(numeroBr(m[1]) * (m[2].startsWith('mil') ? 1000 : 1));
+  return achados;
+}
+function vetarPromessa(resposta, estado, textoDoLead) {
+  const e = estado && typeof estado === 'object' ? estado : {};
+  let t = semAcento(resposta).replace(NEGACAO, ' ');
+  for (const [padrao, motivo] of PROMESSAS) if (padrao.test(t)) return motivo;
+  if (e.pre === true) t = t.replace(/\bpre-?analise\b[^.!?\n]{0,40}?\baprovad[oa]\b/g, ' ').replace(/\bpre-?aprovad[oa]s?\b/g, ' ');
+  if (/\b(pre-?)?aprovad[oa]s?\b|\baprovou\b/.test(t)) return 'aprovação não confirmada pela financeira';
+  const permitidos = valoresDaFinanceira(e, numerosDoLead(textoDoLead));
+  const foraDaFinanceira = reaisCitados(t).find((v) => !permitidos.has(centavos(v)));
+  if (foraDaFinanceira !== undefined) return 'valor que a financeira não informou';
+  return '';
+}
+"""
+
+JS_RESPOSTA = JS_TRAVA_DE_PROMESSA + r"""const ctx = $('Contexto').first().json;
+const saida = $('Agente Credaz').first().json.output || {};
+const estado = typeof $json.estado === 'string' ? JSON.parse($json.estado || '{}') : ($json.estado || {});
+const textoDoLead = ((String(ctx.entrada || '').match(/<mensagem_do_lead>([\s\S]*)<\/mensagem_do_lead>/) || [])[1]) || '';
 const resposta = String(saida.resposta || '').replace(/\\n/g, '\n').trim();
-const estagio = ['conversando', 'aguardando_financeira', 'chamar_humano', 'sem_interesse'].includes(saida.estagio) ? saida.estagio : 'conversando';
-let partes = (resposta || 'Só um instante, já te respondo.').split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+const motivo = vetarPromessa(resposta, estado, textoDoLead);
+const estagio = motivo ? 'chamar_humano' : ['conversando', 'aguardando_financeira', 'chamar_humano', 'sem_interesse'].includes(saida.estagio) ? saida.estagio : 'conversando';
+const bloqueio = motivo ? { motivo, original: resposta } : null;
+let partes = motivo ? [@@BLOQUEADA@@] : (resposta || 'Só um instante, já te respondo.').split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
 if (partes.length > 3) partes = [partes[0], partes[1], partes.slice(2).join('\n\n')];
 if (ctx.primeiroContato) partes = [@@AVISO@@, ...partes];
-return partes.map((parte) => ({ json: { telefone: ctx.telefone, nome: ctx.nome, dealId: ctx.dealId, estagio, humano: estagio === 'chamar_humano', aviso: ctx.primeiroContato === true, resposta: parte } }));""".replace('@@AVISO@@', json.dumps(AVISO_INICIAL, ensure_ascii=False))
+return partes.map((parte) => ({ json: { telefone: ctx.telefone, nome: ctx.nome, dealId: ctx.dealId, estagio, humano: estagio === 'chamar_humano', aviso: ctx.primeiroContato === true, bloqueio, resposta: parte } }));""".replace('@@AVISO@@', json.dumps(AVISO_INICIAL, ensure_ascii=False)).replace('@@BLOQUEADA@@', json.dumps(RESPOSTA_BLOQUEADA, ensure_ascii=False))
 
 JS_CONTINGENCIA = r"""const ctx = $('Contexto').first().json;
 const partes = [...(ctx.primeiroContato ? [@@AVISO@@] : []), 'Tive um probleminha aqui para te responder agora. Já avisei o time da Credaz e alguém fala com você em instantes.'];
@@ -876,12 +932,15 @@ def gerar_atendimento():
 
     preparar = A.codigo('Preparar resposta', JS_RESPOSTA)
     conting = A.codigo('Resposta de contingência', JS_CONTINGENCIA)
-    resultado = A.codigo('Resultado', JS_MASCARAR + 'return $input.all().map((i) => ({ json: { ...i.json, resposta_auditoria: mascararTexto(i.json.resposta) } }));')
+    estado_pos = A.sql('Estado após o agente', "select coalesce((select estado from credaz.cfz_estado where deal_id = $1), '{}'::jsonb) as estado",
+                       '[String($("Contexto").first().json.dealId || "-")]', executeOnce=True)
+    resultado = A.codigo('Resultado', JS_MASCARAR + 'return $input.all().map((i) => ({ json: { ...i.json, resposta_auditoria: mascararTexto(i.json.resposta), '
+                         'bloqueio: i.json.bloqueio ? { motivo: i.json.bloqueio.motivo, original: mascararTexto(i.json.bloqueio.original) } : null } }));')
     enviar = A.omni('Responder no WhatsApp', '$json.resposta', '$json.telefone')
     aud_out = auditar(A, 'Auditar resposta', 'saida', '$("Resultado").first().json.telefone',
                       '{ partes: $("Resultado").all().map((i) => i.json.resposta_auditoria), estagio: $("Resultado").first().json.estagio, '
                       'aviso: ($("Resultado").first().json.aviso && !$("Responder no WhatsApp").all().some((i) => Boolean(i.json.error))) ? "sim" : "nao", '
-                      'envio_com_erro: $("Responder no WhatsApp").all().some((i) => Boolean(i.json.error)) }',
+                      'envio_com_erro: $("Responder no WhatsApp").all().some((i) => Boolean(i.json.error)), bloqueio: $("Resultado").first().json.bloqueio }',
                       deal='$("Resultado").first().json.dealId', mensagem=MSG, prompt=True)
     humano_q = A.se('Chamar humano?', '$("Resultado").first().json.humano === true')
     tarefa = A.codigo('Tarefa para o time', JS_TAREFA_HUMANO)
@@ -897,7 +956,8 @@ def gerar_atendimento():
                        '[$("Resultado").first().json.telefone]')
     pausar_humano = A.sql('Pausar para o time', "insert into credaz.wa_pausa (telefone, ate, motivo) values ($1, now() + interval '24 hours', 'chamar_humano') on conflict (telefone) do update set ate = excluded.ate, motivo = excluded.motivo",
                           '[$("Resultado").first().json.telefone]')
-    A.ligar(agente, preparar, 0)
+    A.ligar(agente, estado_pos, 0)
+    A.ligar(estado_pos, preparar)
     A.ligar(agente, conting, 1)
     A.ligar(preparar, resultado)
     A.ligar(conting, resultado)
