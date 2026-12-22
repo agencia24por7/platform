@@ -265,7 +265,7 @@
       ],
       "parameters": {
         "operation": "executeQuery",
-        "query": "insert into credaz.wa_mensagens (message_id, telefone, texto) values ($1, $2, nullif($3, )) on conflict (message_id) do nothing returning message_id",
+        "query": "insert into credaz.wa_mensagens (message_id, telefone, texto) values ($1, $2, nullif($3, '')) on conflict (message_id) do nothing returning message_id",
         "options": {
           "queryReplacement": "={{ [$(\"Normalizar\").first().json.message_id, $(\"Normalizar\").first().json.telefone, $(\"Normalizar\").first().json.mensagem || \"\"] }}"
         }

@@ -49,9 +49,11 @@ function planejar(acao, args, estado, extras = {}) {
   const situacao = extras.situacao === undefined ? { statusCode: 200, body: { success: true, data: { proposta: { situacao: { nome: 'Aguard. Cadastro' } } } } } : extras.situacao
   const oferta = estado.sel || {}
   const valorMostrado = oferta.v || (estado.sim || {}).v || 0
-  const prazoMostrado = args.prazo || oferta.pz || ''
+  const prazoMostrado = parseInt(args.prazo || oferta.pz || 0, 10) || 0
+  const parcelaMostrada = oferta.parc || (((estado.sim || {}).pz || []).find(([pz]) => pz === prazoMostrado) || [0, 0])[1]
+  const brl = (v) => 'R$ ' + Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
   const confirmacao = extras.confirmacao === undefined
-    ? { resposta: 'sim, pode ser', mostrado: JSON.stringify([`Fica R$ ${Number(valorMostrado).toLocaleString('pt-BR', { minimumFractionDigits: 2 })} em ${prazoMostrado}x. Posso seguir?`]) }
+    ? { resposta: 'sim', mostrado: JSON.stringify([`Fica ${brl(valorMostrado)} em ${prazoMostrado}x de ${brl(parcelaMostrada)}. Posso seguir?`]) }
     : extras.confirmacao
   const nos = { 'Pedido do agente': { acao, telefone: '5581999990000', ...args }, Estado: estadoNo, Config: { urlRetorno: 'https://x/webhook/r', vendedorNome: 'Sergio Gabriel', vendedorCelular: '81994017872' }, ...(situacao ? { 'CFZ · situação atual': situacao } : {}), ...(confirmacao ? { 'Confirmação do lead': confirmacao } : {}), ...(extras.nos || {}) }
   return rodar(fluxos.ferramentas, 'Planejar', nos)[0].json
@@ -605,7 +607,7 @@ test('auditoria: schema credaz só de inclusão, cada fala, ferramenta e aceite 
   assert.equal(fluxos.atendimento.connections['Mensagem nova?'].main[0][0].node, 'Auditar mensagem do lead')
   assert.ok(no(fluxos.atendimento, 'Auditar resposta').parameters.options.queryReplacement.includes('models/'))
   const plano = planejar('selecionar_oferta', UC, OFERTA, { situacao: situacaoCfz('Seleção Oferta'),
-    confirmacao: { resposta: 'sim, pode ser 20x. meu cpf 529.982.247-25', mostrado: JSON.stringify(['R$ 1.800,00 em 20x de R$ 279,40, ok?']) } })
+    confirmacao: { resposta: 'sim, pode ser 20x', mostrado: JSON.stringify(['R$ 1.800,00 em 20x de R$ 279,40, ok? Instalação 0000166003']) } })
   assert.equal(plano.confirmacao.confirmacao_conferida, true)
   const reg = rodar(fluxos.ferramentas, 'Registro da ferramenta', {
     'Pedido do agente': { acao: 'selecionar_oferta', telefone: TEL, mensagem_id: 'M9', cpf: '52998224725', conta: '123456', nascimento: '10/07/1980', nome_mae: 'Ana Souza', email: 'a@b.com', prazo: '20' },
@@ -618,8 +620,8 @@ test('auditoria: schema credaz só de inclusão, cada fala, ferramenta e aceite 
   assert.equal(reg.conteudo.pedido.nome_mae, '***za')
   assert.equal(reg.conteudo.pedido.email, '***om')
   assert.equal(reg.completo, undefined)
-  assert.equal(reg.aceite.resposta_do_lead, 'sim, pode ser 20x. meu cpf ***25')
-  assert.equal(reg.aceite.mostrado_ao_lead, 'R$ 1.800,00 em 20x de R$ 279,40, ok?')
+  assert.equal(reg.aceite.resposta_do_lead, 'sim, pode ser 20x')
+  assert.equal(reg.aceite.mostrado_ao_lead, 'R$ 1.800,00 em 20x de R$ 279,40, ok? Instalação ***03')
   assert.equal(reg.aceite.confirmacao_conferida, true)
   assert.equal(reg.aceite.oferta.prazo, 20)
   assert.equal(rodar(fluxos.ferramentas, 'Registro da ferramenta', { 'Pedido do agente': { acao: 'selecionar_oferta', telefone: TEL }, Resposta: { ok: true }, Planejar: { metodo: 'PUT' },
@@ -634,8 +636,14 @@ test('aceite no código: selecionar e finalizar só com o sim do lead à oferta 
   assert.equal(sel('pode ser', MOSTRADO).chamar, true)
   assert.equal(sel('20 vezes', MOSTRADO).chamar, true)
   assert.equal(sel('quero 20x', MOSTRADO).chamar, true)
+  assert.equal(sel('Sim, pode ser o de 20x 👍', MOSTRADO).chamar, true)
   assert.equal(sel('não, espera', MOSTRADO).ok, false)
   assert.equal(sel('qual a taxa?', MOSTRADO).ok, false)
+  assert.equal(sel('sim mas antes me explica a taxa', MOSTRADO).ok, false, 'sim no meio de outra frase não vale')
+  assert.equal(sel('sim, sou eu mesma a titular', MOSTRADO).ok, false)
+  assert.equal(sel('24x', MOSTRADO).ok, false, 'outro prazo não vale')
+  assert.equal(sel('sim', MOSTRADO.replace('20x de R$ 279,40', '20x')).ok, false, 'a parcela precisa ter sido mostrada')
+  assert.equal(sel('sim', 'Para R$ 2.000,00: 20x de R$ 279,40').ok, false, 'o valor mostrado precisa ser o da simulação')
   assert.equal(sel('', MOSTRADO).ok, false)
   assert.equal(sel('sim', 'Quer seguir? Vencimento em 2026.').ok, false, 'o prazo precisa ter sido mostrado')
   assert.equal(planejar('selecionar_oferta', UC, OFERTA, { situacao: situacaoCfz('Seleção Oferta'), confirmacao: null }).ok, false, 'sem ler a conversa não seleciona')
@@ -644,7 +652,14 @@ test('aceite no código: selecionar e finalizar só com o sim do lead à oferta 
   const semResumo = fin('sim', 'Me manda a foto do RG?')
   assert.equal(semResumo.ok, false)
   assert.ok(semResumo.mensagem.includes('resumo'))
-  assert.ok(!fin('sim', 'Resumo: R$ 1.800,00 em 20x de R$ 279,40. Confirma?').mensagem.includes('resumo'), 'com resumo e sim, passa para as demais conferências')
+  const RESUMO = 'Resumo: R$ 1.800,00 em 20x de R$ 279,40. Confirma?'
+  assert.ok(!fin('sim', RESUMO).mensagem.includes('resumo'), 'com resumo e sim, passa para as demais conferências')
+  assert.ok(!fin('Confirmo!', RESUMO).mensagem.includes('resumo'))
+  assert.ok(fin('ok', RESUMO).mensagem.includes('resumo'), 'finalizar exige sim ou confirmo explícito')
+  assert.ok(fin('sim?', RESUMO).mensagem.includes('resumo'))
+  assert.ok(fin('sim', RESUMO.replace(' de R$ 279,40', '')).mensagem.includes('resumo'), 'o resumo precisa ter a parcela')
+  const sql = no(fluxos.ferramentas, 'Confirmação do lead').parameters.query
+  assert.ok(sql.includes("envio_com_erro") && sql.includes('order by a.id desc limit 1'), 'só a última resposta e só mensagem entregue')
 })
 
 test('máscara da auditoria: some CPF, conta, nascimento e e-mail; valores em reais e prazos ficam', () => {
@@ -659,4 +674,12 @@ test('máscara da auditoria: some CPF, conta, nascimento e e-mail; valores em re
   assert.ok(no(fluxos.atendimento, 'Registrar mensagem').parameters.query.includes('texto'))
   assert.ok(no(fluxos.atendimento, 'Auditar resposta').parameters.options.queryReplacement.includes('resposta_auditoria'))
   assert.ok(no(fluxos.atendimento, 'Garantir tabelas').parameters.query.includes('add column if not exists texto'))
+})
+
+test('nenhuma consulta SQL saiu com argumento vazio por aspas coladas no gerador', () => {
+  for (const f of Object.values(fluxos)) for (const n of f.nodes) {
+    const q = (n.parameters || {}).query || ''
+    assert.ok(!/nullif\(\$\d+,\s*\)|,\s*\)|\(\s*,/.test(q), n.name + ': ' + q.slice(0, 80))
+  }
+  assert.ok(no(fluxos.atendimento, 'Registrar mensagem').parameters.query.includes("nullif($3, '')"))
 })

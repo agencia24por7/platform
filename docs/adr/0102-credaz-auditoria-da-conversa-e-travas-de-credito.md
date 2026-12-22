@@ -56,9 +56,12 @@ Uma revisão completa dos 8 fluxos da Credaz foi conferida contra a documentaç�
    - **Pré-análise:** exige o nome completo dito pelo lead (pelo menos duas palavras) e `titular=sim` confirmado na conversa. O nome também é gravado no contato do RD.
    - **Ofertas:** só com a pré-análise aprovada. Se a pré-análise der erro técnico, ela pode ser refeita: uma nova proposta é criada e a anterior é cancelada com `PUT cancelamento`.
    - **Valor:** é ajustado para o valor permitido de `tabelaJurosValores` logo abaixo do pedido.
-   - **Aceite conferido no código:** `selecionar_oferta` e `finalizar_proposta` leem a última mensagem do agente e as respostas do lead depois dela.
-     - Selecionar exige que essa mensagem tenha mostrado o prazo e que o lead tenha respondido com um "sim" (ou com o prazo), sem negar.
-     - Finalizar exige que ela tenha mostrado o valor e o prazo e que o lead tenha respondido com um "sim", sem negar.
+   - **Aceite conferido no código:** `selecionar_oferta` e `finalizar_proposta` leem a última mensagem enviada ao lead e a última resposta dele depois dela.
+     - Uma mensagem que falhou no envio não conta como mostrada.
+     - A mensagem mostrada precisa ter o valor, o prazo e a parcela exatos da oferta (da simulação vigente, para selecionar; da oferta escolhida, para finalizar). Uma oferta simulada depois daquela mensagem tem outros números e não passa.
+     - A resposta precisa ser curta (até 60 caracteres), sem pergunta, sem ressalva ("não", "mas", "antes", "qual"…) e sem nada além de palavras de concordância.
+       - Para selecionar, a resposta pode ser um "sim", um "pode ser" ou o próprio prazo ("20x"). Outro número recusa.
+       - Para finalizar, só "sim", "confirmo", "aceito", "correto" ou "pode seguir/enviar", sem números.
      - Se a regra não for cumprida, a ferramenta recusa e pede ao agente que mostre a oferta e espere. Se ela for cumprida, o aceite é gravado com o texto mostrado, a resposta e a regra aplicada.
    - **Finalizar exige:**
      - profissão mapeada para a tabela oficial (`n8n/conhecimento/crefaz-profissoes.json`, 360 itens);
