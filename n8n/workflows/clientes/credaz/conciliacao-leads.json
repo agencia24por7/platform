@@ -56,10 +56,25 @@
             {
               "name": "limit",
               "value": "100"
+            },
+            {
+              "name": "filtering",
+              "value": "={{ JSON.stringify([{ field: 'time_created', operator: 'GREATER_THAN', value: Math.floor(Date.now() / 1000) - 48 * 60 * 60 }]) }}"
             }
           ]
         },
-        "options": {}
+        "options": {
+          "pagination": {
+            "pagination": {
+              "paginationMode": "responseContainsNextURL",
+              "nextURL": "={{ $response.body.paging.next }}",
+              "paginationCompleteWhen": "other",
+              "completeExpression": "={{ !($response.body.paging && $response.body.paging.next) }}",
+              "limitPagesFetched": true,
+              "maxRequests": 20
+            }
+          }
+        }
       },
       "id": "listar-leads",
       "name": "Listar leads do formulário",
@@ -81,16 +96,50 @@
     },
     {
       "parameters": {
-        "jsCode": "return $input.all().flatMap((item) => (item.json.data || []).map((lead) => ({\n  json: {\n    leadgen_id: String(lead.id),\n    page_id: '1000117996519094',\n    form_id: String(lead.form_id || ''),\n    origem: 'conciliacao'\n  }\n})));"
+        "jsCode": "const JANELA_MS = 48 * 60 * 60 * 1000;\nconst desistidos = new Set($input.all().map((item) => String(item.json.leadgen_id || '')).filter(Boolean));\nconst vistos = new Set();\nconst saida = [];\nfor (const pagina of $('Listar leads do formulário').all()) {\n  for (const lead of (pagina.json.data || [])) {\n    const leadgenId = String(lead.id || '');\n    const criado = new Date(lead.created_time || 0).getTime();\n    if (!leadgenId || vistos.has(leadgenId) || desistidos.has(leadgenId)) continue;\n    if (Number.isFinite(criado) && criado > 0 && Date.now() - criado > JANELA_MS) continue;\n    vistos.add(leadgenId);\n    saida.push({ json: { leadgen_id: leadgenId, page_id: '1000117996519094', form_id: String(lead.form_id || ''), origem: 'conciliacao' } });\n  }\n}\nreturn saida;"
       },
       "id": "um-por-lead",
       "name": "Um item por lead",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        608,
+        848,
         0
       ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "QhaPPXImUeMwUKYb"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "cliente",
+              "keyValue": "credaz"
+            },
+            {
+              "keyName": "status",
+              "keyValue": "desistido"
+            }
+          ]
+        },
+        "returnAll": true
+      },
+      "id": "ver-leads-desistidos",
+      "name": "Ver leads desistidos",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        608,
+        0
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true
     },
     {
       "parameters": {
@@ -118,10 +167,36 @@
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
       "position": [
-        848,
+        1088,
         0
       ],
-      "onError": "continueRegularOutput"
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const leads = $('Um item por lead').all();\nconst ids = $input.all().map((item) => {\n  const par = Array.isArray(item.pairedItem) ? item.pairedItem[0] : item.pairedItem;\n  const origem = par && leads[par.item];\n  return origem ? origem.json.leadgen_id : '?';\n});\nreturn [{ json: { total: ids.length, leads: ids.join(', ') } }];"
+      },
+      "id": "resumir-falhas",
+      "name": "Resumir falhas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1328,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "errorMessage": "=Conciliação de leads da Credaz: {{ $json.total }} lead(s) falharam ao entrar no RD ({{ $json.leads }}). Cada um está em leads_pendentes com o contador de tentativas."
+      },
+      "id": "alertar-falhas-conciliacao",
+      "name": "Alertar falhas da conciliação",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1568,
+        160
+      ]
     }
   ],
   "connections": {
@@ -151,7 +226,7 @@
       "main": [
         [
           {
-            "node": "Um item por lead",
+            "node": "Ver leads desistidos",
             "type": "main",
             "index": 0
           }
@@ -163,6 +238,40 @@
         [
           {
             "node": "Processar lead (ignora os já processados)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ver leads desistidos": {
+      "main": [
+        [
+          {
+            "node": "Um item por lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Processar lead (ignora os já processados)": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Resumir falhas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resumir falhas": {
+      "main": [
+        [
+          {
+            "node": "Alertar falhas da conciliação",
             "type": "main",
             "index": 0
           }

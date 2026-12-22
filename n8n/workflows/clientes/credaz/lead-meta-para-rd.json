@@ -24,7 +24,7 @@
     },
     {
       "parameters": {
-        "operation": "rowNotExists",
+        "operation": "get",
         "dataTableId": {
           "__rl": true,
           "mode": "id",
@@ -38,95 +38,32 @@
               "keyValue": "={{ $json.leadgen_id }}"
             }
           ]
-        }
+        },
+        "returnAll": true
       },
-      "id": "ja-processado",
-      "name": "Ainda não processado?",
+      "id": "ver-registros-do-lead",
+      "name": "Ver registros do lead",
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [
         240,
         0
-      ]
-    },
-    {
-      "parameters": {
-        "url": "=https://graph.facebook.com/v23.0/{{ $('Lead recebido').item.json.leadgen_id }}",
-        "authentication": "predefinedCredentialType",
-        "nodeCredentialType": "facebookGraphApi",
-        "sendQuery": true,
-        "queryParameters": {
-          "parameters": [
-            {
-              "name": "fields",
-              "value": "id,created_time,field_data,ad_id,ad_name,adset_name,campaign_name,form_id"
-            }
-          ]
-        },
-        "options": {}
-      },
-      "id": "buscar-lead",
-      "name": "Buscar lead na Meta",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        480,
-        0
       ],
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 3000,
-      "credentials": {
-        "facebookGraphApi": {
-          "id": "JqbANxLeUNzvrHuh",
-          "name": "24/7 · Meta usuário de sistema (leads)"
-        }
-      },
-      "onError": "continueErrorOutput"
+      "alwaysOutputData": true,
+      "executeOnce": true
     },
     {
       "parameters": {
-        "mode": "runOnceForEachItem",
-        "jsCode": "const lead = $json;\nconst campos = Object.fromEntries((lead.field_data || []).map((campo) => [campo.name, (campo.values || [])[0]]));\nconst pegar = (...chaves) => {\n  for (const chave of chaves) {\n    const valor = campos[chave];\n    if (valor !== undefined && valor !== null && String(valor).trim() !== '') return String(valor).trim();\n  }\n  return '';\n};\nconst PRODUTOS = {\n  consignado_inss: { nome: 'Consignado INSS', id: '6afe1dcd60a635001dd87b0d' },\n  consignado_clt: { nome: 'Consignado CLT', id: '6afe1e0d7d2654001dbc1d82' },\n  antecipacao_fgts: { nome: 'Antecipação FGTS', id: '6afe1ddffcccaf001f5331ff' },\n  bolsa_familia: { nome: 'Empréstimo Bolsa Família', id: '6afe1e18b69550001ff07293' },\n  conta_de_energia: { nome: 'Crédito na conta de energia (Celpe)', id: '6afe1e2214058c001fa1b07c' },\n  emprestimo_pessoal: { nome: 'Empréstimo pessoal', id: '6afe1e2c60a6350021d87d54' },\n  cartao_de_credito: { nome: 'Empréstimo no cartão de crédito', id: '6afe1e378558d70022a630d7' }\n};\nconst normalizarTelefone = (bruto) => {\n  const digitos = String(bruto || '').replace(/\\D/g, '');\n  if (!digitos) return String(bruto || '').trim();\n  if (digitos.length === 10 || digitos.length === 11) return `+55${digitos}`;\n  if ((digitos.length === 12 || digitos.length === 13) && digitos.startsWith('55')) return `+${digitos}`;\n  return String(bruto).trim();\n};\nconst nome = pegar('nome_completo', 'full_name', 'nome') || 'Lead Meta';\nconst telefone = normalizarTelefone(pegar('telefone', 'phone_number', 'whatsapp'));\nconst email = pegar('email');\nconst codigoProduto = pegar('produto') || (pegar('titular_conta') ? 'conta_de_energia' : '');\nconst OCUPACOES = { aposentado: 'Aposentado ou pensionista', clt: 'CLT', servidor: 'Servidor público', autonomo: 'Autônomo ou informal', sem_renda: 'Sem renda fixa' };\nconst ALERTAS = { titular_conta: { nao: 'não é titular da conta' }, conta_em_dia: { atrasada: 'conta de luz atrasada' } };\nconst ocupacao = OCUPACOES[pegar('ocupacao')] || '';\nconst SIM_OU_NAO = { sim: 'Sim', nao: 'Não' };\nconst SITUACAO_DA_CONTA = { em_dia: 'Em dia', atrasada: 'Atrasada' };\nconst alertas = Object.entries(ALERTAS).map(([chave, respostas]) => respostas[pegar(chave)]).filter(Boolean);\nconst produto = PRODUTOS[codigoProduto] || Object.values(PRODUTOS).find((p) => p.nome === codigoProduto) || null;\nconst nomeProduto = produto ? produto.nome : codigoProduto;\nconst leadId = String(lead.id || '');\nconst camposPersonalizados = [\n  { custom_field_id: '6afe21ef2fbf58001fcfc746', value: leadId },\n  { custom_field_id: '6afe22183d2fa7001f66c56c', value: lead.campaign_name || '' },\n  { custom_field_id: '6afe222b525dfe001d864664', value: lead.ad_name || '' },\n  { custom_field_id: '6b1f40b03dd703001d2c9477', value: SIM_OU_NAO[pegar('titular_conta')] || '' },\n  { custom_field_id: '6b1f40b003070f001f73605d', value: SITUACAO_DA_CONTA[pegar('conta_em_dia')] || '' },\n  { custom_field_id: '6b1f40b1f634d8001dc4d3a5', value: ocupacao }\n].filter((campo) => campo.value);\nconst contato = { name: nome };\nif (telefone) contato.phones = [{ phone: telefone, type: 'cellphone' }];\nif (email) contato.emails = [{ email }];\nreturn {\n  json: {\n    leadId,\n    produtoId: produto ? produto.id : '',\n    qualificado: alertas.length === 0,\n    body: {\n      deal: {\n        name: [nome, nomeProduto, ocupacao, ...alertas.map((alerta) => `⚠ ${alerta}`)].filter(Boolean).join(' · '),\n        deal_stage_id: '6afe1d632fbf58001fcfc512',\n        deal_custom_fields: camposPersonalizados\n      },\n      contacts: [contato],\n      deal_source: { _id: '6afe1e7f7d2654001dbc1dc1' }\n    }\n  }\n};"
+        "jsCode": "const lead = $('Lead recebido').first().json;\nconst RESERVA_VALIDA_MS = 10 * 60 * 1000;\nconst PROVISORIO = /^(reserva|falhou|descartado)-/;\nconst linhas = $input.all().map((item) => item.json).filter((linha) => linha && linha.id !== undefined);\nconst marca = (linha) => String(linha.deal_id || '');\nconst processado = linhas.some((linha) => !PROVISORIO.test(marca(linha)));\nconst reservaViva = linhas.some((linha) => marca(linha).startsWith('reserva-') && Date.now() - new Date(linha.createdAt || 0).getTime() < RESERVA_VALIDA_MS);\nif (processado || reservaViva) return [];\nreturn [{ json: lead }];"
       },
-      "id": "montar-negociacao",
-      "name": "Montar negociação",
+      "id": "ja-processado",
+      "name": "Ainda não processado?",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        720,
-        -80
+        480,
+        0
       ]
-    },
-    {
-      "parameters": {
-        "method": "POST",
-        "url": "https://crm.rdstation.com/api/v1/deals",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpQueryAuth",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($json.body) }}",
-        "options": {}
-      },
-      "id": "criar-no-rd",
-      "name": "Criar negociação no RD",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        960,
-        -80
-      ],
-      "retryOnFail": true,
-      "maxTries": 4,
-      "waitBetweenTries": 5000,
-      "credentials": {
-        "httpQueryAuth": {
-          "id": "FJQikKfa2pFHXK6a",
-          "name": "Credaz · RD Station CRM"
-        }
-      },
-      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -138,10 +75,10 @@
         "columns": {
           "mappingMode": "defineBelow",
           "value": {
-            "leadgen_id": "={{ $('Lead recebido').item.json.leadgen_id }}",
+            "leadgen_id": "={{ $('Lead recebido').first().json.leadgen_id }}",
             "cliente": "credaz",
-            "deal_id": "={{ $('Criar negociação no RD').item.json._id || $('Criar negociação no RD').item.json.id }}",
-            "origem": "={{ $('Lead recebido').item.json.origem || 'webhook' }}"
+            "deal_id": "={{ 'reserva-' + $execution.id }}",
+            "origem": "={{ $('Lead recebido').first().json.origem || 'webhook' }}"
           },
           "matchingColumns": [],
           "schema": [
@@ -185,32 +122,1133 @@
         },
         "options": {}
       },
-      "id": "registrar-processado",
-      "name": "Registrar processado",
+      "id": "reservar-lead",
+      "name": "Reservar lead",
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [
+        720,
+        0
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "amount": 1,
+        "unit": "seconds"
+      },
+      "id": "esperar-reserva",
+      "name": "Esperar a reserva assentar",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        960,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "MmdRsOqfcuSZxnqE"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "leadgen_id",
+              "keyValue": "={{ $('Lead recebido').first().json.leadgen_id }}"
+            }
+          ]
+        },
+        "returnAll": true
+      },
+      "id": "ver-reservas-do-lead",
+      "name": "Ver reservas do lead",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1080,
+        0
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const minhaReserva = `reserva-${$execution.id}`;\nconst RESERVA_VALIDA_MS = 10 * 60 * 1000;\nconst PROVISORIO = /^(reserva|falhou|descartado)-/;\nconst marca = (linha) => String(linha.deal_id || '');\nconst linhas = $input.all().map((item) => item.json).filter((linha) => linha && linha.id !== undefined).sort((a, b) => Number(a.id) - Number(b.id));\nconst processado = linhas.some((linha) => !PROVISORIO.test(marca(linha)));\nconst vivas = linhas.filter((linha) => marca(linha) === minhaReserva || (marca(linha).startsWith('reserva-') && Date.now() - new Date(linha.createdAt || 0).getTime() < RESERVA_VALIDA_MS));\nconst primeiro = !processado && vivas.length > 0 && marca(vivas[0]) === minhaReserva;\nreturn [{ json: { ...$('Lead recebido').first().json, primeiro, minha_reserva: minhaReserva } }];"
+      },
+      "id": "comparar-reservas-do-lead",
+      "name": "Comparar reservas do lead",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
         1200,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.primeiro }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "sou-o-primeiro",
+      "name": "Sou o primeiro a processar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "MmdRsOqfcuSZxnqE"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "deal_id",
+              "keyValue": "={{ $json.minha_reserva }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "deal_id": "={{ 'descartado-' + $execution.id }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "deal_id",
+              "displayName": "deal_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "descartar-reserva-do-lead",
+      "name": "Descartar reserva do lead",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1440,
+        240
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "url": "=https://graph.facebook.com/v23.0/{{ $('Lead recebido').first().json.leadgen_id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "facebookGraphApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "fields",
+              "value": "id,created_time,field_data,ad_id,ad_name,adset_name,campaign_name,form_id"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "buscar-lead",
+      "name": "Buscar lead na Meta",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1440,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "facebookGraphApi": {
+          "id": "JqbANxLeUNzvrHuh",
+          "name": "24/7 · Meta usuário de sistema (leads)"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const lead = $json;\nconst campos = Object.fromEntries((lead.field_data || []).map((campo) => [campo.name, (campo.values || [])[0]]));\nconst pegar = (...chaves) => {\n  for (const chave of chaves) {\n    const valor = campos[chave];\n    if (valor !== undefined && valor !== null && String(valor).trim() !== '') return String(valor).trim();\n  }\n  return '';\n};\nconst PRODUTOS = {\n  consignado_inss: { nome: 'Consignado INSS', id: '6afe1dcd60a635001dd87b0d' },\n  consignado_clt: { nome: 'Consignado CLT', id: '6afe1e0d7d2654001dbc1d82' },\n  antecipacao_fgts: { nome: 'Antecipação FGTS', id: '6afe1ddffcccaf001f5331ff' },\n  bolsa_familia: { nome: 'Empréstimo Bolsa Família', id: '6afe1e18b69550001ff07293' },\n  conta_de_energia: { nome: 'Crédito na conta de energia (Celpe)', id: '6afe1e2214058c001fa1b07c' },\n  emprestimo_pessoal: { nome: 'Empréstimo pessoal', id: '6afe1e2c60a6350021d87d54' },\n  cartao_de_credito: { nome: 'Empréstimo no cartão de crédito', id: '6afe1e378558d70022a630d7' }\n};\nconst normalizarTelefone = (bruto) => {\n  const digitos = String(bruto || '').replace(/\\D/g, '');\n  if (!digitos) return String(bruto || '').trim();\n  if (digitos.length === 10 || digitos.length === 11) return `+55${digitos}`;\n  if ((digitos.length === 12 || digitos.length === 13) && digitos.startsWith('55')) return `+${digitos}`;\n  return String(bruto).trim();\n};\nconst nome = pegar('nome_completo', 'full_name', 'nome') || 'Lead Meta';\nconst telefone = normalizarTelefone(pegar('telefone', 'phone_number', 'whatsapp'));\nconst email = pegar('email');\nconst codigoProduto = pegar('produto') || (pegar('titular_conta') ? 'conta_de_energia' : '');\nconst OCUPACOES = { aposentado: 'Aposentado ou pensionista', clt: 'CLT', servidor: 'Servidor público', autonomo: 'Autônomo ou informal', sem_renda: 'Sem renda fixa' };\nconst ALERTAS = { titular_conta: { nao: 'não é titular da conta' }, conta_em_dia: { atrasada: 'conta de luz atrasada' } };\nconst ocupacao = OCUPACOES[pegar('ocupacao')] || '';\nconst SIM_OU_NAO = { sim: 'Sim', nao: 'Não' };\nconst SITUACAO_DA_CONTA = { em_dia: 'Em dia', atrasada: 'Atrasada' };\nconst alertas = Object.entries(ALERTAS).map(([chave, respostas]) => respostas[pegar(chave)]).filter(Boolean);\nconst produto = PRODUTOS[codigoProduto] || Object.values(PRODUTOS).find((p) => p.nome === codigoProduto) || null;\nconst nomeProduto = produto ? produto.nome : codigoProduto;\nconst leadId = String(lead.id || '');\nconst camposPersonalizados = [\n  { custom_field_id: '6afe21ef2fbf58001fcfc746', value: leadId },\n  { custom_field_id: '6afe22183d2fa7001f66c56c', value: lead.campaign_name || '' },\n  { custom_field_id: '6afe222b525dfe001d864664', value: lead.ad_name || '' },\n  { custom_field_id: '6b1f40b03dd703001d2c9477', value: SIM_OU_NAO[pegar('titular_conta')] || '' },\n  { custom_field_id: '6b1f40b003070f001f73605d', value: SITUACAO_DA_CONTA[pegar('conta_em_dia')] || '' },\n  { custom_field_id: '6b1f40b1f634d8001dc4d3a5', value: ocupacao }\n].filter((campo) => campo.value);\nconst contato = { name: nome };\nif (telefone) contato.phones = [{ phone: telefone, type: 'cellphone' }];\nif (email) contato.emails = [{ email }];\nreturn {\n  json: {\n    leadId,\n    telefone,\n    produtoId: produto ? produto.id : '',\n    qualificado: alertas.length === 0,\n    body: {\n      deal: {\n        name: [nome, nomeProduto, ocupacao, ...alertas.map((alerta) => `⚠ ${alerta}`)].filter(Boolean).join(' · '),\n        deal_stage_id: '6afe1d632fbf58001fcfc512',\n        deal_custom_fields: camposPersonalizados\n      },\n      contacts: [contato],\n      deal_source: { _id: '6afe1e7f7d2654001dbc1dc1' }\n    }\n  }\n};"
+      },
+      "id": "montar-negociacao",
+      "name": "Montar negociação",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const t = String($('Montar negociação').first().json.telefone || '').replace(/\\D/g, '');\nif (!/^55\\d{10,11}$/.test(t)) return [{ json: { phone: '' } }];\nconst sem9 = t.length === 13 ? t.slice(0, 4) + t.slice(5) : t;\nconst com9 = t.length === 12 ? t.slice(0, 4) + '9' + t.slice(4) : t;\nreturn [...new Set(['+' + t, t.slice(2), '+' + sem9, '+' + com9])].map((phone) => ({ json: { phone } }));"
+      },
+      "id": "rd-variantes",
+      "name": "RD · variantes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://crm.rdstation.com/api/v1/contacts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "phone",
+              "value": "={{ $json.phone }}"
+            },
+            {
+              "name": "limit",
+              "value": "5"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "rd-buscar-contato",
+      "name": "RD · buscar contato",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2160,
+        0
+      ],
+      "credentials": {
+        "httpQueryAuth": {
+          "id": "FJQikKfa2pFHXK6a",
+          "name": "Credaz · RD Station CRM"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "jsCode": "const montado = $('Montar negociação').first().json;\nconst itens = $input.all();\nconst aceitos = new Set();\nfor (const v of $('RD · variantes').all()) {\n  const digitos = String(v.json.phone || '').replace(/\\D/g, '');\n  if (!digitos) continue;\n  aceitos.add(digitos);\n  if (digitos.startsWith('55')) aceitos.add(digitos.slice(2));\n}\nconst bate = (c) => (Array.isArray(c.phones) ? c.phones : []).some((f) => aceitos.has(String(f.phone || '').replace(/\\D/g, '')));\nconst idDe = (x) => String((x && (x._id || x.id)) || '');\nconst valido = (id) => /^[a-f0-9]{24}$/.test(id);\nconst contatos = new Map();\nfor (const item of itens) for (const c of (item.json && Array.isArray(item.json.contacts) ? item.json.contacts : [])) if (valido(idDe(c)) && bate(c)) contatos.set(idDe(c), c);\nif (aceitos.size && !contatos.size && itens.some((item) => item.json && item.json.error)) throw new Error('A busca do contato pelo telefone no RD falhou; o lead volta pela conciliação.');\nconst abertas = [];\nfor (const c of contatos.values()) for (const n of (Array.isArray(c.deals) ? c.deals : [])) {\n  if (valido(idDe(n)) && !n.closed_at && n.win !== true && n.win !== false) abertas.push({ negociacao: n, contato: c });\n}\nabertas.sort((a, b) => String(b.negociacao.created_at || '').localeCompare(String(a.negociacao.created_at || '')));\nconst contato = abertas.length ? abertas[0].contato : (contatos.values().next().value || null);\nconst dealIdsDoContato = contato ? [...new Set((Array.isArray(contato.deals) ? contato.deals : []).map(idDe).filter(valido))] : [];\nconst corpo = contato ? { deal: montado.body.deal, deal_source: montado.body.deal_source } : montado.body;\nreturn [{ json: { dealId: abertas.length ? idDe(abertas[0].negociacao) : '', contatoId: contato ? idDe(contato) : '', dealIdsDoContato, corpo } }];"
+      },
+      "id": "rd-contato",
+      "name": "RD · contato",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2400,
+        0
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.dealId }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "tem-negociacao-aberta",
+      "name": "Já tem negociação aberta?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2640,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://crm.rdstation.com/api/v1/deals/{{ $json.dealId }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "ler-negociacao-aberta",
+      "name": "Ler negociação aberta",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2880,
+        -160
+      ],
+      "credentials": {
+        "httpQueryAuth": {
+          "id": "FJQikKfa2pFHXK6a",
+          "name": "Credaz · RD Station CRM"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "jsCode": "const existente = $input.first().json;\nconst montado = $('Montar negociação').first().json;\nconst lead = $('Buscar lead na Meta').first().json;\nconst vazio = (v) => v === undefined || v === null || (Array.isArray(v) ? v.length === 0 : String(v).trim() === '');\nconst idDoCampo = (f) => String(f.custom_field_id || (f.custom_field || {})._id || (f.custom_field || {}).id || '');\nconst atuais = (Array.isArray(existente.deal_custom_fields) ? existente.deal_custom_fields : [])\n  .map((f) => ({ custom_field_id: idDoCampo(f), value: f.value })).filter((f) => f.custom_field_id);\nconst mapa = new Map(atuais.map((f) => [f.custom_field_id, f]));\nconst acrescentados = [];\nfor (const campo of montado.body.deal.deal_custom_fields) {\n  const atual = mapa.get(campo.custom_field_id);\n  if (atual && !vazio(atual.value)) continue;\n  mapa.set(campo.custom_field_id, { custom_field_id: campo.custom_field_id, value: campo.value });\n  acrescentados.push(campo.custom_field_id);\n}\nconst dealId = String(existente._id || existente.id || $('RD · contato').first().json.dealId);\nconst campanha = lead.campaign_name || 'campanha não informada';\nconst anuncio = lead.ad_name || 'anúncio não informado';\nconst texto = [`Novo formulário da Meta: ${campanha}/${anuncio}`, montado.leadId ? `Lead ${montado.leadId}` : '', `Respostas: ${montado.body.deal.name}`].filter(Boolean).join('\\n');\nreturn [{ json: { dealId, acrescentados, body: { deal: { deal_custom_fields: [...mapa.values()] } }, nota: { activity: { deal_id: dealId, text: texto } } } }];"
+      },
+      "id": "montar-complemento",
+      "name": "Montar complemento",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3120,
         -160
       ]
     },
     {
       "parameters": {
+        "method": "PUT",
+        "url": "=https://crm.rdstation.com/api/v1/deals/{{ $json.dealId }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "atualizar-negociacao-existente",
+      "name": "Atualizar negociação existente",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3240,
+        -160
+      ],
+      "credentials": {
+        "httpQueryAuth": {
+          "id": "FJQikKfa2pFHXK6a",
+          "name": "Credaz · RD Station CRM"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://crm.rdstation.com/api/v1/activities",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Montar complemento').first().json.nota) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "anotar-novo-formulario",
+      "name": "Anotar novo formulário",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3360,
+        -160
+      ],
+      "credentials": {
+        "httpQueryAuth": {
+          "id": "FJQikKfa2pFHXK6a",
+          "name": "Credaz · RD Station CRM"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "MmdRsOqfcuSZxnqE"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "deal_id",
+              "keyValue": "={{ 'reserva-' + $execution.id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "deal_id": "={{ $('Montar complemento').first().json.dealId }}",
+            "origem": "={{ $('Lead recebido').first().json.origem || 'webhook' }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "deal_id",
+              "displayName": "deal_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "origem",
+              "displayName": "origem",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "registrar-processado-existente",
+      "name": "Registrar processado (negociação existente)",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        3600,
+        -160
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "update",
         "dataTableId": {
           "__rl": true,
           "mode": "id",
           "value": "QhaPPXImUeMwUKYb"
         },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "leadgen_id",
+              "keyValue": "={{ $('Lead recebido').first().json.leadgen_id }}"
+            }
+          ]
+        },
         "columns": {
           "mappingMode": "defineBelow",
           "value": {
-            "leadgen_id": "={{ $('Lead recebido').item.json.leadgen_id }}",
+            "status": "resolvido"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "resolver-pendencia-existente",
+      "name": "Resolver pendência (negociação existente)",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        3840,
+        -160
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://crm.rdstation.com/api/v1/deals",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('RD · contato').first().json.corpo) }}",
+        "options": {}
+      },
+      "id": "criar-no-rd",
+      "name": "Criar negociação no RD",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2880,
+        160
+      ],
+      "credentials": {
+        "httpQueryAuth": {
+          "id": "FJQikKfa2pFHXK6a",
+          "name": "Credaz · RD Station CRM"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "MmdRsOqfcuSZxnqE"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "deal_id",
+              "keyValue": "={{ 'reserva-' + $execution.id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "deal_id": "={{ $('Criar negociação no RD').first().json._id || $('Criar negociação no RD').first().json.id }}",
+            "origem": "={{ $('Lead recebido').first().json.origem || 'webhook' }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "deal_id",
+              "displayName": "deal_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "origem",
+              "displayName": "origem",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "registrar-processado",
+      "name": "Registrar processado",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        3120,
+        160
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "QhaPPXImUeMwUKYb"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "leadgen_id",
+              "keyValue": "={{ $('Lead recebido').first().json.leadgen_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "resolvido"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "resolver-pendencia",
+      "name": "Resolver pendência",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        3360,
+        160
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ Boolean($('RD · contato').first().json.contatoId) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "tem-contato-existente",
+      "name": "Tem contato existente?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3600,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://crm.rdstation.com/api/v1/contacts/{{ $('RD · contato').first().json.contatoId }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contact: { deal_ids: [...new Set([...$('RD · contato').first().json.dealIdsDoContato, $('Criar negociação no RD').first().json._id])] } }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "vincular-contato-existente",
+      "name": "Vincular contato existente",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3720,
+        0
+      ],
+      "credentials": {
+        "httpQueryAuth": {
+          "id": "FJQikKfa2pFHXK6a",
+          "name": "Credaz · RD Station CRM"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "jsCode": "const erro = $input.first().json.error;\nconst mensagem = (erro && typeof erro === 'object' ? (erro.message || erro.description) : erro) || 'falha sem mensagem';\nreturn [{ json: { falha: `Vincular contato existente: ${String(mensagem).slice(0, 200)}` } }];"
+      },
+      "id": "falhou-vincular-contato",
+      "name": "Falhou: vincular contato",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3840,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $('Montar negociação').first().json.produtoId }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "tem-produto",
+      "name": "Tem produto?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3840,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://crm.rdstation.com/api/v1/deals/{{ $('Criar negociação no RD').first().json._id }}/deal_products",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ product_id: $('Montar negociação').first().json.produtoId, amount: 1, price: 0 }) }}",
+        "options": {}
+      },
+      "id": "vincular-produto",
+      "name": "Vincular produto",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4080,
+        160
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "httpQueryAuth": {
+          "id": "FJQikKfa2pFHXK6a",
+          "name": "Credaz · RD Station CRM"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const erro = $input.first().json.error;\nconst mensagem = (erro && typeof erro === 'object' ? (erro.message || erro.description) : erro) || 'falha sem mensagem';\nreturn [{ json: { falha: `Vincular produto: ${String(mensagem).slice(0, 200)}` } }];"
+      },
+      "id": "falhou-vincular-produto",
+      "name": "Falhou: vincular produto",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4320,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://n8n.agencia24por7.com/webhook/credaz-rd-WQMJzJWbDcykuWO3qV8EU6E",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ event_name: 'deal_created_by_n8n', document: { id: $('Criar negociação no RD').first().json._id } }) }}",
+        "options": {}
+      },
+      "id": "gerar-tarefa-inicial",
+      "name": "Gerar tarefa inicial",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4560,
+        240
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const erro = $input.first().json.error;\nconst mensagem = (erro && typeof erro === 'object' ? (erro.message || erro.description) : erro) || 'falha sem mensagem';\nreturn [{ json: { falha: `Gerar tarefa inicial: ${String(mensagem).slice(0, 200)}` } }];"
+      },
+      "id": "falhou-tarefa-inicial",
+      "name": "Falhou: tarefa inicial",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4800,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://n8n.agencia24por7.com/webhook/credaz-rd-conversoes-c41d9e7a2b",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ event_name: 'deal_created_by_n8n', document: { id: $('Criar negociação no RD').first().json._id } }) }}",
+        "options": {}
+      },
+      "id": "avisar-conversoes",
+      "name": "Avisar conversões",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5040,
+        240
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const erro = $input.first().json.error;\nconst mensagem = (erro && typeof erro === 'object' ? (erro.message || erro.description) : erro) || 'falha sem mensagem';\nreturn [{ json: { falha: `Avisar conversões: ${String(mensagem).slice(0, 200)}` } }];"
+      },
+      "id": "falhou-avisar-conversoes",
+      "name": "Falhou: avisar conversões",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5280,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const PASSOS = ['Falhou: vincular contato', 'Falhou: vincular produto', 'Falhou: tarefa inicial', 'Falhou: avisar conversões'];\nconst falhas = PASSOS.filter((nome) => $(nome).isExecuted).map((nome) => $(nome).first().json.falha);\nif (!falhas.length) return [];\nreturn [{ json: { motivo: falhas.join(' | ').slice(0, 900) } }];"
+      },
+      "id": "juntar-pendencias",
+      "name": "Juntar pendências",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5520,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "QhaPPXImUeMwUKYb"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "leadgen_id",
+              "keyValue": "={{ $('Lead recebido').first().json.leadgen_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "leadgen_id": "={{ $('Lead recebido').first().json.leadgen_id }}",
             "cliente": "credaz",
-            "page_id": "={{ $('Lead recebido').item.json.page_id || '1000117996519094' }}",
-            "form_id": "={{ $('Lead recebido').item.json.form_id || '' }}",
-            "motivo": "={{ ($json.error && ($json.error.message || $json.error.description)) || 'falha sem mensagem' }}",
+            "page_id": "={{ $('Lead recebido').first().json.page_id || '1000117996519094' }}",
+            "form_id": "={{ $('Lead recebido').first().json.form_id || '' }}",
+            "motivo": "={{ 'negociação ' + $('Criar negociação no RD').first().json._id + ' criada, mas: ' + $('Juntar pendências').first().json.motivo }}",
             "tentativas": 1,
-            "status": "pendente"
+            "status": "pos_criacao"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "leadgen_id",
+              "displayName": "leadgen_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "cliente",
+              "displayName": "cliente",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "page_id",
+              "displayName": "page_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "form_id",
+              "displayName": "form_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "motivo",
+              "displayName": "motivo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "tentativas",
+              "displayName": "tentativas",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "guardar-pendencia-pos-criacao",
+      "name": "Guardar pendência pós-criação",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        5760,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "errorMessage": "=Lead {{ $('Lead recebido').first().json.leadgen_id }} da Credaz virou a negociação {{ $('Criar negociação no RD').first().json._id }}, mas faltou: {{ $('Juntar pendências').first().json.motivo }}. Complete à mão no RD; a pendência está em leads_pendentes."
+      },
+      "id": "alertar-pendencia-pos-criacao",
+      "name": "Alertar pendência pós-criação",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        6000,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const erro = $input.first().json.error;\nconst motivo = (erro && typeof erro === 'object' ? (erro.message || erro.description) : erro) || 'falha sem mensagem';\nreturn [{ json: { motivo: String(motivo).slice(0, 500) } }];"
+      },
+      "id": "motivo-da-falha",
+      "name": "Motivo da falha",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3120,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "MmdRsOqfcuSZxnqE"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "deal_id",
+              "keyValue": "={{ 'reserva-' + $execution.id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "deal_id": "={{ 'falhou-' + $execution.id }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "deal_id",
+              "displayName": "deal_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "liberar-reserva-do-lead",
+      "name": "Liberar reserva do lead",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        3360,
+        560
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "QhaPPXImUeMwUKYb"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "leadgen_id",
+              "keyValue": "={{ $('Lead recebido').first().json.leadgen_id }}"
+            }
+          ]
+        },
+        "returnAll": true
+      },
+      "id": "ver-pendencia-do-lead",
+      "name": "Ver pendência do lead",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        3600,
+        560
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const MAXIMO_DE_TENTATIVAS = 5;\nconst linhas = $input.all().map((item) => item.json).filter((linha) => linha && linha.id !== undefined);\nconst anteriores = linhas.reduce((maior, linha) => Math.max(maior, Number(linha.tentativas) || 0), 0);\nconst jaDesistiu = linhas.some((linha) => linha.status === 'desistido');\nconst tentativas = anteriores + 1;\nconst desistir = jaDesistiu || tentativas >= MAXIMO_DE_TENTATIVAS;\nreturn [{ json: {\n  motivo: $('Motivo da falha').first().json.motivo,\n  tentativas,\n  status: desistir ? 'desistido' : 'pendente',\n  alertar: !jaDesistiu && (tentativas === 1 || desistir)\n} }];"
+      },
+      "id": "contar-tentativa",
+      "name": "Contar tentativa",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3840,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "QhaPPXImUeMwUKYb"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "leadgen_id",
+              "keyValue": "={{ $('Lead recebido').first().json.leadgen_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "leadgen_id": "={{ $('Lead recebido').first().json.leadgen_id }}",
+            "cliente": "credaz",
+            "page_id": "={{ $('Lead recebido').first().json.page_id || '1000117996519094' }}",
+            "form_id": "={{ $('Lead recebido').first().json.form_id || '' }}",
+            "motivo": "={{ $json.motivo }}",
+            "tentativas": "={{ $json.tentativas }}",
+            "status": "={{ $json.status }}"
           },
           "matchingColumns": [],
           "schema": [
@@ -286,52 +1324,9 @@
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [
-        1200,
-        160
+        4080,
+        560
       ]
-    },
-    {
-      "parameters": {
-        "errorMessage": "=Lead {{ $('Lead recebido').item.json.leadgen_id }} da Credaz não entrou no RD e foi guardado em leads_pendentes."
-      },
-      "id": "disparar-alerta",
-      "name": "Disparar alerta",
-      "type": "n8n-nodes-base.stopAndError",
-      "typeVersion": 1,
-      "position": [
-        1440,
-        160
-      ]
-    },
-    {
-      "parameters": {
-        "method": "POST",
-        "url": "=https://crm.rdstation.com/api/v1/deals/{{ $('Criar negociação no RD').item.json._id }}/deal_products",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpQueryAuth",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ product_id: $('Montar negociação').item.json.produtoId, amount: 1, price: 0 }) }}",
-        "options": {}
-      },
-      "id": "vincular-produto",
-      "name": "Vincular produto",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        1680,
-        -320
-      ],
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 3000,
-      "credentials": {
-        "httpQueryAuth": {
-          "id": "FJQikKfa2pFHXK6a",
-          "name": "Credaz · RD Station CRM"
-        }
-      },
-      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -346,11 +1341,11 @@
           "conditions": [
             {
               "id": "c1",
-              "leftValue": "={{ $('Montar negociação').item.json.produtoId }}",
-              "rightValue": "",
+              "leftValue": "={{ $('Contar tentativa').first().json.alertar }}",
+              "rightValue": true,
               "operator": {
-                "type": "string",
-                "operation": "notEmpty",
+                "type": "boolean",
+                "operation": "true",
                 "singleValue": true
               }
             }
@@ -358,62 +1353,42 @@
         },
         "options": {}
       },
-      "id": "tem-produto",
-      "name": "Tem produto?",
+      "id": "alertar",
+      "name": "Alertar?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1440,
-        -320
+        4320,
+        560
       ]
     },
     {
       "parameters": {
-        "method": "POST",
-        "url": "https://n8n.agencia24por7.com/webhook/credaz-rd-WQMJzJWbDcykuWO3qV8EU6E",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ event_name: 'deal_created_by_n8n', document: { id: $('Criar negociação no RD').item.json._id } }) }}",
-        "options": {}
+        "errorMessage": "=Lead {{ $('Lead recebido').first().json.leadgen_id }} da Credaz não entrou no RD ({{ $('Contar tentativa').first().json.tentativas }}ª tentativa: {{ $('Contar tentativa').first().json.motivo }}). {{ $('Contar tentativa').first().json.status === 'desistido' ? 'Desisti depois de 5 tentativas: crie a negociação à mão e marque a linha de leads_pendentes.' : 'Guardado em leads_pendentes; a conciliação de hora em hora tenta de novo.' }}"
       },
-      "id": "gerar-tarefa-inicial",
-      "name": "Gerar tarefa inicial",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
+      "id": "disparar-alerta",
+      "name": "Disparar alerta",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
       "position": [
-        1440,
-        -48
-      ],
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 3000,
-      "onError": "continueRegularOutput"
-    },
-    {
-      "parameters": {
-        "method": "POST",
-        "url": "https://n8n.agencia24por7.com/webhook/credaz-rd-conversoes-c41d9e7a2b",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ event_name: 'deal_created_by_n8n', document: { id: $('Criar negociação no RD').item.json._id } }) }}",
-        "options": {}
-      },
-      "id": "avisar-conversoes",
-      "name": "Avisar conversões",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        1440,
-        80
-      ],
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 3000,
-      "onError": "continueRegularOutput"
+        4560,
+        560
+      ]
     }
   ],
   "connections": {
     "Lead recebido": {
+      "main": [
+        [
+          {
+            "node": "Ver registros do lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ver registros do lead": {
       "main": [
         [
           {
@@ -428,7 +1403,69 @@
       "main": [
         [
           {
+            "node": "Reservar lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reservar lead": {
+      "main": [
+        [
+          {
+            "node": "Esperar a reserva assentar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Esperar a reserva assentar": {
+      "main": [
+        [
+          {
+            "node": "Ver reservas do lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ver reservas do lead": {
+      "main": [
+        [
+          {
+            "node": "Comparar reservas do lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Comparar reservas do lead": {
+      "main": [
+        [
+          {
+            "node": "Sou o primeiro a processar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sou o primeiro a processar?": {
+      "main": [
+        [
+          {
             "node": "Buscar lead na Meta",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Descartar reserva do lead",
             "type": "main",
             "index": 0
           }
@@ -446,7 +1483,7 @@
         ],
         [
           {
-            "node": "Guardar lead pendente",
+            "node": "Motivo da falha",
             "type": "main",
             "index": 0
           }
@@ -457,7 +1494,141 @@
       "main": [
         [
           {
+            "node": "RD · variantes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RD · variantes": {
+      "main": [
+        [
+          {
+            "node": "RD · buscar contato",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RD · buscar contato": {
+      "main": [
+        [
+          {
+            "node": "RD · contato",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RD · contato": {
+      "main": [
+        [
+          {
+            "node": "Já tem negociação aberta?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Motivo da falha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Já tem negociação aberta?": {
+      "main": [
+        [
+          {
+            "node": "Ler negociação aberta",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
             "node": "Criar negociação no RD",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler negociação aberta": {
+      "main": [
+        [
+          {
+            "node": "Montar complemento",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Motivo da falha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar complemento": {
+      "main": [
+        [
+          {
+            "node": "Atualizar negociação existente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Atualizar negociação existente": {
+      "main": [
+        [
+          {
+            "node": "Anotar novo formulário",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Motivo da falha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anotar novo formulário": {
+      "main": [
+        [
+          {
+            "node": "Registrar processado (negociação existente)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Motivo da falha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar processado (negociação existente)": {
+      "main": [
+        [
+          {
+            "node": "Resolver pendência (negociação existente)",
             "type": "main",
             "index": 0
           }
@@ -475,18 +1646,7 @@
         ],
         [
           {
-            "node": "Guardar lead pendente",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Guardar lead pendente": {
-      "main": [
-        [
-          {
-            "node": "Disparar alerta",
+            "node": "Motivo da falha",
             "type": "main",
             "index": 0
           }
@@ -497,17 +1657,65 @@
       "main": [
         [
           {
+            "node": "Resolver pendência",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolver pendência": {
+      "main": [
+        [
+          {
+            "node": "Tem contato existente?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tem contato existente?": {
+      "main": [
+        [
+          {
+            "node": "Vincular contato existente",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
             "node": "Tem produto?",
             "type": "main",
             "index": 0
-          },
+          }
+        ]
+      ]
+    },
+    "Vincular contato existente": {
+      "main": [
+        [
           {
-            "node": "Gerar tarefa inicial",
+            "node": "Tem produto?",
             "type": "main",
             "index": 0
-          },
+          }
+        ],
+        [
           {
-            "node": "Avisar conversões",
+            "node": "Falhou: vincular contato",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Falhou: vincular contato": {
+      "main": [
+        [
+          {
+            "node": "Tem produto?",
             "type": "main",
             "index": 0
           }
@@ -523,7 +1731,188 @@
             "index": 0
           }
         ],
-        []
+        [
+          {
+            "node": "Gerar tarefa inicial",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Vincular produto": {
+      "main": [
+        [
+          {
+            "node": "Gerar tarefa inicial",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Falhou: vincular produto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Falhou: vincular produto": {
+      "main": [
+        [
+          {
+            "node": "Gerar tarefa inicial",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gerar tarefa inicial": {
+      "main": [
+        [
+          {
+            "node": "Avisar conversões",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Falhou: tarefa inicial",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Falhou: tarefa inicial": {
+      "main": [
+        [
+          {
+            "node": "Avisar conversões",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Avisar conversões": {
+      "main": [
+        [
+          {
+            "node": "Juntar pendências",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Falhou: avisar conversões",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Falhou: avisar conversões": {
+      "main": [
+        [
+          {
+            "node": "Juntar pendências",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Juntar pendências": {
+      "main": [
+        [
+          {
+            "node": "Guardar pendência pós-criação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar pendência pós-criação": {
+      "main": [
+        [
+          {
+            "node": "Alertar pendência pós-criação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Motivo da falha": {
+      "main": [
+        [
+          {
+            "node": "Liberar reserva do lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Liberar reserva do lead": {
+      "main": [
+        [
+          {
+            "node": "Ver pendência do lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ver pendência do lead": {
+      "main": [
+        [
+          {
+            "node": "Contar tentativa",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Contar tentativa": {
+      "main": [
+        [
+          {
+            "node": "Guardar lead pendente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar lead pendente": {
+      "main": [
+        [
+          {
+            "node": "Alertar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alertar?": {
+      "main": [
+        [
+          {
+            "node": "Disparar alerta",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     }
   }
