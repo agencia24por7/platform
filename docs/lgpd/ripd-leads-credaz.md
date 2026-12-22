@@ -68,3 +68,11 @@ fim do contrato. Retenção no RD Station: definida pela Credaz.
 |---|---|---|
 | Encarregado da Credaz | [•] | [•] |
 | Encarregado da Agência | Filipe Jones | [•] |
+
+## Adendo de 22/12/2026: agente de atendimento (ADR 0100), revisão pendente
+
+Pelo agente de atendimento, este RIPD passa a cobrir um novo tratamento, que só pode ir para produção depois da versão 2 aprovada pela Credaz:
+- **Dados novos:** texto da conversa no WhatsApp, CPF, data de nascimento, RG, nome da mãe, estado civil, endereço, referências, conta bancária e fotos de documento e da conta de luz.
+- **Destinatários:** a Crefaz, instituição parceira que concede o crédito, e o fornecedor do modelo de linguagem (Google Gemini), com transferência internacional.
+- **Onde fica:** memória da conversa em `n8n_chat_histories`. Tabelas `credaz_*` com ids, URL de arquivo e estado da proposta. Mensagens e arquivos são apagados em 30 dias e eventos em 90; a retenção da memória da conversa ainda está a definir.
+- **A decidir pela Credaz:** base legal (procedimentos preliminares de contrato, art. 7º V), aviso ao titular na primeira mensagem e prazo de retenção da memória.
