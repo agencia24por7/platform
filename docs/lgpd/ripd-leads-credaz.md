@@ -1,17 +1,20 @@
-# RIPD — Relatório de impacto à proteção de dados: automação de leads da Credaz
+# RIPD — Relatório de impacto à proteção de dados: automação de leads e agente de atendimento da Credaz
 
-- Versão: 1 (rascunho) — 2026-11-20
+- Versão: 2 (para aprovação) — 2026-12-22. Substitui a versão 1 (rascunho, 2026-11-20).
 - Elaborado por: Agência 24/7 (operadora), para validação da Credaz (controladora)
 - Encarregado da operadora: Filipe Jones, contato@agencia24por7.com
 - Base: LGPD, art. 38; Guia de RIPD da ANPD
+- Escopo: a automação de leads (Meta → RD Station) e o agente de atendimento no WhatsApp (ADR 0100, ADR 0101, ADR 0102)
 
-> O RIPD é de responsabilidade da controladora (Credaz). Este rascunho descreve o tratamento que a Agência
-> executa, para a Credaz completar com a parte dela (base legal da coleta, uso do CRM, retenção no RD Station).
+> O RIPD é de responsabilidade da controladora (Credaz). Este documento descreve o tratamento que a Agência
+> executa, para a Credaz completar com a parte dela (base legal, uso do CRM, retenção no RD Station) e aprovar.
+> O agente só vai para produção depois desta versão aprovada.
 
 ## 1. Por que fazer este relatório
 
-O público dos anúncios é de crédito consignado, FGTS e benefícios sociais (ex.: Bolsa Família), o que indica
-titulares potencialmente vulneráveis e informação sobre situação financeira. A ANPD trata esse cenário como de
+O público dos anúncios é de crédito consignado, FGTS, crédito na conta de luz e benefícios sociais (ex.: Bolsa
+Família), o que indica titulares potencialmente vulneráveis e informação sobre situação financeira. Com o agente,
+a Agência passa a tratar também documentos de identificação, dados bancários e o resultado da análise de crédito. A ANPD trata esse cenário como de
 risco elevado (Resolução CD/ANPD nº 2/2022, art. 4º: uso de dados de grupos vulneráveis e tratamento em larga
 escala de dados que afetam interesses dos titulares).
 
@@ -27,9 +30,22 @@ escala de dados que afetam interesses dos titulares).
 | 6. Conversões | A cada mudança de etapa no RD, envia à Meta o evento com o ID do lead | ID do lead, evento, valor | Meta (API de Conversões) |
 | 7. Tarefas | Cria tarefas no RD conforme a etapa | ID da negociação | RD Station |
 | 8. Conciliação | De hora em hora, busca leads que não chegaram ao RD e reenvia | como na etapa 3 | em memória |
+| 9. Conversa | O lead fala com o agente no WhatsApp. O agente lê o histórico do número no RD antes de responder | texto da conversa, nome, telefone, negociações anteriores (situação, valor, motivo de perda) | Z-API, n8n, Google Gemini |
+| 10. Cadastro | O agente coleta os dados da proposta e os envia à Crefaz | CPF, data de nascimento, RG, nome da mãe, estado civil, profissão, endereço, referências, conta bancária, dados da conta de luz | Crefaz |
+| 11. Documentos | O lead manda fotos de documento e da conta de luz. O arquivo é baixado da Z-API no envio à Crefaz e não fica com a Agência | fotos de documento e da conta de luz | Z-API, Crefaz; só a URL no n8n |
+| 12. Análise e oferta | A Crefaz faz a pré-análise e devolve ofertas. O agente mostra as opções e registra o aceite do lead | resultado da pré-análise, limite, prazo, parcela, vencimento | Crefaz, n8n, RD Station (campos `CFZ - …`) |
+| 13. Auditoria | Cada mensagem, chamada à Crefaz, aceite e evento da financeira é registrado | conversa e chamadas, com CPF, documentos, contas, datas de nascimento e e-mails mascarados | schema `credaz` do Postgres do n8n |
+| 14. Atendimento humano | O lead pode pedir uma pessoa. O agente pausa e o time assume pelo RD | como na etapa 9 | RD Station |
 
-Volume estimado: [preencher pela Credaz: leads/mês]. Retenção na Agência: só IDs, excluídos em até 30 dias após o
-fim do contrato. Retenção no RD Station: definida pela Credaz.
+Volume estimado: [preencher pela Credaz: leads/mês e conversas/mês].
+
+Retenção na Agência:
+- automação de leads: só IDs, excluídos em até 30 dias após o fim do contrato;
+- texto original das mensagens do lead (`credaz.wa_mensagens`), das respostas enviadas (`credaz.wa_saidas`) e URL dos arquivos (`credaz.wa_midias`): 30 dias. O texto original serve para o agente ler a conversa e para conferir o aceite;
+- eventos da financeira (`credaz.cfz_*`): 90 dias;
+- auditoria (`credaz.auditoria`, só inclusão, encadeada por hash, dados mascarados): 5 anos, **provisório, a definir pela Credaz**.
+
+Retenção no RD Station: definida pela Credaz.
 
 ## 3. Necessidade e proporcionalidade
 
@@ -43,7 +59,19 @@ fim do contrato. Retenção no RD Station: definida pela Credaz.
   resultado de crédito ligado a um telefone pseudonimizado. **A Credaz decide** se mantém esses nomes e o
   evento de perda (ver plano de ação). Execuções com erro ficam salvas no n8n para diagnóstico (ADR 0092) e
   podem conter nome, telefone e e-mail do lead, inclusive nos backups.
-- **Transparência:** o formulário do anúncio deve linkar a política de privacidade da Credaz [confirmar].
+- **Base legal do agente (a confirmar pela Credaz):** procedimentos preliminares a contrato a pedido do titular
+  (art. 7º, V) para a simulação e a proposta; cumprimento de obrigação legal ou regulatória (art. 7º, II) para a
+  auditoria; dados de documento tratados para prevenção à fraude e segurança do titular (art. 11, II, g, se houver
+  biometria ou dado sensível nas fotos).
+- **Minimização no agente:** o modelo de linguagem recebe só a conversa e o contexto do RD necessários para
+  responder. A auditoria guarda os dados de identificação mascarados. O texto original é apagado em 30 dias.
+  As fotos não são guardadas pela Agência.
+- **Decisão de crédito:** quem decide é a Crefaz. O agente não aprova nem nega crédito: só repassa o resultado,
+  e as travas no código impedem oferta sem pré-análise aprovada. O lead pode pedir uma pessoa a qualquer momento
+  (art. 20: revisão de decisão automatizada fica com a Credaz e a Crefaz).
+- **Transparência:** o formulário do anúncio deve linkar a política de privacidade da Credaz [confirmar]. Na
+  primeira resposta, o agente avisa por código que é assistente virtual, para que servem os dados e que dá para
+  falar com uma pessoa. Texto final do aviso: [confirmar pela Credaz].
 
 ## 4. Riscos e medidas
 
@@ -58,6 +86,13 @@ fim do contrato. Retenção no RD Station: definida pela Credaz.
 | Retenção excessiva no CRM | Média | Médio | Fora da Agência | **Avaliar pela Credaz** |
 | Transferência internacional | Certa | Baixo | Cláusulas-padrão dos fornecedores (Google, Meta) | Baixo |
 | Falha da automação perdendo leads | Média | Médio | Conciliação horária e alerta de falha por e-mail | Baixo |
+| Vazamento da conversa ou de documentos | Baixa | Alto | Auditoria mascarada; texto original por 30 dias; fotos não guardadas; banco só na VM, sem acesso público | Baixo |
+| Contratação sem o aceite do lead | Baixa | Alto | Aceite conferido em código contra o texto realmente enviado; registro do aceite na auditoria | Baixo |
+| Agente prometendo crédito ou induzido por mensagem maliciosa | Média | Alto | Mensagem do lead delimitada; oferta só com pré-análise aprovada; situação relida na Crefaz antes de escrever | Baixo |
+| Proposta em nome de outra pessoa (fraude de identidade) | Média | Alto | Titularidade e nome completo exigidos; conta bancária no nome do lead; validação dos documentos pela Crefaz | Médio |
+| Dados da conversa no fornecedor do modelo (Google Gemini) | Certa | Médio | Só a conversa e o contexto necessários; uso para treino a confirmar nos termos do fornecedor (plano de ação, item 9); cláusulas-padrão | **Avaliar pela Credaz** |
+| Resultado de crédito no RD Station | Certa | Médio | Campos `CFZ - …` só no card da negociação; acesso definido pela Credaz | **Avaliar pela Credaz** |
+| Retenção excessiva da auditoria | Média | Médio | Prazo provisório de 5 anos; dados mascarados | **Definir pela Credaz** |
 
 ## 5. Plano de ação
 
@@ -69,26 +104,16 @@ fim do contrato. Retenção no RD Station: definida pela Credaz.
 6. Credaz: decidir se os eventos "Aprovado" e "Perdido" continuam com esses nomes ou passam a nomes neutros
    (por exemplo, `Etapa3`). Também decidir se o evento de perda por "crédito não aprovado" continua sendo enviado.
    A mudança exige ajustar as conversões personalizadas no Gerenciador de Anúncios.
+7. Credaz: confirmar a base legal do agente, o prazo de retenção da auditoria e quem pode consultá-la.
+8. Credaz: aprovar o texto do aviso enviado na primeira resposta.
+9. Agência: confirmar nos termos do Google que os dados enviados ao Gemini não são usados para treino.
+10. Incluir a Crefaz e a Z-API no acordo de tratamento de dados ou confirmar que os contratos delas cobrem o tratamento.
 
 ## 6. Aprovação
+
+Versão 2 pendente de aprovação.
 
 | Papel | Nome | Data |
 |---|---|---|
 | Encarregado da Credaz | [•] | [•] |
 | Encarregado da Agência | Filipe Jones | [•] |
-
-## Adendo de 22/12/2026: agente de atendimento (ADR 0100), revisão pendente
-
-Pelo agente de atendimento, este RIPD passa a cobrir um novo tratamento, que só pode ir para produção depois da versão 2 aprovada pela Credaz:
-- **Dados novos:** texto da conversa no WhatsApp, CPF, data de nascimento, RG, nome da mãe, estado civil, endereço, referências, conta bancária e fotos de documento e da conta de luz.
-- **Destinatários:** a Crefaz, instituição parceira que concede o crédito, e o fornecedor do modelo de linguagem (Google Gemini), com transferência internacional.
-- **Onde fica (ADR 0102):** schema `credaz` do Postgres do n8n.
-  - A conversa completa, as chamadas à financeira e o aceite das ofertas ficam em `credaz.auditoria`, só de inclusão e encadeada por hash, por 5 anos (provisório). Ali, documentos, contas, CPF, datas de nascimento e e-mails ficam mascarados.
-  - O texto original das mensagens do lead fica em `credaz.wa_mensagens`, e o das respostas enviadas em `credaz.wa_saidas`, os dois por 30 dias, para o agente ler a conversa e para conferir o aceite. A antiga `n8n_chat_histories` é apagada para a Credaz.
-  - Ids, URL de arquivo e estado da proposta ficam nas tabelas `credaz.wa_*` e `credaz.cfz_*`. Mensagens e arquivos são apagados em 30 dias e eventos em 90.
-- **Aviso ao titular:** enviado por código na primeira resposta. Diz que é assistente virtual, para que servem os dados (LGPD) e que dá para falar com uma pessoa.
-- **A decidir pela Credaz:**
-  - base legal (procedimentos preliminares de contrato, art. 7º V, e cumprimento de obrigação regulatória para a auditoria);
-  - prazo de retenção da auditoria;
-  - quem pode consultá-la;
-  - texto final do aviso.
