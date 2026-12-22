@@ -201,7 +201,7 @@
       },
       "credentials": {
         "httpCustomAuth": {
-          "id": "a-definir-cfz",
+          "id": "dR6n4AEydW18JFcm",
           "name": "Credaz · CFZ · login"
         }
       },
@@ -855,7 +855,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "https://api.omni.z-api.io/v1/channels/a-definir-canal/messages",
+        "url": "https://api.omni.z-api.io/v1/channels/4728c0f1-f712-414e-a7c7-2bf3489dc29c/messages",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
