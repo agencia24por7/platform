@@ -667,9 +667,9 @@ const PROMESSAS = [
 ];
 const NUMERAL = '(?:um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|catorze|quatorze|quinze|dezesseis|dezasseis|dezessete|dezassete|dezoito|dezenove|dezanove|vinte|trinta|quarenta|cinquenta|cincoenta|sessenta|setenta|oitenta|noventa|cem|cento|duzent[oa]s|trezent[oa]s|quatrocent[oa]s|quinhent[oa]s|seiscent[oa]s|setecent[oa]s|oitocent[oa]s|novecent[oa]s|mil)';
 const POR_EXTENSO = [
-  new RegExp('\\b' + NUMERAL + '(?:\\s+(?:e\\s+)?' + NUMERAL + ')*\\s+(?:mil|reais|real)\\b'),
-  new RegExp('\\bmil\\s+e\\s+' + NUMERAL + '\\b'),
-  new RegExp('\\b(?:limite|valor|parcelas?)\\s+de\\s+' + NUMERAL + '\\b'),
+  /\b(cem|cento|duzent[oa]s|trezent[oa]s|quatrocent[oa]s|quinhent[oa]s|seiscent[oa]s|setecent[oa]s|oitocent[oa]s|novecent[oa]s|mil|milhao|milhoes)\b/,
+  new RegExp('\\b' + NUMERAL + '(?:\\s+(?:e\\s+)?' + NUMERAL + ')*\\s+(?:reais|real|contos?|pila)\\b'),
+  new RegExp('\\b(?:limite|valor|parcelas?|taxa)\\b(?:\\s+[^\\s.!?,;]+){0,3}?\\s+' + NUMERAL + '\\b'),
 ];
 const NEGACAO = /\bnao\s+(?:(?:foi|esta|esteve|ainda|ha|tem|temos|ficou|saiu)\s+){0,3}(?:pre-?)?(?:aprovad[oa]s?|aprovou|liberad[oa]s?|depositad[oa]s?)\b/g;
 const PRE_APROVADA = /\bpre-?analise\s+(?:ja\s+)?(?:foi|esta|saiu|ficou)\s+aprovada\b/g;
@@ -693,20 +693,37 @@ function numerosDoLead(texto) {
   for (const m of t.matchAll(/\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?/g)) achados.push(numeroBr(m[0]));
   return new Set(achados.filter((v) => Number.isFinite(v) && v > 0).map(centavos));
 }
+const NUMERO = '(\\d{1,3}(?:\\.\\d{3})+(?:,\\d{1,2})?|\\d+(?:,\\d{1,2})?)';
+const MULTIPLICADOR = '(?:\\s*(mil|k|milhao|milhoes)\\b)?';
+const MONETARIOS = [
+  new RegExp('r\\$\\s*' + NUMERO + MULTIPLICADOR, 'g'),
+  new RegExp('\\b\\d{1,3}\\s*(?:x|vezes|parcelas?)\\s*(?:de|por)\\s*(?:r\\$\\s*)?' + NUMERO + MULTIPLICADOR, 'g'),
+  new RegExp(NUMERO + '\\s*(mil|k|milhao|milhoes)\\b', 'g'),
+  new RegExp(NUMERO + '()\\s*(?:reais|real)\\b', 'g'),
+];
+const fator = (m) => (m === 'milhao' || m === 'milhoes' ? 1000000 : m ? 1000 : 1);
 function numerosCitados(frase) {
-  const limpo = frase
+  let s = frase.replace(/(\d)[\s\u00a0\u202f]+(?=\d{3}(?!\d))/g, '$1');
+  const achados = [];
+  for (const re of MONETARIOS) {
+    for (const m of s.matchAll(re)) achados.push({ valor: numeroBr(m[1]) * fator(m[2]), pequeno: false, dinheiro: true });
+    s = s.replace(re, ' § ');
+  }
+  s = s
     .replace(/\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/g, ' ')
     .replace(/\b\d{1,2}(?::\d{2}|h\d{0,2})\b/g, ' ')
     .replace(/\d+(?:[.,]\d+)?\s*%/g, ' ')
-    .replace(/\b\d+\s*(?:x|vezes|parcelas?|meses|mes|dias?|anos?)\b/g, ' ')
+    .replace(/(?<![\d.,])\b\d{1,2}\s*(?:x|vezes|parcelas?|meses|mes|dias?|anos?)\b/g, ' ')
     .replace(/\bdia\s+\d{1,2}\b/g, ' ')
     .replace(/\b\d+\s*[ªº°]/g, ' ')
     .replace(/^\s*\d{1,2}[).]\s/g, ' ');
-  const achados = [];
-  for (const m of limpo.matchAll(/(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)(\s*mil\b)?/g)) {
-    const valor = numeroBr(m[1]) * (m[2] ? 1000 : 1);
-    const pequeno = !m[2] && /^\d+$/.test(m[1]) && valor <= 31;
-    achados.push({ valor, pequeno });
+  for (const m of s.matchAll(new RegExp('(?<![\\d§])' + NUMERO, 'g'))) {
+    const antes = s.slice(Math.max(0, m.index - 20), m.index);
+    const depois = s.slice(m.index + m[0].length, m.index + m[0].length + 12);
+    const contexto = /(parcel|taxa|limit|valor|pegar|emprest|credito|saldo|\bpor|\bate)\W*$/.test(antes) || /^\s*(por mes|ao mes|\/mes|mensa)/.test(depois);
+    const valor = numeroBr(m[1]);
+    const pequeno = /^\d+$/.test(m[1]) && !/^0\d/.test(m[1]) && valor <= 31 && !contexto;
+    achados.push({ valor, pequeno, dinheiro: contexto });
   }
   return achados;
 }
@@ -744,7 +761,7 @@ const estagio = motivo ? 'chamar_humano' : ['conversando', 'aguardando_financeir
 const bloqueio = motivo ? { motivo, original: resposta } : null;
 let partes = motivo ? [@@BLOQUEADA@@] : (resposta || 'Só um instante, já te respondo.').split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
 if (partes.length > 3) partes = [partes[0], partes[1], partes.slice(2).join('\n\n')];
-if (!motivo && /r\$\s*\d/.test(semAcento(resposta))) partes = [...partes, @@AVISO_OFERTA@@];
+if (!motivo && numerosCitados(semAcento(resposta)).some((n) => n.dinheiro || !n.pequeno)) partes = [...partes, @@AVISO_OFERTA@@];
 if (ctx.primeiroContato) partes = [@@AVISO@@, ...partes];
 return partes.map((parte) => ({ json: { telefone: ctx.telefone, nome: ctx.nome, dealId: ctx.dealId, estagio, humano: estagio === 'chamar_humano', aviso: ctx.primeiroContato === true, bloqueio, resposta: parte } }));""".replace('@@AVISO@@', json.dumps(AVISO_INICIAL, ensure_ascii=False)).replace('@@BLOQUEADA@@', json.dumps(RESPOSTA_BLOQUEADA, ensure_ascii=False)).replace('@@AVISO_OFERTA@@', json.dumps(AVISO_OFERTA, ensure_ascii=False))
 

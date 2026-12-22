@@ -117,8 +117,10 @@ agente`, porque as ferramentas mudam o estado durante a resposta) e bloqueia a m
   não foi liberado"): "Não se preocupe, seu crédito foi aprovado" é bloqueada;
 - tem número que não está explicado. A conferência falha fechada: tirando datas, horas, percentuais, prazos ("12x",
   "12 parcelas", "30 dias"), ordinais, "dia N" e contagens até 31 sem centavos, todo número da resposta, com ou sem
-  "R$", precisa ser valor da Crefaz (limite, simulação, oferta escolhida). Valor por extenso ("mil e oitocentos
-  reais", "parcela de cem") é sempre bloqueado. Um número que o lead escreveu só passa numa frase que é exatamente um
+  "R$", precisa ser valor da Crefaz (limite, simulação, oferta escolhida). Os valores em dinheiro ("R$", "reais",
+  "mil", "k", "milhão", "Nx de V", milhar separado por espaço) são lidos antes de qualquer outra coisa e nunca contam
+  como contagem pequena; um número perto de "parcela", "limite", "valor", "taxa" ou "por mês" também não. Centena e
+  "mil" por extenso bloqueiam em qualquer lugar, e número por extenso perto de limite, valor, parcela ou taxa também. Um número que o lead escreveu só passa numa frase que é exatamente um
   eco ("vou simular R$ X pra você", "você pediu R$ X, certo"), com o limite da Crefaz já conhecido e o valor abaixo
   dele.
 
