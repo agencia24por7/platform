@@ -1617,11 +1617,16 @@ function erroDaFinanceira(c, estado) {
   if (!c || Number(c.statusCode || 0) < 400) return null;
   const b = c.body;
   if (!b || typeof b !== 'object') return b ? 'resposta sem JSON' : null;
-  const partes = [...(Array.isArray(b.errors) ? b.errors : b.errors && typeof b.errors === 'object' ? Object.entries(b.errors).map(([k, v]) => k + ': ' + [].concat(v).join(', ')) : []), b.title, b.detail, b.message].filter(Boolean);
-  const sigilosos = [...Object.entries(e).filter(([k]) => !ABERTOS.includes(k) && !['acao'].includes(k)).map(([, v]) => v), estado && estado.nome]
+  const lista = (v) => (Array.isArray(v) ? v : v && typeof v === 'object' ? Object.entries(v).map(([k, x]) => k + ': ' + [].concat(x).join(', ')) : v ? [v] : []);
+  const partes = ['errors', 'erros', 'erro', 'title', 'detail', 'message', 'mensagem', 'mensagens'].flatMap((k) => lista(b[k])).filter((x) => x != null && x !== '').map((x) => (typeof x === 'object' ? '[objeto]' : String(x)));
+  const tipo = (v) => (v === null ? 'null' : Array.isArray(v) ? 'lista' : typeof v);
+  let texto = partes.length ? partes.join(' | ') : 'formato desconhecido: ' + Object.entries(b).map(([k, v]) => k + '=' + tipo(v)).join(', ');
+  const ACENTOS = { a: '[aáàâãä]', e: '[eéèêë]', i: '[iíìîï]', o: '[oóòôõö]', u: '[uúùûü]', c: '[cç]', n: '[nñ]' };
+  const padrao = (v) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().split(/\s+/)
+    .map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[aeiouncç]/g, (l) => ACENTOS[l] || l)).join('\\s+');
+  const sigilosos = [...Object.entries(e).filter(([k]) => !ABERTOS.includes(k) && k !== 'acao').map(([, v]) => v), estado && estado.nome]
     .map((v) => String(v == null ? '' : v).trim()).filter((v) => v.length >= 3).sort((x, y) => y.length - x.length);
-  let texto = partes.length ? partes.map(String).join(' | ') : JSON.stringify(b);
-  for (const v of sigilosos) texto = texto.split(v).join('***');
+  for (const v of sigilosos) texto = texto.replace(new RegExp(padrao(v), 'gi'), '***');
   return mascararTexto(texto).slice(0, 500) || null;
 }
 const conteudo = { acao: e.acao, pedido, chamou_financeira: Boolean(chamada), http: chamada ? Number(chamada.statusCode || 0) : null, metodo: p.metodo || '', caminho: p.caminho || '',
