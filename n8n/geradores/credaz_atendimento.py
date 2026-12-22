@@ -125,12 +125,12 @@ const alinharComCrm = (estado, campos) => {
   const valorCrm = numeroCrm((campos || {})['Valor']);
   const igual = (a, b) => Math.abs(Number(a) - Number(b)) <= 0.009;
   if (!Number.isNaN(valorCrm)) delete est.bloqueio;
-  if (est.sel && Number.isNaN(valorCrm)) {
+  if (Number.isNaN(valorCrm)) {
     est.bloqueio = 'valor-ilegivel';
-    est.sel = { ...est.sel, ok: false };
+    if (est.sel) est.sel = { ...est.sel, ok: false };
     delete est.sim;
     est.fin = false;
-    voltar = true;
+    voltar = Boolean(est.sel);
     avisos.push('O campo Valor do CRM está ilegível. Não siga com a oferta: use chamar_humano.');
   } else if (est.sel && valorCrm > 0 && !igual(valorCrm, est.sel.v) && !(est.vEscrito !== undefined && igual(valorCrm, est.vEscrito) && igual(est.vEscrito, est.sel.v))) {
     est.sel = { ...est.sel, v: valorCrm, ok: false };

@@ -425,3 +425,11 @@ test('pausa de 24 h: releitura com erro não grava no card, e o sucesso atualiza
   assert.equal(a.connections['Releu a negociação?'].main[1][0].node, 'Pausar para o time')
   assert.equal(a.connections['Pausou no CRM?'].main[0][0].node, 'Copiar pausa de 24h')
 })
+
+test('valor ilegível sem oferta selecionada também bloqueia a simulação', () => {
+  const deal = { ...DEAL, deal_custom_fields: [campo('Valor', 'mil e oitocentos')] }
+  const r = contexto({ deal, estado: { ...BASE } })
+  assert.equal(r.estado.bloqueio, 'valor-ilegivel')
+  const p = planejar('simular_oferta', { valor: '1800', unidade_consumidora: '123', data_leitura: '01/12/2026' }, r.estado)
+  assert.equal(p.ok, false)
+})
