@@ -1249,7 +1249,7 @@
       ],
       "parameters": {
         "operation": "executeQuery",
-        "query": "insert into credaz.cache (chave, valor, expira) select 'hist:' || $1, $2::jsonb, now() + interval '12 hours' where $2 <> '' on conflict (chave) do update set valor = excluded.valor, expira = excluded.expira",
+        "query": "insert into credaz.cache (chave, valor, expira) select 'hist:' || $1, nullif($2, '')::jsonb, now() + interval '12 hours' where $2 <> '' on conflict (chave) do update set valor = excluded.valor, expira = excluded.expira",
         "options": {
           "queryReplacement": "={{ [$(\"Contexto\").first().json.telefone, $(\"Contexto\").first().json.historicoResumo || \"\"] }}"
         }
@@ -1273,7 +1273,7 @@
       ],
       "parameters": {
         "operation": "executeQuery",
-        "query": "insert into credaz.wa_pausa_crm (telefone, ate) select $1, case when $2 = '' then null else to_timestamp($2::bigint / 1000.0) end where $3 = 'true' on conflict (telefone) do update set ate = excluded.ate, atualizado_em = now()",
+        "query": "insert into credaz.wa_pausa_crm (telefone, ate) select $1, to_timestamp(nullif($2, '')::bigint / 1000.0) where $3 = 'true' on conflict (telefone) do update set ate = excluded.ate, atualizado_em = now()",
         "options": {
           "queryReplacement": "={{ [$(\"Contexto\").first().json.telefone, $(\"Contexto\").first().json.copiaNova || \"\", String($(\"Contexto\").first().json.copiaNova !== null)] }}"
         }
