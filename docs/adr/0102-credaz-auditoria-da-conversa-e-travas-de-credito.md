@@ -103,3 +103,38 @@ Uma revisão completa dos 8 fluxos da Credaz foi conferida contra a documentaç�
 - O atendimento passa a ter um registro completo e verificável por telefone, negociação e proposta.
 - As regras de crédito não dependem mais de o modelo obedecer ao prompt.
 - O fluxo do atendimento passa de 68 para 85 nós, o das ferramentas de 44 para 61 e o do retorno de 38 para 53.
+
+## Adendo: trava de promessa na saída do agente (22/12/2026)
+
+O prompt pede ao agente que não prometa crédito, mas instrução ao modelo não é garantia. Por isso toda resposta passa,
+antes do envio, pelo nó `Preparar resposta`, que relê o estado da proposta em `credaz.cfz_estado` (nó `Estado após o
+agente`, porque as ferramentas mudam o estado durante a resposta) e bloqueia a mensagem quando ela:
+
+- promete crédito: "garantido", "100%", "aprovação certa", "com certeza vai aprovar", "sem consulta", "liberado",
+  "depositado", "cai na conta";
+- diz "aprovado" ou "pré-aprovado" sem a pré-análise aprovada pela Crefaz. Só passa "pré-análise foi/está/saiu
+  aprovada", e só com `pre === true`. A negação só é aceita quando governa o verbo direto ("não foi aprovada", "ainda
+  não foi liberado"): "Não se preocupe, seu crédito foi aprovado" é bloqueada;
+- tem número que não está explicado. A conferência falha fechada: tirando datas, horas, percentuais, prazos ("12x",
+  "12 parcelas", "30 dias"), ordinais, "dia N" e contagens até 31 sem centavos, todo número da resposta, com ou sem
+  "R$", precisa ser valor da Crefaz (limite, simulação, oferta escolhida). Os valores em dinheiro ("R$", "reais",
+  "mil", "k", "milhão", "Nx de V", milhar separado por espaço) são lidos antes de qualquer outra coisa e nunca contam
+  como contagem pequena; um número perto de "parcela", "limite", "valor", "taxa" ou "por mês" também não. Centena e
+  "mil" por extenso bloqueiam em qualquer lugar, e número por extenso perto de limite, valor, parcela ou taxa também. Um número que o lead escreveu só passa numa frase que é exatamente um
+  eco ("vou simular R$ X pra você", "você pediu R$ X, certo"), com o limite da Crefaz já conhecido e o valor abaixo
+  dele.
+
+- tranquiliza sobre o resultado: "vai dar certo", "fica tranquila que o crédito sai", "não se preocupe com a
+  análise", "é só aguardar o dinheiro".
+
+O agente também não se apresenta como quem decide. O prompt diz que ele não é responsável pela oferta nem pela
+aprovação, o aviso inicial (enviado por código) diz que quem analisa, aprova e define as condições é a Crefaz, e
+toda mensagem com valor em reais ganha, por código, uma última parte fixa: quem decide é a Crefaz e os valores não
+garantem a aprovação.
+
+Bloqueada, a mensagem não sai: o lead recebe um texto fixo dizendo que uma pessoa do time vai continuar, o estágio vira
+`chamar_humano` (tarefa e pausa de 24 h) e a auditoria guarda o motivo e a resposta original mascarada.
+
+A trava erra para o lado seguro: uma frase legítima que caia num padrão também vai para o time. A frequência desses
+bloqueios é conferida na homologação e no começo da produção. Avisos de aprovação e de liberação ao lead saem só do
+`Credaz · CFZ · Retorno da financeira`, por código, a partir da situação lida na Crefaz.
