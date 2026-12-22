@@ -11,7 +11,7 @@ const ARQUIVOS = { atendimento: 'atendimento-whatsapp.json', ferramentas: 'cfz-f
 
 function gerar() {
   const pasta = mkdtempSync(join(tmpdir(), 'credaz-'))
-  execFileSync('python3', ['-I', join(raiz, 'n8n/geradores/credaz_atendimento.py'), pasta, 'CANAL', 'a-definir-entrada', 'a-definir-cfz', 'homologacao', 'Sergio Gabriel', '81994017872'], { cwd: raiz })
+  execFileSync('python3', ['-I', join(raiz, 'n8n/geradores/credaz_atendimento.py'), pasta, 'CANAL', 'a-definir-omni', 'a-definir-entrada', 'a-definir-cfz', 'homologacao', 'Sergio Gabriel', '81994017872'], { cwd: raiz })
   const fluxos = Object.fromEntries(Object.entries(ARQUIVOS).map(([k, arquivo]) => [k, JSON.parse(readFileSync(join(pasta, arquivo), 'utf8'))]))
   rmSync(pasta, { recursive: true })
   return fluxos

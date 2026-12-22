@@ -6893,7 +6893,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "https://api.omni.z-api.io/v1/channels/4728c0f1-f712-414e-a7c7-2bf3489dc29c/messages",
+        "url": "https://api.omni.z-api.io/v1/channels/01A29F049C8E7F56B4703F5A1ADC0A09/messages",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
@@ -6910,8 +6910,8 @@
       },
       "credentials": {
         "httpHeaderAuth": {
-          "id": "3DXiwmqVhs45M0rx",
-          "name": "24/7 · Z-API Omni"
+          "id": "b62kdqFnQFDoEiqc",
+          "name": "Credaz · Z-API Omni"
         }
       },
       "retryOnFail": true,

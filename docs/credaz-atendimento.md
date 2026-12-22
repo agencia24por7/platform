@@ -69,10 +69,10 @@ Antes de responder, o agente confere todos os contatos do RD com aquele WhatsApp
 3. **n8n, credenciais:**
    - `Credaz · CFZ · login`, do tipo Custom Auth, com o JSON `{"body": {"usuario": {"login": "…", "senha": "…", "apiKey": "…"}}}`.
    - `Credaz · Atendimento · entrada do webhook`, do tipo Header Auth, nome `X-API-Key` e um valor aleatório longo.
-4. **Z-API Omni:** criar o canal do número (81) 99401-7872 e anotar o `canalId`. Cadastrar o webhook de mensagens recebidas para `https://n8n.agencia24por7.com/webhook/credaz-omni-entrada-9d2c4a7e1b36`, com o header `X-API-Key`. Ativar o envio das mensagens enviadas pelo próprio número, que é o que faz `#pausar` e `#bot` funcionarem.
+4. **Z-API Omni** (feito em 22/12/2026, no workspace próprio da Credaz): canal `Credaz`, WhatsApp Web do número (81) 9145-1419, `canalId` `01A29F049C8E7F56B4703F5A1ADC0A09`. O webhook da conta aponta para `https://n8n.agencia24por7.com/webhook/credaz-omni-entrada-9d2c4a7e1b36`, com o header `X-API-Key` e todos os eventos, inclusive as mensagens enviadas pelo próprio número, que é o que faz `#pausar` e `#bot` funcionarem. O envio usa a credencial `Credaz · Z-API Omni` (Header Auth, nome `Authorization`, valor `Bearer <chave de API do workspace>`, uma chave só com a permissão `messages:send`; o token do canal é recusado pela API com 401), separada da `24/7 · Z-API Omni` do SDR. O canal está em teste até 24/12/2026: assinar antes disso.
 5. **Regerar** com os ids reais, primeiro em homologação:
    ```
-   python3 -I n8n/geradores/credaz_atendimento.py n8n/workflows/clientes/credaz <canalId> <idCredEntrada> <idCredCfz> homologacao "Sergio Gabriel" 81994017872
+   python3 -I n8n/geradores/credaz_atendimento.py n8n/workflows/clientes/credaz <canalId> <idCredOmni> <idCredEntrada> <idCredCfz> homologacao "Sergio Gabriel" 81994017872
    ```
 6. **Importar uma vez** os 3 JSONs no n8n, inativos e com os ids do manifesto (`CredazAtendWa0001`, `CredazCfzFerram01`, `CredazCfzRetorn01`). Os JSONs do repositório não têm o campo `id`: injete o id do manifesto em cada arquivo antes do `n8n import:workflow`. Sem isso, o n8n cria uma cópia com id aleatório, e o deploy recusa com "não existe workflow com o id". Depois disso, o deploy aplica as mudanças (ADR 0053).
 7. **Testar em homologação** com um negócio "Teste…" do começo ao fim. Na mesma rodada, validar os pontos em aberto do ADR 0100.
