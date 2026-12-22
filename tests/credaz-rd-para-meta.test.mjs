@@ -72,19 +72,20 @@ test('só a execução com a reserva mais antiga envia; a concorrente e o reenvi
 const LUZ = { id: '6afe1e2214058c001fa1b07c', nome: 'Crédito na conta de energia (Celpe)' };
 const CARTAO = { id: '6afe1e378558d70022a630d7', nome: 'Empréstimo no cartão de crédito' };
 
-function montarVenda({ liberado = null, valor = null, produto = null, vinculados = [] }) {
+function montarVenda({ liberado = null, valor = null, produto = null, vinculados = [], fechada = new Date(Date.now() - 2 * 86400000).toISOString(), leadId = null }) {
   const negociacao = {
     id: '6b1c00000000000000000001',
     name: 'Cliente',
     win: true,
-    closed_at: '2026-12-14T12:03:00-03:00',
+    closed_at: fechada,
     deal_stage: { name: 'Aprovado' },
     deal_source: { _id: '6afe1e7f7d2654001dbc1dc1' },
     deal_products: vinculados.map((id) => ({ product_id: id })),
     deal_custom_fields: [
       { custom_field_id: '6afe225670678a001d492675', value: liberado },
       { custom_field_id: '6b0e135c8b0bd0001f99d933', value: valor },
-      { custom_field_id: '6b0e13444cba98001f6f0ffd', value: produto }
+      { custom_field_id: '6b0e13444cba98001f6f0ffd', value: produto },
+      ...(leadId ? [{ custom_field_id: '6afe21ef2fbf58001fcfc746', value: leadId }] : [])
     ]
   };
   const preparo = { dealId: negociacao.id, telefone: '5581999990000', ph: 'a', externo: 'b' };
@@ -111,6 +112,37 @@ test('a venda sem nenhum valor continua sem envio e a venda sem produto sai com 
 });
 
 test('toda opção com comissão do campo "Produto" do RD é reconhecida pelo nome', () => {
-  const esperado = { 'Antecipação FGTS': 200, 'Consignado CLT': 30, 'Consignado INSS': 75, [LUZ.nome]: 95, 'Empréstimo Bolsa Família': 100, [CARTAO.nome]: 30, 'Empréstimo pessoal': 0 };
+  const esperado = { 'Antecipação FGTS': 200, 'Consignado CLT': 30, 'Consignado INSS': 75, [LUZ.nome]: 95, 'Empréstimo Bolsa Família': 100, [CARTAO.nome]: 30 };
   for (const [nome, valor] of Object.entries(esperado)) assert.equal(valorEnviado({ valor: '1000', produto: [nome] }), valor, nome);
+});
+
+const PESSOAL = { id: '6afe1e2c60a6350021d87d54', nome: 'Empréstimo pessoal' };
+
+test('empréstimo pessoal, sem comissão definida, não é enviado com valor zero: vira venda_sem_comissao e alerta', () => {
+  for (const venda of [{ valor: '1000', produto: [PESSOAL.nome] }, { liberado: '1000', vinculados: [PESSOAL.id] }]) {
+    const saida = montarVenda(venda);
+    assert.deepEqual([saida.enviar, saida.motivo, saida.chave], [false, 'venda_sem_comissao', '6b1c00000000000000000001:Purchase']);
+  }
+  assert.equal(valorEnviado({ valor: '1000', produto: [PESSOAL.nome, LUZ.nome] }), 95);
+  assert.deepEqual(fluxo.connections['Enviar?'].main[1].map((l) => l.node), ['Venda não enviada?']);
+  assert.deepEqual(proximo('Venda não enviada?'), ['Alertar venda não enviada']);
+  assert.equal(no('Alertar venda não enviada').type, 'n8n-nodes-base.stopAndError');
+  const condicao = no('Venda não enviada?').parameters.conditions.conditions[0].leftValue.slice(4, -3);
+  const alerta = (motivo) => new Function('$json', `return ${condicao};`)({ motivo });
+  assert.deepEqual(['venda_sem_comissao', 'venda_sem_valor_liberado', 'valor_liberado_suspeito', 'etapa_sem_evento', 'perda_antiga'].map(alerta), [true, true, true, false, false]);
+});
+
+test('Purchase fechado há mais de 7 dias sai com event_time de agora; o recente mantém a data do fechamento', () => {
+  const antigo = montarVenda({ valor: '1000', produto: [LUZ.nome], fechada: new Date(Date.now() - 9 * 86400000).toISOString() }).body.data[0];
+  assert.ok(Math.abs(antigo.event_time - Math.floor(Date.now() / 1000)) < 5);
+  assert.equal(antigo.custom_data.value, 95);
+  assert.equal(antigo.event_name, 'Purchase');
+  const fechada = new Date(Date.now() - 2 * 86400000);
+  assert.equal(montarVenda({ valor: '1000', produto: [LUZ.nome], fechada: fechada.toISOString() }).body.data[0].event_time, Math.floor(fechada.getTime() / 1000));
+});
+
+test('o lead_id vai como texto, sem perder dígitos em IDs grandes', () => {
+  const evento = montarVenda({ valor: '1000', produto: [LUZ.nome], leadId: '1234567890123456789' }).body.data[0];
+  assert.equal(evento.user_data.lead_id, '1234567890123456789');
+  assert.doesNotMatch(no('Montar evento da Meta').parameters.jsCode, /Number\(leadId\)/);
 });

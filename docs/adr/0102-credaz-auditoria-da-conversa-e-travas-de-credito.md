@@ -1,0 +1,92 @@
+---
+status: proposed
+date: 2026-12-22
+---
+# ADR-0102: Auditoria da conversa no schema `credaz` e travas de crédito no código
+
+## Contexto
+
+Uma revisão completa dos 8 fluxos da Credaz foi conferida contra a documentação da API Parceiro V2 da Crefaz (66 páginas). Ela encontrou três grupos de problemas:
+
+1. **Não havia registro de auditoria.**
+   - Execuções com sucesso não ficam salvas (`saveDataSuccessExecution: none`).
+   - A memória do agente (`n8n_chat_histories`) pode ser alterada, guardava blocos de contexto inteiros, misturava pessoas que usam o mesmo número e nunca era apagada.
+   - Não havia prova do "sim" do lead à oferta.
+2. **Regras de crédito existiam só no prompt:**
+   - situação da proposta em que cada ação é permitida;
+   - nome do proponente;
+   - titularidade da conta de luz e da conta bancária;
+   - pré-aprovação antes das ofertas;
+   - valores aceitos pela tabela da financeira;
+   - profissão.
+
+   Pela documentação, `PUT produtos-ofertados` e `PUT proposta-credito` também atualizam uma proposta que já existe. Por isso, uma chamada fora de hora mudaria um contrato já aprovado.
+3. **Confiabilidade:**
+   - reservas que nunca eram liberadas;
+   - evento da financeira marcado como tratado antes dos efeitos;
+   - gravações concorrentes do estado;
+   - consulta da proposta engolindo a mudança de situação.
+
+## Decisão
+
+1. **Schema próprio `credaz` no Postgres do n8n.** As tabelas `public.credaz_*` são movidas e renomeadas na primeira execução de "Garantir tabelas", sem perder dados: `credaz.wa_*` e `credaz.cfz_*`. A migração é idempotente, protegida por lock consultivo e registrada em `credaz.versao_esquema`. O Postgres foi escolhido em vez do S3 porque a infraestrutura é GCP e não há chave AWS no n8n.
+2. **`credaz.auditoria`, tabela só de inclusão.**
+   - **Uma linha por fato.** Os tipos de fato são:
+     - `entrada`: mensagem do lead;
+     - `saida`: resposta do agente ou aviso do retorno;
+     - `ferramenta`: pedido e resposta de cada chamada;
+     - `aceite`: oferta e mensagem do lead que a aceitou, em `selecionar_oferta` e `finalizar_proposta`;
+     - `retorno`: evento da financeira;
+     - `comando`: `#pausar` ou `#bot` do time.
+   - **Campos de cada linha:** horário, telefone, negociação, proposta, `message_id`, id da execução, fluxo, versão do prompt (hash) e modelo.
+   - **Proteção contra alteração:** cada linha leva o hash da anterior (`hash_anterior` e `hash`, SHA-256). Um gatilho barra `update` e `truncate`. Também barra `delete`, exceto de linhas com mais de 5 anos.
+   - **Dado pessoal:** a conversa é guardada inteira, porque ela é o registro. No pedido das ferramentas, CPF, RG, agência e conta ficam mascarados (`***25`), com o SHA-256 do pedido completo. O conteúdo de documento em base64 nunca é guardado.
+3. **A memória do agente vem da auditoria.** O nó de memória do LangChain saiu. O contexto traz as últimas falas de lead e agente (30 dias). A mensagem atual vai entre `<mensagem_do_lead>` e `</mensagem_do_lead>`, com `<` e `>` neutralizados. As sessões `credaz:wa:*` de `n8n_chat_histories` são apagadas pelo relógio.
+4. **Uma vez por telefone (`credaz.vez`).** O turno do agente e o retorno da financeira esperam a vez, até cerca de 60 s, antes de ler e gravar o estado. A vez expira em 5 minutos. Mensagens seguidas são respondidas juntas no turno da mais nova.
+5. **Travas no código (Planejar):**
+   - **Escrita só com a situação relida na Crefaz** (`GET proposta-credito`) e numa fase permitida:
+     - selecionar: Pré-análise, Seleção Oferta ou Aguard. Cadastro;
+     - documentos e finalizar: Seleção Oferta, Aguard. Cadastro ou Proposta Pendente.
+     Se não for possível confirmar a situação, a ferramenta recusa.
+   - **Pré-análise:** exige o nome completo dito pelo lead (pelo menos duas palavras) e `titular=sim` confirmado na conversa. O nome também é gravado no contato do RD.
+   - **Ofertas:** só com a pré-análise aprovada. Se a pré-análise der erro técnico, ela pode ser refeita: uma nova proposta é criada e a anterior é cancelada com `PUT cancelamento`.
+   - **Valor:** é ajustado para o valor permitido de `tabelaJurosValores` logo abaixo do pedido.
+   - **Finalizar exige:**
+     - profissão mapeada para a tabela oficial (`n8n/conhecimento/crefaz-profissoes.json`, 360 itens);
+     - conta bancária no nome do lead;
+     - tempo de conta e de emprego informados.
+   - **Documento:** o arquivo enviado é o da própria mensagem (`message_id`), não "o último".
+   - **Lista de ofertas:** `bloqueio` e `produtosNegados` param o agente.
+6. **Aviso inicial por código.** Na primeira resposta a um número, o sistema envia um texto fixo: assistente virtual (robô), uso dos dados pela LGPD e opção de falar com uma pessoa.
+7. **Confiabilidade:**
+   - **Consultar a proposta só lê.** Se a situação mudou, a ferramenta chama o fluxo de retorno, que decide e avisa.
+   - **Evento da financeira:**
+     - entra como `processando`;
+     - os efeitos acontecem (RD, encerramento, tarefa, WhatsApp e só então o estado);
+     - depois vira `feito` ou `falhou`. `falhou` volta a ser processado e dispara um alerta.
+     - Se o WhatsApp falhar, o aviso não é marcado como enviado. Se o RD falhar, a situação anterior é mantida para nova tentativa.
+   - **Operação sem resposta da Crefaz** (`desconhecida`): depois de 30 minutos, vira `conferir`, com tarefa no RD. Ela é liberada em 48 horas.
+   - **Criação da negociação:** a chave inclui a última negociação do número e é liberada se o POST falhar. Um contato que já existe é reaproveitado (`deal_ids` no contato) em vez de duplicado.
+   - **Relógio:** passa de 10 para 2 minutos.
+   - **Prazo das tarefas:** é calculado em dia útil e horário comercial, sem o erro da virada do mês.
+   - **"Valor liberado (R$)":** vem de `operacao.valorSolicitado` da consulta da proposta.
+8. **Não foi feito:**
+   - **Guardar o token da Crefaz para reaproveitar o login.** O token daria acesso à API por 12 horas a quem lesse o banco. Fazer login a cada ferramenta custa uma chamada a mais, mas não guarda segredo fora do cofre de credenciais.
+   - **Mudar os nomes dos eventos enviados à Meta.** Eles alimentam as conversões configuradas no Gerenciador de Anúncios. A decisão fica no RIPD.
+
+## Riscos e pendências
+
+- **Para conferir em homologação:**
+  - se `deal_ids` no `PUT contacts` substitui ou acrescenta (o fluxo manda a lista completa);
+  - o significado de `bloqueio`;
+  - qual campo é o valor liberado (`operacao.valorSolicitado` ou `operacao.operacao`);
+  - se, quando a pré-análise dá erro, a Crefaz prefere uma proposta nova ou o reenvio na mesma.
+- **Retenção:** os 5 anos da auditoria são um ponto de partida. O prazo, a base legal e quem pode consultar dependem do jurídico e do contrato com a Crefaz.
+- **Limite da proteção:** o dono do banco consegue desligar o gatilho. O encadeamento por hash não impede essa alteração, mas faz ela aparecer. Uma cópia diária para um bucket com retenção travada fica como próximo passo, se o jurídico exigir.
+- **Apelidos de profissão:** são um mapeamento nosso (por exemplo, "aposentado" vira `196 INSS`) e precisam ser validados com a Crefaz.
+
+## Consequências
+
+- O atendimento passa a ter um registro completo e verificável por telefone, negociação e proposta.
+- As regras de crédito não dependem mais de o modelo obedecer ao prompt.
+- O fluxo do atendimento passa de 68 para 85 nós, o das ferramentas de 44 para 61 e o do retorno de 38 para 53.

@@ -37,15 +37,20 @@ fim do contrato. Retenção no RD Station: definida pela Credaz.
 - **Base legal (a confirmar pela Credaz):** procedimentos preliminares a contrato a pedido do titular (art. 7º, V)
   para o contato comercial; legítimo interesse (art. 7º, IX), com teste de balanceamento, para as conversões
   enviadas à Meta.
-- **Minimização:** a Agência não grava o conteúdo do lead; o evento de conversão leva só o ID do lead (sem
-  e-mail, telefone ou hash deles).
+- **Minimização:** a Agência não grava o conteúdo do lead do formulário. O evento de conversão leva o ID do
+  lead, o SHA-256 do telefone (`ph`) e o SHA-256 do ID da negociação (`external_id`). Os nomes dos eventos
+  incluem etapas de crédito ("Análise de crédito", "Aprovado", "Perdido"). Por isso, a Meta recebe um sinal de
+  resultado de crédito ligado a um telefone pseudonimizado. **A Credaz decide** se mantém esses nomes e o
+  evento de perda (ver plano de ação). Execuções com erro ficam salvas no n8n para diagnóstico (ADR 0092) e
+  podem conter nome, telefone e e-mail do lead, inclusive nos backups.
 - **Transparência:** o formulário do anúncio deve linkar a política de privacidade da Credaz [confirmar].
 
 ## 4. Riscos e medidas
 
 | Risco | Probabilidade | Impacto | Medidas existentes | Risco residual |
 |---|---|---|---|---|
-| Vazamento do conteúdo dos leads pela automação | Baixa | Alto | Execuções não são salvas; só IDs gravados; tráfego TLS; acesso administrativo por IAP | Baixo |
+| Vazamento do conteúdo dos leads pela automação | Baixa | Alto | Só execuções com erro são salvas; tráfego TLS; acesso administrativo por IAP | Baixo |
+| Sinal de resultado de crédito enviado à Meta | Média | Alto | Telefone só como hash; nenhum dado de crédito além do nome do evento | **Avaliar pela Credaz** |
 | Aviso falso injetando leads | Baixa | Médio | Assinatura `X-Hub-Signature-256` conferida; lead sempre reconsultado na Graph API | Baixo |
 | Token de acesso da Credaz exposto | Baixa | Alto | Token cifrado no cofre; nunca exibido; revogável na Meta | Baixo |
 | Uso do dado para outra finalidade (ex.: venda de listas) | Baixa | Alto | Contrato de operador proíbe; a Agência não guarda os dados | Baixo |
@@ -61,6 +66,9 @@ fim do contrato. Retenção no RD Station: definida pela Credaz.
 3. Credaz: definir prazo de retenção dos leads no RD Station.
 4. Credaz: avaliar o teste de legítimo interesse para o envio de conversões.
 5. Revisar este RIPD a cada mudança no fluxo ou anualmente.
+6. Credaz: decidir se os eventos "Aprovado" e "Perdido" continuam com esses nomes ou passam a nomes neutros
+   (por exemplo, `Etapa3`). Também decidir se o evento de perda por "crédito não aprovado" continua sendo enviado.
+   A mudança exige ajustar as conversões personalizadas no Gerenciador de Anúncios.
 
 ## 6. Aprovação
 
@@ -74,5 +82,13 @@ fim do contrato. Retenção no RD Station: definida pela Credaz.
 Pelo agente de atendimento, este RIPD passa a cobrir um novo tratamento, que só pode ir para produção depois da versão 2 aprovada pela Credaz:
 - **Dados novos:** texto da conversa no WhatsApp, CPF, data de nascimento, RG, nome da mãe, estado civil, endereço, referências, conta bancária e fotos de documento e da conta de luz.
 - **Destinatários:** a Crefaz, instituição parceira que concede o crédito, e o fornecedor do modelo de linguagem (Google Gemini), com transferência internacional.
-- **Onde fica:** memória da conversa em `n8n_chat_histories`. Tabelas `credaz_*` com ids, URL de arquivo e estado da proposta. Mensagens e arquivos são apagados em 30 dias e eventos em 90; a retenção da memória da conversa ainda está a definir.
-- **A decidir pela Credaz:** base legal (procedimentos preliminares de contrato, art. 7º V), aviso ao titular na primeira mensagem e prazo de retenção da memória.
+- **Onde fica (ADR 0102):** schema `credaz` do Postgres do n8n.
+  - A conversa completa, as chamadas à financeira (com CPF, RG, agência e conta mascarados) e o aceite das ofertas ficam em `credaz.auditoria`, só de inclusão e encadeada por hash, por 5 anos (provisório).
+  - A memória do agente é lida dessa tabela (30 dias). A antiga `n8n_chat_histories` é apagada para a Credaz.
+  - Ids, URL de arquivo e estado da proposta ficam nas tabelas `credaz.wa_*` e `credaz.cfz_*`. Mensagens e arquivos são apagados em 30 dias e eventos em 90.
+- **Aviso ao titular:** enviado por código na primeira resposta. Diz que é assistente virtual, para que servem os dados (LGPD) e que dá para falar com uma pessoa.
+- **A decidir pela Credaz:**
+  - base legal (procedimentos preliminares de contrato, art. 7º V, e cumprimento de obrigação regulatória para a auditoria);
+  - prazo de retenção da auditoria;
+  - quem pode consultá-la;
+  - texto final do aviso.

@@ -1,28 +1,37 @@
 # Agente de atendimento da Credaz (crédito na conta de luz)
 
-Decisão: ADR 0100. Três fluxos em `n8n/workflows/clientes/credaz/`, gerados por `n8n/geradores/credaz_atendimento.py` (não edite o JSON à mão). A base do agente é `n8n/conhecimento/credaz.md`.
+Decisões: ADR 0100, 0101 e 0102. Três fluxos em `n8n/workflows/clientes/credaz/`, gerados por `n8n/geradores/credaz_atendimento.py` (não edite o JSON à mão). A base do agente é `n8n/conhecimento/credaz.md`.
 
 ## Ponta a ponta
 
 1. O lead preenche o formulário de luz na Meta. O fluxo `Credaz · Lead Meta → RD` cria o negócio com titular, conta em dia e ocupação.
 2. Na tela final do formulário, o botão abre o WhatsApp da Credaz com uma mensagem pronta. O Z-API Omni entrega a mensagem ao webhook do `Credaz · Atendimento (WhatsApp)`.
-3. O fluxo descarta mensagem repetida, mensagem de grupo e número pausado, guarda foto ou PDF e acha o negócio pelo telefone. Se não houver negócio, cria um com a fonte Digital e o produto conta de luz. Depois lê o estado da proposta e chama o agente.
+3. O fluxo:
+   - descarta mensagem repetida e mensagem de grupo;
+   - grava a mensagem na auditoria;
+   - espera a vez do número;
+   - guarda foto ou PDF;
+   - acha o negócio pelo telefone. Se não houver negócio, cria um com a fonte Digital e o produto conta de luz, reaproveitando o contato que já existe.
+
+   Depois lê o estado e a conversa e chama o agente. Na primeira resposta a um número, o sistema manda antes o aviso fixo: assistente virtual e uso dos dados pela LGPD.
 4. O agente segue o passo a passo da API e usa as ferramentas:
 
 | Ferramenta | Rota da API | Grava |
 |---|---|---|
-| criar_pre_analise | POST propostas/pre-analise (assíncrona) | nº da proposta no RD na hora, etapa Análise de crédito |
+| criar_pre_analise | POST propostas/pre-analise (assíncrona) | nº da proposta no RD na hora, etapa Análise de crédito; exige nome completo e `titular=sim`; grava o nome no contato |
 | listar_ofertas | GET propostas/{id}/produtos-ofertados | convênio, tabela e renda presumida (estado) |
 | calcular_vencimento | POST propostas/{id}/calculo-vencimento | vencimento |
 | consultar_limite | POST propostas/{id}/limite-credito | limite |
-| simular_oferta | POST propostas/{id}/simulacao-credito | simulação; valor diferente invalida a oferta e volta para Condições comerciais |
-| selecionar_oferta | PUT propostas/{id}/produtos-ofertados/{produto} (assíncrona) | oferta, unidade consumidora e "Valor" no RD |
+| simular_oferta | POST propostas/{id}/simulacao-credito | simulação com o valor ajustado à tabela da financeira; valor diferente invalida a oferta e volta para Condições comerciais |
+| selecionar_oferta | PUT propostas/{id}/produtos-ofertados/{produto} (assíncrona) | oferta, unidade consumidora e "Valor" no RD; registra o aceite do lead |
 | listar_documentos | POST Propostas/tipos-documentos | lista de documentos |
 | enviar_documento | PUT propostas/{id}/documento | documento enviado, etapa Coleta de dados |
-| finalizar_proposta | PUT propostas/{id}/proposta-credito (assíncrona) | etapa Proposta no banco |
-| consultar_proposta | GET propostas/{id}/proposta-credito | situação; lê o CRM antes, a API no máximo a cada 10 min |
+| finalizar_proposta | PUT propostas/{id}/proposta-credito (assíncrona) | etapa Proposta no banco; exige profissão da tabela da Crefaz e conta no nome do lead |
+| consultar_proposta | GET propostas/{id}/proposta-credito | só lê; lê o CRM antes, a API no máximo a cada 10 min; se a situação mudou, aciona o retorno |
 
-5. O `Credaz · CFZ · Retorno da financeira` recebe o webhook, relê processamento e proposta na API e então age. Ele atualiza o RD, avisa o lead no WhatsApp, registra o aviso na memória do agente e, em caso de pendência, cria tarefa para o time.
+Antes de selecionar, enviar documento ou finalizar, a ferramenta relê a situação na Crefaz e recusa fora da fase permitida (ADR 0102).
+
+5. O `Credaz · CFZ · Retorno da financeira` recebe o webhook, relê processamento e proposta na API e então age. Ele atualiza o RD, encerra a negociação quando é o caso, cria tarefa para o time em caso de pendência, avisa o lead no WhatsApp e grava tudo na auditoria. O evento só fica como `feito` depois desses passos. Se algum falhar, o evento é tentado de novo e um alerta é disparado.
 6. Situação da financeira e etapa do RD:
 
 | Situação | Etapa |
@@ -50,7 +59,8 @@ Decisão: ADR 0100. Três fluxos em `n8n/workflows/clientes/credaz/`, gerados po
 
 Antes de responder, o agente confere todos os contatos do RD com aquele WhatsApp e lê até 5 outras negociações do número (ganhas, perdidas e abertas).
 - Quando o lead pede uma pessoa, o fluxo cria uma tarefa no RD e pausa o agente por 24 horas.
-- Cancelar proposta fica com o time, no portal da Crefaz. O agente não cancela.
+- Cancelar proposta fica com o time, no portal da Crefaz. O agente só cancela a proposta anterior quando refaz uma pré-análise que falhou por erro técnico da financeira.
+- Se a financeira não responder a uma escrita, a operação fica parada. Depois de 30 minutos, nasce uma tarefa "Conferir na Crefaz…" no card, e a operação é liberada em 48 horas.
 
 ## Implantação (passos do humano)
 
@@ -64,9 +74,52 @@ Antes de responder, o agente confere todos os contatos do RD com aquele WhatsApp
    ```
    python3 -I n8n/geradores/credaz_atendimento.py n8n/workflows/clientes/credaz <canalId> <idCredEntrada> <idCredCfz> homologacao "Sergio Gabriel" 81994017872
    ```
-6. **Importar uma vez** os 3 JSONs no n8n, inativos e com os ids do manifesto (`CredazAtendWa0001`, `CredazCfzFerram01`, `CredazCfzRetorn01`). Depois disso, o deploy aplica as mudanças (ADR 0053).
+6. **Importar uma vez** os 3 JSONs no n8n, inativos e com os ids do manifesto (`CredazAtendWa0001`, `CredazCfzFerram01`, `CredazCfzRetorn01`). Os JSONs do repositório não têm o campo `id`: injete o id do manifesto em cada arquivo antes do `n8n import:workflow`. Sem isso, o n8n cria uma cópia com id aleatório, e o deploy recusa com "não existe workflow com o id". Depois disso, o deploy aplica as mudanças (ADR 0053).
 7. **Testar em homologação** com um negócio "Teste…" do começo ao fim. Na mesma rodada, validar os pontos em aberto do ADR 0100.
 8. **Ir para produção:** regerar com `producao`, mergear, ativar o retorno e o atendimento e colocar o botão do WhatsApp na tela final do formulário de luz qualificado (Gerenciador de Anúncios).
+
+## Auditoria e compliance (ADR 0102)
+
+Tudo fica no schema `credaz` do Postgres do n8n. A tabela `credaz.auditoria` aceita só inclusão e encadeia as linhas por hash.
+
+| Tipo | Quando | Conteúdo |
+|---|---|---|
+| `entrada` | cada mensagem do lead | texto, tipo do arquivo, nome do perfil |
+| `saida` | cada resposta do agente e cada aviso do retorno | partes enviadas, estágio, se houve erro no envio, versão do prompt e modelo |
+| `ferramenta` | cada uso de ferramenta | ação, pedido (CPF, RG, agência e conta mascarados), rota, código HTTP, resposta ao agente e SHA-256 do pedido completo |
+| `aceite` | `selecionar_oferta` e `finalizar_proposta` aceitos pela financeira | oferta (valor, prazo, parcela) e a mensagem do lead que a aceitou |
+| `retorno` | cada evento novo da financeira | situação, processo, decisão e aviso ao lead |
+| `comando` | `#pausar` e `#bot` | o comando |
+
+Consultas úteis (somente leitura):
+
+```sql
+select ocorrido_em, tipo, conteudo from credaz.auditoria where telefone = '5581…' order by id;
+select ocorrido_em, conteudo from credaz.auditoria where tipo = 'aceite' and proposta_id = '…';
+select count(*) from credaz.auditoria a join credaz.auditoria b on b.id = (select max(id) from credaz.auditoria where id < a.id) where a.hash_anterior is distinct from b.hash;
+```
+
+A última consulta confere o encadeamento: o resultado deve ser 0. A retenção é de 5 anos (provisório, a confirmar com o jurídico). Mensagens e arquivos têm retenção de 30 dias, eventos de 90 dias e a fila "conferir" de 48 horas.
+
+## Boas práticas aplicadas
+
+| Área | Prática | Onde |
+|---|---|---|
+| RD | Um contato por pessoa: o telefone é procurado antes de criar, e o contato existente é reaproveitado | `RD · contato`, `RD · plano`, Lead Meta → RD |
+| RD | O card é a fonte da verdade; os campos da Crefaz são espelho | ADR 0101 |
+| RD | Tarefa só quando uma pessoa precisa agir, com prazo em dia útil; nenhuma tarefa enquanto o agente conduz | Tarefas por etapa, `Tarefa para o time` |
+| RD | Formulário repetido vira nota na negociação aberta, não negociação nova | Lead Meta → RD |
+| Agente | Diz que é robô e como usa os dados logo na primeira mensagem, por código | `Preparar resposta` |
+| Agente | Regras de crédito no código (situação, titularidade, nome, valor, profissão); o prompt só orienta a conversa | `Planejar` |
+| Agente | Números só das ferramentas; a parcela vem da simulação e nunca do modelo | `Planejar`, `Interpretar` |
+| Agente | Passagem para o humano: tarefa no card, pausa de 24 horas e `#bot` para religar | `Chamar humano?` |
+| Agente | Mensagem do lead delimitada como dado, não como instrução | `Contexto` |
+| Agente | Consentimento registrado com a mensagem do lead | `Auditar aceite do lead` |
+| n8n | Idempotência: reserva antes de chamar a financeira, chave por evento, vez por telefone | `credaz.cfz_operacoes`, `credaz.cfz_eventos`, `credaz.vez` |
+| n8n | Nada falha em silêncio: o retorno marca `falhou` e alerta pelo fluxo de erro | `Alertar falha no retorno` |
+| n8n | Segredos só no cofre de credenciais; token da Crefaz não é guardado em tabela | ADR 0102 |
+| n8n | Subfluxo de ferramentas só aceita o fluxo de atendimento como chamador | `callerPolicy` |
+| n8n | JSON gerado por código e testado nó a nó | `tests/credaz-atendimento.test.mjs` |
 
 ## Fora da v1
 
