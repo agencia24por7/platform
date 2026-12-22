@@ -40,7 +40,12 @@ Uma revisão completa dos 8 fluxos da Credaz foi conferida contra a documentaç�
      - `comando`: `#pausar` ou `#bot` do time.
    - **Campos de cada linha:** horário, telefone, negociação, proposta, `message_id`, id da execução, fluxo, versão do prompt (hash) e modelo.
    - **Proteção contra alteração:** cada linha leva o hash da anterior (`hash_anterior` e `hash`, SHA-256). Um gatilho barra `update` e `truncate`. Também barra `delete`, exceto de linhas com mais de 5 anos.
-   - **Dado pessoal:** a conversa é guardada inteira, porque ela é o registro. No pedido das ferramentas, CPF, RG, agência e conta ficam mascarados (`***25`), com o SHA-256 do pedido completo. O conteúdo de documento em base64 nunca é guardado.
+   - **Dado pessoal:** a auditoria guarda a conversa inteira, mas com máscara. Sequências de 5 dígitos ou mais (CPF, RG, conta, CEP, telefone, número da instalação) viram `***25`. Datas com ano até 2019 viram `[data]`, e-mails viram `[e-mail]`. Valores com `R$` ficam.
+     - No pedido das ferramentas, só os campos de uma lista de campos não pessoais ficam abertos (prazo, valor, cidade, banco…); os demais viram `***` mais os 2 últimos caracteres.
+     - O SHA-256 da linha é calculado sobre o conteúdo já mascarado. Um hash do pedido completo seria reversível por força bruta no caso de um CPF, por isso não é guardado.
+     - O conteúdo de documento em base64 nunca é guardado.
+     - O texto original da mensagem do lead fica só em `credaz.wa_mensagens.texto`, apagado em 30 dias. É dali que o agente lê a conversa.
+     - O titular não pode pedir que se apague a auditoria antes do prazo, porque ela é guarda por obrigação legal (art. 16, I, da LGPD). Como ela não tem documento nem dado bancário em claro, o que fica é o mínimo para provar o atendimento.
 3. **A memória do agente vem da auditoria.** O nó de memória do LangChain saiu. O contexto traz as últimas falas de lead e agente (30 dias). A mensagem atual vai entre `<mensagem_do_lead>` e `</mensagem_do_lead>`, com `<` e `>` neutralizados. As sessões `credaz:wa:*` de `n8n_chat_histories` são apagadas pelo relógio.
 4. **Uma vez por telefone (`credaz.vez`).** O turno do agente e o retorno da financeira esperam a vez, até cerca de 60 s, antes de ler e gravar o estado. A vez expira em 5 minutos. Mensagens seguidas são respondidas juntas no turno da mais nova.
 5. **Travas no código (Planejar):**
@@ -51,6 +56,10 @@ Uma revisão completa dos 8 fluxos da Credaz foi conferida contra a documentaç�
    - **Pré-análise:** exige o nome completo dito pelo lead (pelo menos duas palavras) e `titular=sim` confirmado na conversa. O nome também é gravado no contato do RD.
    - **Ofertas:** só com a pré-análise aprovada. Se a pré-análise der erro técnico, ela pode ser refeita: uma nova proposta é criada e a anterior é cancelada com `PUT cancelamento`.
    - **Valor:** é ajustado para o valor permitido de `tabelaJurosValores` logo abaixo do pedido.
+   - **Aceite conferido no código:** `selecionar_oferta` e `finalizar_proposta` leem a última mensagem do agente e as respostas do lead depois dela.
+     - Selecionar exige que essa mensagem tenha mostrado o prazo e que o lead tenha respondido com um "sim" (ou com o prazo), sem negar.
+     - Finalizar exige que ela tenha mostrado o valor e o prazo e que o lead tenha respondido com um "sim", sem negar.
+     - Se a regra não for cumprida, a ferramenta recusa e pede ao agente que mostre a oferta e espere. Se ela for cumprida, o aceite é gravado com o texto mostrado, a resposta e a regra aplicada.
    - **Finalizar exige:**
      - profissão mapeada para a tabela oficial (`n8n/conhecimento/crefaz-profissoes.json`, 360 itens);
      - conta bancária no nome do lead;

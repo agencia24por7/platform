@@ -57,7 +57,12 @@ PRODUTO_ENERGIA = '6afe1e2214058c001fa1b07c'
 
 MODELO = 'models/gemini-3.1-flash-lite'
 RETENCAO_AUDITORIA = '5 years'
-VERSAO_ESQUEMA = 1
+VERSAO_ESQUEMA = 2
+JS_MASCARAR = r"""const mascararTexto = (t) => String(t == null ? '' : t)
+  .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '[e-mail]')
+  .replace(/\b\d{1,2}[\/.-]\d{1,2}[\/.-](19\d{2}|200\d|201\d)\b/g, '[data]')
+  .replace(/(R\$\s*)?\d[\d.\-\/ ]{3,}\d/g, (m, rs) => { const d = m.replace(/\D/g, ''); return rs || d.length < 5 ? m : '***' + d.slice(-2); });
+"""
 TABELAS_ANTIGAS = ['wa_mensagens', 'wa_pausa', 'wa_pausa_crm', 'wa_midias', 'cfz_operacoes', 'cfz_propostas', 'cfz_eventos', 'cfz_estado']
 
 DDL = """create schema if not exists credaz;
@@ -75,6 +80,7 @@ begin
     end if;
   end loop;
   create table if not exists credaz.wa_mensagens (message_id text primary key, telefone text not null, recebido_em timestamptz not null default now());
+  alter table credaz.wa_mensagens add column if not exists texto text;
   create table if not exists credaz.wa_pausa (telefone text primary key, ate timestamptz not null, motivo text);
   create table if not exists credaz.wa_pausa_crm (telefone text primary key, ate timestamptz, atualizado_em timestamptz not null default now());
   create table if not exists credaz.wa_midias (message_id text primary key, telefone text not null, url text not null, mime text, recebido_em timestamptz not null default now(), enviada_em timestamptz, documento_id int);
@@ -123,7 +129,7 @@ end $$;
 select 1 as pronto;""".replace('@@VERSAO@@', str(VERSAO_ESQUEMA)).replace('@@RETENCAO@@', RETENCAO_AUDITORIA).replace(
     '@@ANTIGAS@@', ', '.join("'" + t + "'" for t in TABELAS_ANTIGAS))
 
-JS_COMUM = r"""const ETAPAS = @@ETAPAS@@;
+JS_COMUM = JS_MASCARAR + r"""const ETAPAS = @@ETAPAS@@;
 const ORDEM = [ETAPAS.novo, ETAPAS.produto, ETAPAS.analise, ETAPAS.condicoes, ETAPAS.coleta, ETAPAS.banco, ETAPAS.aprovado];
 const normalizar = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 const SITUACOES = [
@@ -439,7 +445,7 @@ def campos_com_cache(F):
 
 # ======================= Fluxo A: atendimento no WhatsApp =======================
 
-JS_NORMALIZAR = r"""const entrada = $('WhatsApp (Omni)').first().json;
+JS_NORMALIZAR = JS_MASCARAR + r"""const entrada = $('WhatsApp (Omni)').first().json;
 const b = entrada.body || entrada;
 const omni = b.message && Array.isArray(b.message.contents) ? b.message : null;
 const conteudo = omni ? (omni.contents[0] || {}) : {};
@@ -479,7 +485,7 @@ const nome = omni ? remetente.name : (b.senderName || b.chatName);
 return [{ json: {
   ignorar, comando, telefone, arquivo,
   nome: String(nome || '').replace(/[^\p{L} '.-]/gu, '').trim().slice(0, 80),
-  mensagem: texto.slice(0, 2000), message_id: messageId, recebido_em: new Date().toISOString()
+  mensagem: texto.slice(0, 2000), mensagem_auditoria: mascararTexto(texto.slice(0, 2000)), message_id: messageId, recebido_em: new Date().toISOString()
 } }];""".replace("@@RE_URL_MIDIA@@", RE_URL_MIDIA)
 
 JS_PLANO_NEGOCIACAO = r"""const msg = $('Normalizar').first().json;
@@ -743,11 +749,11 @@ def gerar_atendimento():
 
     valida = A.se('Mensagem do lead?', '$("Normalizar").first().json.ignorar === false')
     A.ligar(comando_q, valida, 1)
-    nova = A.sql('Registrar mensagem', 'insert into credaz.wa_mensagens (message_id, telefone) values ($1, $2) on conflict (message_id) do nothing returning message_id',
-                 '[' + MSG + ', ' + TEL + ']', alwaysOutputData=True)
+    nova = A.sql('Registrar mensagem', 'insert into credaz.wa_mensagens (message_id, telefone, texto) values ($1, $2, nullif($3, '')) on conflict (message_id) do nothing returning message_id',
+                 '[' + MSG + ', ' + TEL + ', $("Normalizar").first().json.mensagem || ""]', alwaysOutputData=True)
     nova_q = A.se('Mensagem nova?', 'Boolean($json.message_id)')
     aud_in = auditar(A, 'Auditar mensagem do lead', 'entrada', TEL,
-                     '{ texto: $("Normalizar").first().json.mensagem, nome_perfil: $("Normalizar").first().json.nome, arquivo: $("Normalizar").first().json.arquivo ? { mime: $("Normalizar").first().json.arquivo.mime } : null }',
+                     '{ texto: $("Normalizar").first().json.mensagem_auditoria, nome_perfil: $("Normalizar").first().json.nome, arquivo: $("Normalizar").first().json.arquivo ? { mime: $("Normalizar").first().json.arquivo.mime } : null }',
                      mensagem=MSG)
     pegar, peguei_q, _ = pegar_vez(A, '', TEL, DONO)
     A.ligar(valida, nova, 0)
@@ -790,8 +796,8 @@ def gerar_atendimento():
                      "coalesce((select motivo from credaz.wa_pausa where telefone = $1), '') as motivo, "
                      "coalesce((select (extract(epoch from ate) * 1000)::bigint::text from credaz.wa_pausa_crm where telefone = $1), '') as copia", '[' + TEL + ']')
     conversa = A.sql('Conversa anterior',
-                     "select coalesce((select json_agg(x order by x.id)::text from (select id, tipo, conteudo->>'texto' as texto, conteudo->'partes' as partes, message_id from credaz.auditoria "
-                     "where telefone = $1 and tipo in ('entrada', 'saida') and ocorrido_em > now() - interval '30 days' order by id desc limit 40) x), '[]') as conversa, "
+                     "select coalesce((select json_agg(x order by x.id)::text from (select a.id, a.tipo, coalesce(m.texto, a.conteudo->>'texto') as texto, a.conteudo->'partes' as partes, a.message_id from credaz.auditoria a "
+                     "left join credaz.wa_mensagens m on a.tipo = 'entrada' and m.message_id = a.message_id where a.telefone = $1 and a.tipo in ('entrada', 'saida') and a.ocorrido_em > now() - interval '30 days' order by a.id desc limit 40) x), '[]') as conversa, "
                      "coalesce((select message_id from credaz.auditoria where telefone = $1 and tipo = 'entrada' order by id desc limit 1), '') as ultima_entrada, "
                      "exists (select 1 from credaz.auditoria where telefone = $1 and tipo = 'saida' and conteudo->>'aviso' = 'sim') as avisado", '[' + TEL + ']')
     ctx = A.codigo('Contexto', JS_CONTEXTO)
@@ -869,10 +875,10 @@ def gerar_atendimento():
 
     preparar = A.codigo('Preparar resposta', JS_RESPOSTA)
     conting = A.codigo('Resposta de contingência', JS_CONTINGENCIA)
-    resultado = A.codigo('Resultado', 'return $input.all();')
+    resultado = A.codigo('Resultado', JS_MASCARAR + 'return $input.all().map((i) => ({ json: { ...i.json, resposta_auditoria: mascararTexto(i.json.resposta) } }));')
     enviar = A.omni('Responder no WhatsApp', '$json.resposta', '$json.telefone')
     aud_out = auditar(A, 'Auditar resposta', 'saida', '$("Resultado").first().json.telefone',
-                      '{ partes: $("Resultado").all().map((i) => i.json.resposta), estagio: $("Resultado").first().json.estagio, '
+                      '{ partes: $("Resultado").all().map((i) => i.json.resposta_auditoria), estagio: $("Resultado").first().json.estagio, '
                       'aviso: ($("Resultado").first().json.aviso && !$("Responder no WhatsApp").all().some((i) => Boolean(i.json.error))) ? "sim" : "nao", '
                       'envio_com_erro: $("Responder no WhatsApp").all().some((i) => Boolean(i.json.error)) }',
                       deal='$("Resultado").first().json.dealId', mensagem=MSG, prompt=True)
@@ -1011,6 +1017,19 @@ const cidadeDe = (papel) => {
 };
 const produto = () => ({ id: est.conv.prod, convenio: { id: est.conv.id }, tabelaJuros: { id: est.conv.tab } });
 const chamar = (o) => [{ json: { chamar: true, ok: true, reserva: '', ...o, estadoAntes: s.estado || {} } }];
+const AFIRMA = /(^|[^\p{L}])(sim|s|ss|pode|podemos|ok|okay|isso|quero|aceito|confirmo|confirmado|fechado|fechou|fecha|beleza|blz|bora|claro|certo|perfeito|manda|vamos|uhum|positivo|t[aá] bom|tudo certo|correto)(?=$|[^\p{L}])|👍|✅/iu;
+const NEGA = /(^|[^\p{L}])(n[aã]o|nao|nem|espera|calma|cancela|desisto|errado|corrig)/iu;
+const temNumero = (n) => (t) => new RegExp('(^|\\D)' + n + '(\\D|$)').test(String(t).replace(/(\d)\.(?=\d{3}(\D|$))/g, '$1'));
+const confirmado = (regra, exigeNoMostrado, aceitaSemSim) => {
+  const c = $('Confirmação do lead').isExecuted ? $('Confirmação do lead').first().json || {} : {};
+  const resposta = String(c.resposta || '');
+  let partes = [];
+  try { partes = JSON.parse(c.mostrado || '[]'); } catch (erro) { partes = []; }
+  const mostrado = (Array.isArray(partes) ? partes : [partes]).join(' ');
+  const mostrou = exigeNoMostrado.every((n) => temNumero(n)(mostrado));
+  const casou = Boolean(resposta) && mostrou && !NEGA.test(resposta) && (AFIRMA.test(resposta) || aceitaSemSim.some((re) => re.test(resposta)));
+  return { casou, registro: { regra, mostrado_ao_lead: mascararTexto(mostrado).slice(0, 2000), resposta_do_lead: mascararTexto(resposta).slice(0, 1000), confirmacao_conferida: casou } };
+};
 const PROFISSOES = @@PROFISSOES@@;
 const APELIDOS = @@APELIDOS@@;
 const profissaoDe = (t) => {
@@ -1114,6 +1133,9 @@ switch (e.acao) {
     const opcao = est.sim.pz.find(([pz]) => pz === prazo);
     if (!opcao) return recusa(`Esse prazo não está na simulação vigente de ${reais(est.sim.v)}. Prazos possíveis: ${est.sim.pz.map(([pz]) => pz + 'x').join(', ')}.`);
     if (est.sel && est.sel.ok === true && est.sel.v === est.sim.v && est.sel.pz === prazo) return recusa('Essa oferta já foi confirmada. Siga para os documentos.');
+    const aceiteOferta = confirmado('a última mensagem do agente mostrou o prazo e o lead respondeu com um sim ou com o prazo, sem negar', [String(prazo)],
+      [new RegExp('(^|\\D)' + prazo + '\\s*(x|vezes|parcelas|meses)?(\\D|$)', 'i')]);
+    if (!aceiteOferta.casou) return recusa(`Antes de selecionar, mostre ao lead o valor, o prazo (${prazo}x) e a parcela desta oferta e espere a resposta dele. A última resposta não foi uma confirmação clara desse prazo.`);
     const leitura = dataIso(e.data_leitura);
     const uc = so(e.unidade_consumidora);
     const dados = [];
@@ -1130,7 +1152,7 @@ switch (e.acao) {
     est.sel = { v: est.sim.v, pz: prazo, parc: opcao[1], ok: null };
     est.uc = uc;
     est.fin = false;
-    return chamar({ metodo: 'PUT', caminho: `propostas/${p}/produtos-ofertados/${est.conv.prod}`, corpo, reserva: `sel:${p}:${est.sim.v}:${prazo}:${chave(uc + leitura)}`, estado: est, etapa: ETAPAS.condicoes });
+    return chamar({ metodo: 'PUT', caminho: `propostas/${p}/produtos-ofertados/${est.conv.prod}`, corpo, reserva: `sel:${p}:${est.sim.v}:${prazo}:${chave(uc + leitura)}`, confirmacao: aceiteOferta.registro, estado: est, etapa: ETAPAS.condicoes });
   }
   case 'listar_documentos': {
     if (semProposta) return semProposta;
@@ -1155,6 +1177,8 @@ switch (e.acao) {
     if (!est.sel || est.sel.ok !== true) return recusa('A oferta ainda não foi confirmada pela financeira. Use selecionar_oferta e aguarde.');
     if (est.sim && (est.sel.v !== est.sim.v || !est.sim.pz.some(([pz, parc]) => pz === est.sel.pz && parc === est.sel.parc))) return recusa('O valor mudou depois da oferta escolhida. Refaça simular_oferta e selecionar_oferta antes de finalizar.');
     if (est.proc && est.proc.acao === 'finalizar_proposta') return recusa('A proposta já foi enviada e está em processamento. Aguarde a mensagem automática.');
+    const aceiteResumo = confirmado('a última mensagem do agente mostrou o valor e o prazo da oferta e o lead respondeu com um sim, sem negar', [String(Math.round(est.sel.v)), String(est.sel.pz)], []);
+    if (!aceiteResumo.casou) return recusa(`Antes de finalizar, mostre ao lead o resumo (valor ${reais(est.sel.v)}, ${est.sel.pz}x de ${reais(est.sel.parc)} e os dados principais) e espere ele responder "sim".`);
     const obrigatorios = (Array.isArray(est.docsReq) && est.docsReq.length ? est.docsReq.filter((d) => d.obrig).map((d) => d.id) : [1, 30]);
     const enviados = (Array.isArray(est.docs) ? est.docs : []).map((d) => d.id);
     const faltaDoc = obrigatorios.filter((id) => !enviados.includes(id));
@@ -1221,7 +1245,7 @@ switch (e.acao) {
     const pendentes = [...falta, ...problemas];
     if (pendentes.length) return recusa('Faltam ou estão inválidos: ' + pendentes.join(', ') + '. Pergunte ao lead só isso e tente de novo.');
     est.fin = true;
-    return chamar({ metodo: 'PUT', caminho: `propostas/${p}/proposta-credito`, corpo, reserva: `fin:${p}:${chave(JSON.stringify(corpo))}`, estado: est, etapa: ETAPAS.banco });
+    return chamar({ metodo: 'PUT', caminho: `propostas/${p}/proposta-credito`, corpo, reserva: `fin:${p}:${chave(JSON.stringify(corpo))}`, confirmacao: aceiteResumo.registro, estado: est, etapa: ETAPAS.banco });
   }
   case 'consultar_proposta': {
     if (semProposta) return semProposta;
@@ -1380,18 +1404,17 @@ const p = $('Planejar').isExecuted ? $('Planejar').first().json : {};
 const i = $('Interpretar').isExecuted ? $('Interpretar').first().json : null;
 const chamada = $('CFZ · chamada').isExecuted ? $('CFZ · chamada').first().json : null;
 const s = $('Estado').isExecuted ? $('Estado').first().json : {};
-const SENSIVEIS = ['cpf', 'rg', 'conta', 'agencia', 'agencia_digito'];
+const ABERTOS = ['mensagem_id', 'titular', 'ocupacao', 'valor', 'prazo', 'unidade_consumidora', 'data_leitura', 'tipo_documento', 'atualizar', 'uf', 'cidade',
+  'sexo', 'estado_civil', 'escolaridade', 'pep', 'ref1_tipo', 'ref2_tipo', 'banco', 'tipo_conta', 'tempo_conta', 'conta_do_titular', 'profissao', 'tempo_emprego', 'rg_emissor', 'rg_uf'];
 const pedido = {};
-for (const [k, v] of Object.entries(e)) if (v !== '' && v != null && !['telefone', 'acao'].includes(k)) pedido[k] = SENSIVEIS.includes(k) ? '***' + String(v).slice(-2) : v;
+for (const [k, v] of Object.entries(e)) if (v !== '' && v != null && !['telefone', 'acao'].includes(k)) pedido[k] = ABERTOS.includes(k) ? mascararTexto(v) : '***' + String(v).slice(-2);
 const estado = (i && i.estado) || p.estado || s.estado || {};
 const oferta = estado.sel ? { valor: estado.sel.v, prazo: estado.sel.pz, parcela: estado.sel.parc, texto: textoDaOferta(estado) } : null;
-const corpo = p.corpo ? JSON.stringify(p.corpo).replace(/data:[^"]*;base64,[A-Za-z0-9+/=]+/g, 'data:base64-omitido') : '';
 const conteudo = { acao: e.acao, pedido, chamou_financeira: Boolean(chamada), http: chamada ? Number(chamada.statusCode || 0) : null, metodo: p.metodo || '', caminho: p.caminho || '',
   ok: r.ok === true, resposta_ao_agente: r.mensagem, processo: i ? i.processo || '' : '', situacao_operacao: i ? i.situacaoOperacao || '' : '' };
-const ultima = $('Mensagem do lead nesta vez').first().json || {};
-const aceite = ['selecionar_oferta', 'finalizar_proposta'].includes(e.acao) && Boolean(chamada) && i && i.ok === true
-  ? { acao: e.acao, oferta, mensagem_do_lead_id: e.mensagem_id || '', mensagem_do_lead: ultima.texto || '', resumo_confirmado_pelo_lead: e.acao === 'finalizar_proposta' } : null;
-return [{ json: { conteudo, completo: JSON.stringify({ pedido: e, corpo }), aceite, proposta: String(estado.p || ''), dealId: String(s.dealId || '') } }];"""
+const aceite = ['selecionar_oferta', 'finalizar_proposta'].includes(e.acao) && Boolean(chamada) && i && i.ok === true && p.confirmacao
+  ? { acao: e.acao, oferta, mensagem_do_lead_id: e.mensagem_id || '', ...p.confirmacao } : null;
+return [{ json: { conteudo, aceite, proposta: String(estado.p || ''), dealId: String(s.dealId || '') } }];"""
 
 
 def gerar_ferramentas():
@@ -1401,9 +1424,15 @@ def gerar_ferramentas():
         'inputSource': 'workflowInputs', 'workflowInputs': {'values': [{'name': n} for n in ENTRADAS_FERRAMENTAS]}})
     cfg = B.codigo('Config', JS_CONFIG_FERRAMENTAS)
     tabelas = B.sql('Garantir tabelas', DDL)
-    B.cadeia(entrada, cfg, tabelas)
+    confirmacao = B.sql('Confirmação do lead',
+                        "select coalesce((select string_agg(coalesce(m.texto, a.conteudo->>'texto'), ' / ' order by a.id) from credaz.auditoria a "
+                        "left join credaz.wa_mensagens m on m.message_id = a.message_id where a.telefone = $1 and a.tipo = 'entrada' and a.ocorrido_em > now() - interval '1 day' "
+                        "and a.id > coalesce((select max(id) from credaz.auditoria where telefone = $1 and tipo = 'saida'), 0)), '') as resposta, "
+                        "coalesce((select conteudo->'partes' from credaz.auditoria where telefone = $1 and tipo = 'saida' and ocorrido_em > now() - interval '1 day' order by id desc limit 1), '[]'::jsonb)::text as mostrado",
+                        '[' + TEL + ']', executeOnce=True)
+    B.cadeia(entrada, cfg, tabelas, confirmacao)
     variantes, contato = rd_busca_contato(B, 'RD', TEL)
-    B.ligar(tabelas, variantes)
+    B.ligar(confirmacao, variantes)
     tem_q = B.se('Achou negociação?', '/^[a-f0-9]{24}$/.test($json.dealId)')
     ler = B.rd('RD · negociação', 'GET', 'deals/{{ $("RD · contato").first().json.dealId }}')
     cache_campos, guardar_campos = campos_com_cache(B)
@@ -1549,21 +1578,19 @@ def gerar_ferramentas():
     B.ligar(ok_q, recusa_estado, 1)
     B.ligar(recusa_estado, resposta)
 
-    ultima = B.sql('Mensagem do lead nesta vez', "select coalesce((select conteudo->>'texto' from credaz.auditoria where message_id = $1 and tipo = 'entrada' order by id desc limit 1), '') as texto",
-                   '[$("Pedido do agente").first().json.mensagem_id || ""]')
     registro = B.codigo('Registro da ferramenta', JS_REGISTRO_FERRAMENTA)
-    aud = auditar(B, 'Auditar ferramenta', 'ferramenta', TEL, '$("Registro da ferramenta").first().json.conteudo', completo='$("Registro da ferramenta").first().json.completo',
+    aud = auditar(B, 'Auditar ferramenta', 'ferramenta', TEL, '$("Registro da ferramenta").first().json.conteudo',
                   deal='$("Registro da ferramenta").first().json.dealId', proposta='$("Registro da ferramenta").first().json.proposta', mensagem='$("Pedido do agente").first().json.mensagem_id')
     aceite_q = B.se('Houve aceite?', 'Boolean($("Registro da ferramenta").first().json.aceite)')
     aud_aceite = auditar(B, 'Auditar aceite do lead', 'aceite', TEL, '$("Registro da ferramenta").first().json.aceite',
                          deal='$("Registro da ferramenta").first().json.dealId', proposta='$("Registro da ferramenta").first().json.proposta', mensagem='$("Pedido do agente").first().json.mensagem_id')
     devolver = B.codigo('Devolver ao agente', "return [{ json: $('Resposta').first().json }];")
-    B.cadeia(resposta, ultima, registro, aud, aceite_q)
+    B.cadeia(resposta, registro, aud, aceite_q)
     B.ligar(aceite_q, aud_aceite, 0)
     B.ligar(aceite_q, devolver, 1)
     B.ligar(aud_aceite, devolver)
     for n in B.nos:
-        if n['name'] in (operacao, liberar, proposta, cancelar_q, cancelar, nome_q, nome_rd, midia, gravar_q, guardar, gravar, notificar_q, notificar, resposta, ultima, registro, aceite_q, devolver):
+        if n['name'] in (operacao, liberar, proposta, cancelar_q, cancelar, nome_q, nome_rd, midia, gravar_q, guardar, gravar, notificar_q, notificar, resposta, registro, aceite_q, devolver):
             n['executeOnce'] = True
     B.salvar('cfz-ferramentas.json', 'Credaz · CFZ · Ferramentas do agente', chamadores=[ID_ATENDIMENTO])
 

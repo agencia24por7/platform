@@ -86,8 +86,8 @@ Tudo fica no schema `credaz` do Postgres do n8n. A tabela `credaz.auditoria` ace
 |---|---|---|
 | `entrada` | cada mensagem do lead | texto, tipo do arquivo, nome do perfil |
 | `saida` | cada resposta do agente e cada aviso do retorno | partes enviadas, estágio, se houve erro no envio, versão do prompt e modelo |
-| `ferramenta` | cada uso de ferramenta | ação, pedido (CPF, RG, agência e conta mascarados), rota, código HTTP, resposta ao agente e SHA-256 do pedido completo |
-| `aceite` | `selecionar_oferta` e `finalizar_proposta` aceitos pela financeira | oferta (valor, prazo, parcela) e a mensagem do lead que a aceitou |
+| `ferramenta` | cada uso de ferramenta | ação, pedido (só os campos não pessoais abertos), rota, código HTTP e resposta ao agente |
+| `aceite` | `selecionar_oferta` e `finalizar_proposta` aceitos pela financeira | oferta (valor, prazo, parcela), o texto mostrado ao lead, a resposta dele e a regra conferida pelo código |
 | `retorno` | cada evento novo da financeira | situação, processo, decisão e aviso ao lead |
 | `comando` | `#pausar` e `#bot` | o comando |
 
@@ -98,6 +98,8 @@ select ocorrido_em, tipo, conteudo from credaz.auditoria where telefone = '5581�
 select ocorrido_em, conteudo from credaz.auditoria where tipo = 'aceite' and proposta_id = '…';
 select count(*) from credaz.auditoria a join credaz.auditoria b on b.id = (select max(id) from credaz.auditoria where id < a.id) where a.hash_anterior is distinct from b.hash;
 ```
+
+Na auditoria, números com 5 dígitos ou mais, datas de nascimento e e-mails aparecem mascarados. O texto original da mensagem do lead fica só em `credaz.wa_mensagens`, por 30 dias.
 
 A última consulta confere o encadeamento: o resultado deve ser 0. A retenção é de 5 anos (provisório, a confirmar com o jurídico). Mensagens e arquivos têm retenção de 30 dias, eventos de 90 dias e a fila "conferir" de 48 horas.
 

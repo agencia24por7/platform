@@ -83,8 +83,8 @@ Pelo agente de atendimento, este RIPD passa a cobrir um novo tratamento, que só
 - **Dados novos:** texto da conversa no WhatsApp, CPF, data de nascimento, RG, nome da mãe, estado civil, endereço, referências, conta bancária e fotos de documento e da conta de luz.
 - **Destinatários:** a Crefaz, instituição parceira que concede o crédito, e o fornecedor do modelo de linguagem (Google Gemini), com transferência internacional.
 - **Onde fica (ADR 0102):** schema `credaz` do Postgres do n8n.
-  - A conversa completa, as chamadas à financeira (com CPF, RG, agência e conta mascarados) e o aceite das ofertas ficam em `credaz.auditoria`, só de inclusão e encadeada por hash, por 5 anos (provisório).
-  - A memória do agente é lida dessa tabela (30 dias). A antiga `n8n_chat_histories` é apagada para a Credaz.
+  - A conversa completa, as chamadas à financeira e o aceite das ofertas ficam em `credaz.auditoria`, só de inclusão e encadeada por hash, por 5 anos (provisório). Ali, documentos, contas, CPF, datas de nascimento e e-mails ficam mascarados.
+  - O texto original das mensagens fica em `credaz.wa_mensagens` por 30 dias, para o agente ler a conversa. A antiga `n8n_chat_histories` é apagada para a Credaz.
   - Ids, URL de arquivo e estado da proposta ficam nas tabelas `credaz.wa_*` e `credaz.cfz_*`. Mensagens e arquivos são apagados em 30 dias e eventos em 90.
 - **Aviso ao titular:** enviado por código na primeira resposta. Diz que é assistente virtual, para que servem os dados (LGPD) e que dá para falar com uma pessoa.
 - **A decidir pela Credaz:**

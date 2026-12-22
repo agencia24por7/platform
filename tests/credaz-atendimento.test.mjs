@@ -47,7 +47,13 @@ const BASE = { p: '1028865151', conv: CONV, renda: 2114.57, venc: '2026-12-18', 
 function planejar(acao, args, estado, extras = {}) {
   const estadoNo = { ok: true, dealId: DEAL._id, deal: DEAL, ids: IDS, nome: estado.nome || '', contatoNome: 'Maria', contatoId: 'c'.repeat(24), telefone: '5581999990000', etapa: extras.etapa || ETAPA.condicoes, estado, titular: extras.titular || 'Sim', ocupacao: 'CLT' }
   const situacao = extras.situacao === undefined ? { statusCode: 200, body: { success: true, data: { proposta: { situacao: { nome: 'Aguard. Cadastro' } } } } } : extras.situacao
-  const nos = { 'Pedido do agente': { acao, telefone: '5581999990000', ...args }, Estado: estadoNo, Config: { urlRetorno: 'https://x/webhook/r', vendedorNome: 'Sergio Gabriel', vendedorCelular: '81994017872' }, ...(situacao ? { 'CFZ · situação atual': situacao } : {}), ...(extras.nos || {}) }
+  const oferta = estado.sel || {}
+  const valorMostrado = oferta.v || (estado.sim || {}).v || 0
+  const prazoMostrado = args.prazo || oferta.pz || ''
+  const confirmacao = extras.confirmacao === undefined
+    ? { resposta: 'sim, pode ser', mostrado: JSON.stringify([`Fica R$ ${Number(valorMostrado).toLocaleString('pt-BR', { minimumFractionDigits: 2 })} em ${prazoMostrado}x. Posso seguir?`]) }
+    : extras.confirmacao
+  const nos = { 'Pedido do agente': { acao, telefone: '5581999990000', ...args }, Estado: estadoNo, Config: { urlRetorno: 'https://x/webhook/r', vendedorNome: 'Sergio Gabriel', vendedorCelular: '81994017872' }, ...(situacao ? { 'CFZ · situação atual': situacao } : {}), ...(confirmacao ? { 'Confirmação do lead': confirmacao } : {}), ...(extras.nos || {}) }
   return rodar(fluxos.ferramentas, 'Planejar', nos)[0].json
 }
 
@@ -598,15 +604,59 @@ test('auditoria: schema credaz só de inclusão, cada fala, ferramenta e aceite 
   assert.equal(fluxos.atendimento.connections['Responder no WhatsApp'].main[0][0].node, 'Auditar resposta')
   assert.equal(fluxos.atendimento.connections['Mensagem nova?'].main[0][0].node, 'Auditar mensagem do lead')
   assert.ok(no(fluxos.atendimento, 'Auditar resposta').parameters.options.queryReplacement.includes('models/'))
+  const plano = planejar('selecionar_oferta', UC, OFERTA, { situacao: situacaoCfz('Seleção Oferta'),
+    confirmacao: { resposta: 'sim, pode ser 20x. meu cpf 529.982.247-25', mostrado: JSON.stringify(['R$ 1.800,00 em 20x de R$ 279,40, ok?']) } })
+  assert.equal(plano.confirmacao.confirmacao_conferida, true)
   const reg = rodar(fluxos.ferramentas, 'Registro da ferramenta', {
-    'Pedido do agente': { acao: 'selecionar_oferta', telefone: TEL, mensagem_id: 'M9', cpf: '52998224725', conta: '123456', prazo: '20' },
-    Resposta: { ok: true, mensagem: 'ok' }, Planejar: { metodo: 'PUT', caminho: 'x', corpo: { a: 1 } },
+    'Pedido do agente': { acao: 'selecionar_oferta', telefone: TEL, mensagem_id: 'M9', cpf: '52998224725', conta: '123456', nascimento: '10/07/1980', nome_mae: 'Ana Souza', email: 'a@b.com', prazo: '20' },
+    Resposta: { ok: true, mensagem: 'ok' }, Planejar: plano,
     Interpretar: { ok: true, estado: { p: '7', sel: { v: 1800, pz: 20, parc: 279.4 } }, processo: '1' }, 'CFZ · chamada': { statusCode: 202 },
-    Estado: { dealId: DEAL._id }, 'Mensagem do lead nesta vez': { texto: 'sim, pode ser 20x' } })[0].json
+    Estado: { dealId: DEAL._id } })[0].json
   assert.equal(reg.conteudo.pedido.cpf, '***25')
   assert.equal(reg.conteudo.pedido.conta, '***56')
-  assert.equal(reg.aceite.mensagem_do_lead, 'sim, pode ser 20x')
+  assert.equal(reg.conteudo.pedido.nascimento, '***80')
+  assert.equal(reg.conteudo.pedido.nome_mae, '***za')
+  assert.equal(reg.conteudo.pedido.email, '***om')
+  assert.equal(reg.completo, undefined)
+  assert.equal(reg.aceite.resposta_do_lead, 'sim, pode ser 20x. meu cpf ***25')
+  assert.equal(reg.aceite.mostrado_ao_lead, 'R$ 1.800,00 em 20x de R$ 279,40, ok?')
+  assert.equal(reg.aceite.confirmacao_conferida, true)
   assert.equal(reg.aceite.oferta.prazo, 20)
+  assert.equal(rodar(fluxos.ferramentas, 'Registro da ferramenta', { 'Pedido do agente': { acao: 'selecionar_oferta', telefone: TEL }, Resposta: { ok: true }, Planejar: { metodo: 'PUT' },
+    Interpretar: { ok: true, estado: {} }, 'CFZ · chamada': { statusCode: 202 }, Estado: {} })[0].json.aceite, null, 'sem confirmação conferida não há aceite')
   const fim = Object.entries(fluxos.ferramentas.connections).filter(([, v]) => v.main.flat().some((d) => d.node === 'Devolver ao agente')).map(([k]) => k).sort()
   assert.deepEqual(fim, ['Auditar aceite do lead', 'Houve aceite?'])
+})
+
+test('aceite no código: selecionar e finalizar só com o sim do lead à oferta que o agente mostrou', () => {
+  const sel = (resposta, mostrado) => planejar('selecionar_oferta', UC, OFERTA, { situacao: situacaoCfz('Seleção Oferta'), confirmacao: { resposta, mostrado: JSON.stringify([mostrado]) } })
+  const MOSTRADO = 'Para R$ 1.800,00: 24x de R$ 270,57 ou 20x de R$ 279,40. Qual prefere?'
+  assert.equal(sel('pode ser', MOSTRADO).chamar, true)
+  assert.equal(sel('20 vezes', MOSTRADO).chamar, true)
+  assert.equal(sel('quero 20x', MOSTRADO).chamar, true)
+  assert.equal(sel('não, espera', MOSTRADO).ok, false)
+  assert.equal(sel('qual a taxa?', MOSTRADO).ok, false)
+  assert.equal(sel('', MOSTRADO).ok, false)
+  assert.equal(sel('sim', 'Quer seguir? Vencimento em 2026.').ok, false, 'o prazo precisa ter sido mostrado')
+  assert.equal(planejar('selecionar_oferta', UC, OFERTA, { situacao: situacaoCfz('Seleção Oferta'), confirmacao: null }).ok, false, 'sem ler a conversa não seleciona')
+  const pronto = { ...OFERTA, nome: 'Maria Silva', ocup: 1, sel: { v: 1800, pz: 20, parc: 279.4, ok: true }, docs: [{ id: 1 }, { id: 30 }] }
+  const fin = (resposta, mostrado) => planejar('finalizar_proposta', {}, pronto, { confirmacao: { resposta, mostrado: JSON.stringify([mostrado]) } })
+  const semResumo = fin('sim', 'Me manda a foto do RG?')
+  assert.equal(semResumo.ok, false)
+  assert.ok(semResumo.mensagem.includes('resumo'))
+  assert.ok(!fin('sim', 'Resumo: R$ 1.800,00 em 20x de R$ 279,40. Confirma?').mensagem.includes('resumo'), 'com resumo e sim, passa para as demais conferências')
+})
+
+test('máscara da auditoria: some CPF, conta, nascimento e e-mail; valores em reais e prazos ficam', () => {
+  const norm = rodar(fluxos.atendimento, 'Normalizar', { 'WhatsApp (Omni)': { body: { phone: '5581999990000', text: { message: 'cpf 529.982.247-25, nasc 10/07/1980, conta 12345-6, email maria@x.com, quero R$ 12.500,00 em 20x, leitura 26/10/2026' }, messageId: 'M1', senderName: 'Maria' } } })[0].json
+  if (norm.mensagem) {
+    assert.equal(norm.mensagem_auditoria, 'cpf ***25, nasc [data], conta ***56, email [e-mail], quero R$ 12.500,00 em 20x, leitura ***26')
+  }
+  const resultado = rodar(fluxos.atendimento, 'Resultado', {}, { resposta: 'Seu CPF 52998224725 está ok' })[0].json
+  assert.equal(resultado.resposta_auditoria, 'Seu CPF ***25 está ok')
+  assert.equal(resultado.resposta, 'Seu CPF 52998224725 está ok')
+  assert.ok(no(fluxos.atendimento, 'Conversa anterior').parameters.query.includes('coalesce(m.texto'))
+  assert.ok(no(fluxos.atendimento, 'Registrar mensagem').parameters.query.includes('texto'))
+  assert.ok(no(fluxos.atendimento, 'Auditar resposta').parameters.options.queryReplacement.includes('resposta_auditoria'))
+  assert.ok(no(fluxos.atendimento, 'Garantir tabelas').parameters.query.includes('add column if not exists texto'))
 })
