@@ -888,4 +888,11 @@ test('CFZ: chamada com corpo manda Content-Type JSON explícito e o erro da fina
   assert.equal(problema.erro_financeira, 'Unsupported Media Type')
   assert.match(registrar({ statusCode: 400, body: { success: false, errors: ['CPF 52998224725 inválido'] } }).erro_financeira, /^CPF (?!52998224725)/)
   assert.equal(registrar({ statusCode: 202, body: { success: true } }).erro_financeira, null)
+  assert.equal(registrar({ statusCode: 415, body: '<html>Maria Silva 52998224725</html>' }).erro_financeira, 'resposta sem JSON', 'corpo cru nunca é guardado')
+  const eco = rodar(fluxos.ferramentas, 'Registro da ferramenta', { 'Pedido do agente': { acao: 'criar_pre_analise', telefone: TEL, nome_completo: 'Maria Silva Souza', cpf: '52998224725' },
+    Resposta: { ok: false, mensagem: 'x' }, Planejar: { metodo: 'POST', estado: { nome: 'Maria Silva Souza' } }, Interpretar: { ok: false, estado: { nome: 'Maria Silva Souza' } },
+    'CFZ · chamada': { statusCode: 400, body: { errors: ['Cliente Maria Silva Souza já possui proposta'] } }, Estado: {} })[0].json.conteudo
+  assert.ok(!eco.erro_financeira.includes('Maria'), eco.erro_financeira)
+  const longo = registrar({ statusCode: 400, body: { errors: ['x'.repeat(490) + ' contato fulano.de.tal@exemplo.com.br'] } }).erro_financeira
+  assert.ok(longo.length <= 500 && !/fulano|exemplo\.com/.test(longo), 'mascara antes de cortar')
 })

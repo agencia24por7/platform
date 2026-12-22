@@ -1613,17 +1613,19 @@ const pedido = {};
 for (const [k, v] of Object.entries(e)) if (v !== '' && v != null && !['telefone', 'acao'].includes(k)) pedido[k] = ABERTOS.includes(k) ? mascararTexto(v) : '***' + String(v).slice(-2);
 const estado = (i && i.estado) || p.estado || s.estado || {};
 const oferta = estado.sel ? { valor: estado.sel.v, prazo: estado.sel.pz, parcela: estado.sel.parc, texto: textoDaOferta(estado) } : null;
-function erroDaFinanceira(c) {
+function erroDaFinanceira(c, estado) {
   if (!c || Number(c.statusCode || 0) < 400) return null;
   const b = c.body;
-  if (b && typeof b === 'object') {
-    const partes = [...(Array.isArray(b.errors) ? b.errors : b.errors && typeof b.errors === 'object' ? Object.entries(b.errors).map(([k, v]) => k + ': ' + [].concat(v).join(', ')) : []), b.title, b.detail, b.message].filter(Boolean);
-    return mascararTexto(partes.map(String).join(' | ').slice(0, 500)) || null;
-  }
-  return b ? mascararTexto(String(b).slice(0, 500)) : null;
+  if (!b || typeof b !== 'object') return b ? 'resposta sem JSON' : null;
+  const partes = [...(Array.isArray(b.errors) ? b.errors : b.errors && typeof b.errors === 'object' ? Object.entries(b.errors).map(([k, v]) => k + ': ' + [].concat(v).join(', ')) : []), b.title, b.detail, b.message].filter(Boolean);
+  const sigilosos = [...Object.entries(e).filter(([k]) => !ABERTOS.includes(k) && !['acao'].includes(k)).map(([, v]) => v), estado && estado.nome]
+    .map((v) => String(v == null ? '' : v).trim()).filter((v) => v.length >= 3).sort((x, y) => y.length - x.length);
+  let texto = partes.map(String).join(' | ');
+  for (const v of sigilosos) texto = texto.split(v).join('***');
+  return mascararTexto(texto).slice(0, 500) || null;
 }
 const conteudo = { acao: e.acao, pedido, chamou_financeira: Boolean(chamada), http: chamada ? Number(chamada.statusCode || 0) : null, metodo: p.metodo || '', caminho: p.caminho || '',
-  ok: r.ok === true, resposta_ao_agente: r.mensagem, erro_financeira: erroDaFinanceira(chamada), processo: i ? i.processo || '' : '', situacao_operacao: i ? i.situacaoOperacao || '' : '' };
+  ok: r.ok === true, resposta_ao_agente: r.mensagem, erro_financeira: erroDaFinanceira(chamada, estado), processo: i ? i.processo || '' : '', situacao_operacao: i ? i.situacaoOperacao || '' : '' };
 const aceite = ['selecionar_oferta', 'finalizar_proposta'].includes(e.acao) && Boolean(chamada) && i && i.ok === true && p.confirmacao
   ? { acao: e.acao, oferta, mensagem_do_lead_id: e.mensagem_id || '', ...p.confirmacao } : null;
 return [{ json: { conteudo, aceite, proposta: String(estado.p || ''), dealId: String(s.dealId || '') } }];"""
