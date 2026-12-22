@@ -74,9 +74,9 @@ Antes de responder, o agente confere todos os contatos do RD com aquele WhatsApp
    ```
    python3 -I n8n/geradores/credaz_atendimento.py n8n/workflows/clientes/credaz <canalId> <idCredOmni> <idCredEntrada> <idCredCfz> homologacao "Sergio Gabriel" 81994017872
    ```
-6. **Importar uma vez** os 3 JSONs no n8n, inativos e com os ids do manifesto (`CredazAtendWa0001`, `CredazCfzFerram01`, `CredazCfzRetorn01`). Os JSONs do repositório não têm o campo `id`: injete o id do manifesto em cada arquivo antes do `n8n import:workflow`. Sem isso, o n8n cria uma cópia com id aleatório, e o deploy recusa com "não existe workflow com o id". Depois disso, o deploy aplica as mudanças (ADR 0053).
+6. **Importar uma vez** os 3 JSONs no n8n, inativos e com os ids do manifesto (`CredazAtendWa0001`, `CredazCfzFerram01`, `CredazCfzRetorn01`). Os JSONs do repositório não têm o campo `id`: injete o id do manifesto em cada arquivo antes do `n8n import:workflow`. Sem isso, o n8n cria uma cópia com id aleatório, e o deploy recusa com "não existe workflow com o id". Depois disso, o deploy aplica as mudanças (ADR 0053). Feito em 22/12/2026: os 3 importados na VM, as cópias antigas com id aleatório apagadas, e o Atendimento e o Retorno ativados pelo manifesto para o teste em homologação.
 7. **Testar em homologação** com um negócio "Teste…" do começo ao fim. Na mesma rodada, validar os pontos em aberto do ADR 0100.
-8. **Ir para produção:** regerar com `producao`, mergear, ativar o retorno e o atendimento e colocar o botão do WhatsApp na tela final do formulário de luz qualificado (Gerenciador de Anúncios).
+8. **Ir para produção:** regerar com `producao`, mergear e colocar o botão do WhatsApp na tela final do formulário de luz qualificado (Gerenciador de Anúncios).
 
 ## Auditoria e compliance (ADR 0102)
 
