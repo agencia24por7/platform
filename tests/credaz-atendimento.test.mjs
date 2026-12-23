@@ -177,6 +177,8 @@ test('simulação lê os prazos dentro de proposta.operacao, como a homologaçã
   const r = interpretar('simular_oferta', plano, { statusCode: 200, body: real }, ETAPA.coleta)
   assert.ok(r.estado.sim.pz.some(([pz, v]) => pz === 24 && v === 271.6), JSON.stringify(r.estado.sim))
   assert.ok(r.mensagem.includes('24x de'), r.mensagem)
+  const vazioNoReal = { success: true, data: { proposta: { operacao: { prazoValor: [] }, prazoValor: [{ prazo: 24, valorParcela: 271.6 }] } } }
+  assert.ok(interpretar('simular_oferta', plano, { statusCode: 200, body: vazioNoReal }, ETAPA.coleta).estado.sim.pz.length, 'lista vazia não esconde a outra')
 })
 
 test('selecionar usa a parcela da simulação vigente, nunca a dita pelo modelo, e finalizar recusa oferta velha', () => {

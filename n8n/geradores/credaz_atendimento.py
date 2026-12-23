@@ -1575,7 +1575,7 @@ switch (e.acao) {
   }
   case 'simular_oferta': {
     const simulada = dados.proposta || {};
-    const pv = [(simulada.operacao || {}).prazoValor, simulada.prazoValor].find(Array.isArray) || [];
+    const pv = [(simulada.operacao || {}).prazoValor, simulada.prazoValor].find((x) => Array.isArray(x) && x.length) || [];
     const opcoes = pv.map((x) => [Number(x.prazo), Number(x.valorParcela)]).filter(([pz, v]) => pz > 0 && v > 0 && (!est.lim || !est.lim.parc || v <= est.lim.parc)).sort((a, b) => b[0] - a[0]);
     if (!opcoes.length) return [{ json: { ok: false, gravar: false, situacaoOperacao: 'concluida', mensagem: 'Nenhum prazo cabe no limite de parcela para esse valor. Sugira um valor menor.' } }];
     const anterior = est.sel;
@@ -1671,7 +1671,7 @@ function erroDaFinanceira(c, estado) {
   return ocultarSigilosos(texto, estado).slice(0, 500) || null;
 }
 const conteudo = { acao: e.acao, pedido, chamou_financeira: Boolean(chamada), http: chamada ? Number(chamada.statusCode || 0) : null, metodo: p.metodo || '', caminho: p.caminho || '',
-  ok: r.ok === true, resposta_ao_agente: r.ok === true ? r.mensagem : ocultarSigilosos(r.mensagem, estado).slice(0, 1000), erro_financeira: erroDaFinanceira(chamada, estado), processo: i ? i.processo || '' : '', situacao_operacao: i ? i.situacaoOperacao || '' : '' };
+  ok: r.ok === true, resposta_ao_agente: ocultarSigilosos(r.mensagem, estado).slice(0, 1000), erro_financeira: erroDaFinanceira(chamada, estado), processo: i ? i.processo || '' : '', situacao_operacao: i ? i.situacaoOperacao || '' : '' };
 const aceite = ['selecionar_oferta', 'finalizar_proposta'].includes(e.acao) && Boolean(chamada) && i && i.ok === true && p.confirmacao
   ? { acao: e.acao, oferta, mensagem_do_lead_id: e.mensagem_id || '', ...p.confirmacao } : null;
 return [{ json: { conteudo, aceite, proposta: String(estado.p || ''), dealId: String(s.dealId || '') } }];"""
