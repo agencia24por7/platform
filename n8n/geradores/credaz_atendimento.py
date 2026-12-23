@@ -1139,6 +1139,7 @@ const est = JSON.parse(JSON.stringify(s.estado || {}));
 const recusa = (mensagem) => [{ json: { chamar: false, ok: false, mensagem } }];
 const pronto = (mensagem, dados) => [{ json: { chamar: false, ok: true, mensagem, dados: dados || {} } }];
 const so = (v) => String(v == null ? '' : v).replace(/\D/g, '');
+const telefoneBr = (v) => { const t = so(v).replace(/^55(?=\d{10,11}$)/, ''); return /^\d{2}[6-9]\d{7}$/.test(t) ? t.slice(0, 2) + '9' + t.slice(2) : t; };
 const txt = (v, max) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max || 120);
 const num = (v) => {
   let t = String(v == null ? '' : v).replace(/[^\d,.]/g, '');
@@ -1303,7 +1304,7 @@ switch (e.acao) {
     if (!cidade) return recusa('Não achei a cidade na financeira. Confirme o nome da cidade com acentos e a sigla do estado.');
     const nome = txt(e.nome_completo || est.nome, 80).replace(/[^\p{L} '.-]/gu, '').replace(/\s+/g, ' ').trim();
     if (nome.split(' ').filter((x) => x.length >= 2).length < 2 || /whatsapp|cliente/i.test(nome)) return recusa('Preciso do nome completo do lead, como está no documento (nome e sobrenome). Pergunte e tente de novo.');
-    const corpo = { cliente: { cpf, nome, nascimento }, profissional: { ocupacaoId }, contato: { telefone: s.telefone.replace(/^55/, '') },
+    const corpo = { cliente: { cpf, nome, nascimento }, profissional: { ocupacaoId }, contato: { telefone: telefoneBr(s.telefone) },
       endereco: { cidadeId: cidade.id, ...(so(e.cep).length === 8 ? { cep: so(e.cep) } : {}) }, operacao: { urlNotificacao: cfg.urlRetorno } };
     est.ocup = ocupacaoId;
     est.cid = cidade.id;
@@ -1457,10 +1458,10 @@ switch (e.acao) {
       cliente: { nome: est.nome || '', rg: pega('rg', 20), rgEmissor: pega('rg_emissor', 10).toUpperCase(), rgUfId: ufId(e.rg_uf), rgEmissao: dataIso(e.rg_emissao),
         sexo, estadoCivil: civil, nacionalidadeId: 1, naturalidadeUfId: natal ? natal.ufId : 0, naturalidadeCidadeId: natal ? natal.id : 0, grauInstrucaoId: escola,
         nomeMae: pega('nome_mae', 80), ...(civil === 1 ? { nomeConjuge: txt(e.nome_conjuge, 80) } : {}), pep: /^s/i.test(String(e.pep || '').trim()) },
-      contatos: { contato: { ...(txt(e.email) ? { email: txt(e.email).toLowerCase() } : {}), telefone: s.telefone.replace(/^55/, '') },
+      contatos: { contato: { ...(txt(e.email) ? { email: txt(e.email).toLowerCase() } : {}), telefone: telefoneBr(s.telefone) },
         referencia: [
-          { id: 0, nome: pega('ref1_nome', 80), telefone: so(e.ref1_telefone).replace(/^55(?=\d{10,11}$)/, ''), grau: REF[normalizar(e.ref1_tipo)] },
-          { id: 0, nome: pega('ref2_nome', 80), telefone: so(e.ref2_telefone).replace(/^55(?=\d{10,11}$)/, ''), grau: REF[normalizar(e.ref2_tipo)] }] },
+          { id: 0, nome: pega('ref1_nome', 80), telefone: telefoneBr(e.ref1_telefone), grau: REF[normalizar(e.ref1_tipo)] },
+          { id: 0, nome: pega('ref2_nome', 80), telefone: telefoneBr(e.ref2_telefone), grau: REF[normalizar(e.ref2_tipo)] }] },
       endereco: { cep: so(e.cep), logradouro: pega('logradouro', 100), numero: Number(so(e.numero)), bairro: pega('bairro', 60), complemento: txt(e.complemento, 60), cidadeId: cidade ? cidade.id : 0 },
       bancario: { bancoId: banco, agencia: so(e.agencia), digito: so(e.agencia_digito), numero: so(e.conta), conta: 1,
         tipoConta: CONTA[normalizar(e.tipo_conta).replace(/ /g, '_')] ?? CONTA[normalizar(e.tipo_conta)], tempoConta: tempoConta(anosConta) },
