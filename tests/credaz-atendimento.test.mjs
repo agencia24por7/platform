@@ -169,6 +169,18 @@ test('regra do valor: simular outro valor invalida a oferta escolhida e volta a 
   assert.equal(planejar('simular_oferta', { valor: '3000' }, comOferta).ok, false, 'acima do limite')
 })
 
+test('simulação lê os prazos dentro de proposta.operacao, como a homologação da CFZ devolve', () => {
+  const estado = { ...BASE, sim: null, sel: null, fin: false }
+  const plano = planejar('simular_oferta', { valor: '1.500' }, estado)
+  const real = { success: true, data: { proposta: { id: 6, tipoCalculo: 0, tabelaJuros: { id: 613 }, operacao: { valorSolicitado: 1500, prazoValor: [
+    { prazo: 24, valorParcela: 271.6, valorSolicitado: null }, { prazo: 12, valorParcela: 306.38, valorSolicitado: null }] } } } }
+  const r = interpretar('simular_oferta', plano, { statusCode: 200, body: real }, ETAPA.coleta)
+  assert.ok(r.estado.sim.pz.some(([pz, v]) => pz === 24 && v === 271.6), JSON.stringify(r.estado.sim))
+  assert.ok(r.mensagem.includes('24x de'), r.mensagem)
+  const vazioNoReal = { success: true, data: { proposta: { operacao: { prazoValor: [] }, prazoValor: [{ prazo: 24, valorParcela: 271.6 }] } } }
+  assert.ok(interpretar('simular_oferta', plano, { statusCode: 200, body: vazioNoReal }, ETAPA.coleta).estado.sim.pz.length, 'lista vazia não esconde a outra')
+})
+
 test('selecionar usa a parcela da simulação vigente, nunca a dita pelo modelo, e finalizar recusa oferta velha', () => {
   const estado = { ...BASE, sim: { v: 1800, pz: [[24, 270.57], [20, 279.4]] } }
   assert.equal(planejar('selecionar_oferta', { prazo: '18', unidade_consumidora: '166003', data_leitura: '26/10/2026' }, estado).ok, false)
@@ -875,6 +887,58 @@ test('transbordo: só quando o lead pede uma pessoa; tarefa diz o motivo e ningu
   assert.ok(!prompt.includes('em instantes'))
   const codigo = no(fluxos.atendimento, 'Tarefa para o time').parameters.jsCode
   assert.ok(codigo.includes('falha técnica') && codigo.includes('o lead pediu uma pessoa'))
+})
+
+test('CFZ: o corpo da chamada sai sempre, com sendBody literal, e GET vai por um nó sem corpo', () => {
+  for (const n of fluxos.ferramentas.nodes.filter((x) => x.type === 'n8n-nodes-base.httpRequest')) {
+    assert.ok(typeof n.parameters.sendBody !== 'string', n.name + ': sendBody em expressão faz o n8n descartar o jsonBody')
+  }
+  const chamada = no(fluxos.ferramentas, 'CFZ · chamada').parameters
+  assert.equal(chamada.sendBody, true)
+  assert.match(chamada.jsonBody, /JSON\.stringify\(\$\("Planejar"\)\.first\(\)\.json\.corpo\)/)
+  const consulta = no(fluxos.ferramentas, 'CFZ · consulta').parameters
+  assert.equal(consulta.method, 'GET')
+  assert.ok(!consulta.sendBody)
+  const ligacoes = fluxos.ferramentas.connections['Leva corpo?'].main
+  assert.deepEqual(ligacoes.map((saida) => saida.map((l) => l.node)), [['CFZ · chamada'], ['CFZ · consulta']])
+  for (const origem of ['CFZ · chamada', 'CFZ · consulta']) assert.equal(fluxos.ferramentas.connections[origem].main[0][0].node, 'Interpretar')
+  for (const origem of ['Precisa de reserva?', 'Primeira vez?']) {
+    assert.ok(fluxos.ferramentas.connections[origem].main.flat().some((l) => l.node === 'Leva corpo?'), origem)
+    assert.ok(!fluxos.ferramentas.connections[origem].main.flat().some((l) => l.node === 'CFZ · chamada'), origem)
+  }
+  const registro = rodar(fluxos.ferramentas, 'Registro da ferramenta', { 'Pedido do agente': { acao: 'listar_ofertas', telefone: TEL },
+    Resposta: { ok: false, mensagem: 'x' }, Planejar: { metodo: 'GET', caminho: 'propostas/1/produtos-ofertados' },
+    Interpretar: { ok: false, estado: {} }, 'CFZ · consulta': { statusCode: 400, body: '' }, Estado: {} })[0].json.conteudo
+  assert.equal(registro.http, 400)
+  assert.equal(registro.erro_financeira, 'resposta vazia')
+})
+
+test('CFZ: problem+json chega ao n8n como texto em data e mesmo assim vira erro legível para o agente e a auditoria', () => {
+  const problema = JSON.stringify({ type: 'https://tools.ietf.org/html/rfc9110#section-15.5.1', title: 'One or more validation errors occurred.', status: 400,
+    errors: { '': ['A non-empty request body is required.'] }, traceId: '00-x-y-00' })
+  const resposta = { statusCode: 400, statusMessage: 'Bad Request', headers: {}, data: problema }
+  const conteudo = rodar(fluxos.ferramentas, 'Registro da ferramenta', { 'Pedido do agente': { acao: 'criar_pre_analise', telefone: TEL, cpf: '52998224725' },
+    Resposta: { ok: false, mensagem: 'x' }, Planejar: { metodo: 'POST', caminho: 'propostas/pre-analise' },
+    Interpretar: { ok: false, estado: {} }, 'CFZ · chamada': resposta, Estado: {} })[0].json.conteudo
+  assert.match(conteudo.erro_financeira, /A non-empty request body is required/)
+  const r = interpretar('criar_pre_analise', { estado: {}, reserva: 'pre:1' }, resposta, ETAPA.analise)
+  assert.equal(r.ok, false)
+  assert.match(r.mensagem, /A financeira recusou: A non-empty request body is required\./)
+})
+
+test('auditoria: CPF e nome ecoados num problem+json não aparecem em nenhum campo, nem na resposta ao agente', () => {
+  const eco = JSON.stringify({ title: 'One or more validation errors occurred.', status: 400,
+    errors: { 'cliente.cpf': ['O CPF 52998224725 é inválido'], 'cliente.nome': ['Nome Maria Conceição Souza inválido'] } })
+  const resposta = { statusCode: 400, headers: {}, data: eco }
+  const r = interpretar('criar_pre_analise', { estado: {}, reserva: 'pre:1' }, resposta, ETAPA.analise)
+  const conteudo = rodar(fluxos.ferramentas, 'Registro da ferramenta', {
+    'Pedido do agente': { acao: 'criar_pre_analise', telefone: TEL, cpf: '52998224725', nome_completo: 'Maria Conceição Souza' },
+    Resposta: { ok: false, mensagem: r.mensagem }, Planejar: { metodo: 'POST', caminho: 'propostas/pre-analise' },
+    Interpretar: { ok: false, estado: {} }, 'CFZ · chamada': resposta, Estado: {} })[0].json.conteudo
+  const tudo = JSON.stringify(conteudo)
+  assert.ok(!tudo.includes('52998224725'), tudo)
+  assert.ok(!/maria|concei|souza/i.test(tudo), tudo)
+  assert.match(conteudo.resposta_ao_agente, /A financeira recusou/)
 })
 
 test('CFZ: chamada com corpo manda Content-Type JSON explícito e o erro da financeira vai mascarado para a auditoria', () => {
