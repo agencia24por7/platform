@@ -131,6 +131,13 @@ select 1 as pronto;""".replace('@@VERSAO@@', str(VERSAO_ESQUEMA)).replace('@@RET
     '@@ANTIGAS@@', ', '.join("'" + t + "'" for t in TABELAS_ANTIGAS))
 
 JS_COMUM = JS_MASCARAR + r"""const ETAPAS = @@ETAPAS@@;
+const corpoDaResposta = (r) => {
+  if (!r || typeof r !== 'object') return null;
+  if (r.body && typeof r.body === 'object') return r.body;
+  const texto = typeof r.body === 'string' && r.body ? r.body : typeof r.data === 'string' ? r.data : '';
+  if (!texto) return null;
+  try { const j = JSON.parse(texto); return j && typeof j === 'object' ? j : texto; } catch (erro) { return texto; }
+};
 const ORDEM = [ETAPAS.novo, ETAPAS.produto, ETAPAS.analise, ETAPAS.condicoes, ETAPAS.coleta, ETAPAS.banco, ETAPAS.aprovado];
 const normalizar = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 const SITUACOES = [
@@ -1491,10 +1498,12 @@ const plano = $('Planejar').first().json;
 const s = $('Estado').first().json;
 const e = $('Pedido do agente').first().json;
 const r = $json || {};
-const corpo = r.body && typeof r.body === 'object' ? r.body : {};
+const lido = corpoDaResposta(r);
+const corpo = lido && typeof lido === 'object' ? lido : {};
 const status = Number(r.statusCode || 0);
 const dados = corpo.data || {};
-const erros = Array.isArray(corpo.errors) ? corpo.errors.filter(Boolean).join('; ') : '';
+const listaDeErros = Array.isArray(corpo.errors) ? corpo.errors : corpo.errors && typeof corpo.errors === 'object' ? Object.values(corpo.errors).flat() : [];
+const erros = listaDeErros.filter((x) => typeof x === 'string' && x).join('; ') || (status >= 400 && typeof corpo.title === 'string' ? corpo.title : '');
 const est = plano.estado;
 const agora = new Date().toISOString();
 let etapa = plano.etapa || '';
@@ -1565,7 +1574,8 @@ switch (e.acao) {
     break;
   }
   case 'simular_oferta': {
-    const pv = Array.isArray((dados.proposta || {}).prazoValor) ? dados.proposta.prazoValor : [];
+    const simulada = dados.proposta || {};
+    const pv = [(simulada.operacao || {}).prazoValor, simulada.prazoValor].find(Array.isArray) || [];
     const opcoes = pv.map((x) => [Number(x.prazo), Number(x.valorParcela)]).filter(([pz, v]) => pz > 0 && v > 0 && (!est.lim || !est.lim.parc || v <= est.lim.parc)).sort((a, b) => b[0] - a[0]);
     if (!opcoes.length) return [{ json: { ok: false, gravar: false, situacaoOperacao: 'concluida', mensagem: 'Nenhum prazo cabe no limite de parcela para esse valor. Sugira um valor menor.' } }];
     const anterior = est.sel;
@@ -1642,7 +1652,7 @@ const estado = (i && i.estado) || p.estado || s.estado || {};
 const oferta = estado.sel ? { valor: estado.sel.v, prazo: estado.sel.pz, parcela: estado.sel.parc, texto: textoDaOferta(estado) } : null;
 function erroDaFinanceira(c, estado) {
   if (!c || Number(c.statusCode || 0) < 400) return null;
-  const b = c.body;
+  const b = corpoDaResposta(c);
   if (!b || typeof b !== 'object') return b ? 'resposta sem JSON' : 'resposta vazia';
   const lista = (v) => (Array.isArray(v) ? v : v && typeof v === 'object' ? Object.entries(v).map(([k, x]) => k + ': ' + [].concat(x).join(', ')) : v ? [v] : []);
   const partes = ['errors', 'erros', 'erro', 'title', 'detail', 'message', 'mensagem', 'mensagens'].flatMap((k) => lista(b[k])).filter((x) => x != null && x !== '').map((x) => (typeof x === 'object' ? '[objeto]' : String(x)));
