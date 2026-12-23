@@ -81,6 +81,7 @@ Rode a skill `revisar-ambiente` quando:
 - 2026-11-27: rule de frontend (removida no ADR 0089) ganha a exceção da Memória do plano à regra de que Comitê não aparece ao usuário (ADR 0073, que supera em parte o 0069 da Estratégia; 24K-134).
 - 2026-12-03: rule de frontend (removida no ADR 0089) passa a descrever quatro abas no painel do cliente (sai a Estratégia, que vira ferramenta do agente em `/chat`; ADR 0082).
 - 2026-12-04: ADR 0089. O repositório passa a conter só o n8n; saem as rules `banco`, `bigquery`, `frontend` e `testes`, o `CLAUDE.md` e o `AGENTS.md` são reescritos para o n8n, e o CI fica com os jobs `qualidade` e `integracao`. O código do app fica na branch arquivo/orla-app.
+- 2026-12-23: `CLAUDE.md` passa a permitir ler arquivo de credencial (`.env` e afins) só com autorização explícita do humano na sessão, nomeando arquivo e propósito, inclusive em auto mode, por script que usa os valores sem imprimi-los e mascara toda saída. A guarda pré-uso e o `deny` de `Read` no `.claude/settings.json` continuam negando a leitura direta.
 
 ## Identidade visual
 `CLAUDE.md` aponta para `docs/marca/LEIA-ME.md` (cor, tipografia, azulejo, link do Figma e referência visual da azulejaria). Material visual novo parte dali.
