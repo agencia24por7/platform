@@ -583,6 +583,7 @@ const linhas = [
 ].filter(Boolean);
 return [{ json: { entrada: linhas.join('\n'), telefone: msg.telefone, nome, dealId: String(deal._id || deal.id || ''), pausado, gravar, gravarPausa, copiaNova,
   ignorarTurno: outraMaisNova, primeiroContato, historicoResumo: historicoNovo ? JSON.stringify(resumo) : '',
+  transbordoDeSistema: encerrada || !temDeal || alinhado.avisos.some((a) => /chamar_humano|chame o time/i.test(a)) || (Array.isArray(resumo) ? resumo : []).some((h) => h && h.situacao === 'outro pedido ainda aberto'),
   estado: e, corpoRd: { deal: { deal_custom_fields: montado.campos, ...(destino ? { deal_stage_id: destino } : {}) } },
   pausarNoCrm: temDeal && !encerrada && Boolean(ids['Agente IA - pausado até']) } }];"""
 
@@ -613,7 +614,8 @@ REGRAS DE DINHEIRO E CRÉDITO
 - Nunca tranquilize sobre o resultado nem antecipe a decisão da Crefaz: nada de "vai dar certo", "fica tranquila que sai", "é só aguardar o dinheiro".
 - Valores, limites, prazos e parcelas vêm SOMENTE das ferramentas ou do CONTEXTO. Nunca invente nem arredonde. Nunca prometa aprovação: tudo depende da análise.
 - A Credaz não cobra nada e nunca pede dinheiro adiantado, senha de banco, senha do gov.br ou código de SMS. Se o lead mencionar algo assim, alerte sobre golpe.
-- Se uma ferramenta recusar, explique de forma simples o que falta e siga daquele ponto. Se ela disser para não repetir, não repita.
+- Se uma ferramenta recusar, explique de forma simples o que falta e siga daquele ponto. Se ela disser para não repetir, não repita. Se a financeira falhou e o lead pedir para tentar de novo, chame a ferramenta de novo na hora.
+- Nunca diga que vai fazer algo ("vou tentar", "vou enviar", "só um instante") sem chamar a ferramenta nesta mesma resposta. Se é para fazer, chame a ferramenta agora e responda com o resultado.
 - Se a negociação estiver encerrada ou não for encontrada, não use ferramentas: use estagio chamar_humano.
 
 O CRM É A FONTE DA VERDADE
@@ -657,6 +659,12 @@ RESPOSTA_SEGURA = ('Não consigo te garantir aprovação, valor nem prazo: quem 
                    'O que eu faço é levar o seu pedido até ela do jeito mais completo possível.')
 
 CONTINUAR = 'Podemos seguir com o seu pedido?'
+
+SEM_ACAO = ('Me desculpe, não consegui concluir isso agora. '
+            'Pode me mandar a sua mensagem de novo para eu tentar mais uma vez?')
+
+SEM_TRANSBORDO = ('Por aqui eu continuo te ajudando com o seu pedido. '
+                  'Se quiser falar com uma pessoa do time da Credaz, é só me pedir.')
 
 JS_TRAVA_DE_PROMESSA = r"""const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const PROMESSAS = [
@@ -765,18 +773,35 @@ const estado = typeof $json.estado === 'string' ? JSON.parse($json.estado || '{}
 const textoDoLead = ((String(ctx.entrada || '').match(/<mensagem_do_lead>([\s\S]*)<\/mensagem_do_lead>/) || [])[1]) || '';
 const resposta = String(saida.resposta || '').replace(/\\n/g, '\n').trim();
 const motivo = vetarPromessa(resposta, estado, textoDoLead);
-const estagio = ['conversando', 'aguardando_financeira', 'chamar_humano', 'sem_interesse'].includes(saida.estagio) ? saida.estagio : 'conversando';
-const bloqueio = motivo ? { motivo, original: resposta } : null;
+const passos = ($('Agente Credaz').first().json.intermediateSteps) || [];
+const usouFerramenta = passos.length > 0;
+const ordemDaFerramenta = passos.some((p) => /"exigeHumano"\s*:\s*true|chamar_humano|chame o time/i.test(typeof p.observation === 'string' ? p.observation : JSON.stringify(p.observation || '')));
+const PROMETE_ACAO = /\bvou (tentar|enviar|mandar|reenviar|refazer|consultar|verificar|simular|calcular)\b|\bso um (instante|momento)\b|\bum (instante|momentinho)\b/;
+const PEDIU_PESSOA = /\b(pessoa|humano|atendente|vendedor|sergio|gente de verdade)\b|\bfalar com (alguem|o time|a equipe|voces)\b/;
+const contextoDoSistema = String(ctx.entrada || '').split('<mensagem_do_lead>')[0];
+const CASO_DE_SISTEMA = ctx.transbordoDeSistema === true || ordemDaFerramenta || /ENCERRADA|não encontrada \(as ferramentas vão recusar|chamar_humano|chame o time/i.test(contextoDoSistema);
+const NEGA_PESSOA = /\b(nao|sem)\s+(?:(?:precisa|quero|e preciso|necessidade)\s+)?(?:(?:de|chamar|falar com|passar para|passar pra)\s+)*(ninguem|pessoa|atendente|humano|o time|a equipe|o sergio|sergio|vendedor)\b/;
+const pediuPessoa = PEDIU_PESSOA.test(semAcento(textoDoLead).replace(NEGA_PESSOA, ' '));
+const transbordoLegitimo = saida.estagio === 'chamar_humano' && (pediuPessoa || CASO_DE_SISTEMA);
+const promessaSemAcao = !motivo && !usouFerramenta && !transbordoLegitimo && PROMETE_ACAO.test(semAcento(resposta));
+const transbordoSemPedido = !motivo && !promessaSemAcao && saida.estagio === 'chamar_humano' && !transbordoLegitimo;
+const escolhido = ['conversando', 'aguardando_financeira', 'chamar_humano', 'sem_interesse'].includes(saida.estagio) ? saida.estagio : 'conversando';
+const estagio = promessaSemAcao || transbordoSemPedido ? 'conversando' : escolhido;
+const bloqueio = motivo ? { motivo, original: resposta }
+  : promessaSemAcao ? { motivo: 'promessa de ação sem chamar a ferramenta', original: resposta }
+  : transbordoSemPedido ? { motivo: 'transbordo sem pedido do lead', original: resposta } : null;
 function perguntaSegura() {
   const perguntas = resposta.split(/(?<=[.!?])\s+|\n+/).map((f) => f.trim()).filter((f) => /\?$/.test(f) && !/\d/.test(f));
   const ultima = perguntas.reverse().find((f) => vetarPromessa(f, estado, textoDoLead) === '');
   return ultima || @@CONTINUAR@@;
 }
-let partes = motivo ? [estagio === 'chamar_humano' ? @@BLOQUEADA@@ : @@SEGURA@@ + ' ' + perguntaSegura()] : (resposta || 'Só um instante, já te respondo.').split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+let partes = motivo ? [estagio === 'chamar_humano' ? @@BLOQUEADA@@ : @@SEGURA@@ + ' ' + perguntaSegura()]
+  : promessaSemAcao ? [@@SEM_ACAO@@] : transbordoSemPedido ? [@@SEM_TRANSBORDO@@ + ' ' + perguntaSegura()]
+  : (resposta || 'Pode me mandar a sua mensagem de novo?').split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
 if (partes.length > 3) partes = [partes[0], partes[1], partes.slice(2).join('\n\n')];
 if (!motivo && numerosCitados(semAcento(resposta)).some((n) => n.dinheiro || !n.pequeno)) partes = [...partes, @@AVISO_OFERTA@@];
 if (ctx.primeiroContato) partes = [@@AVISO@@, ...partes];
-return partes.map((parte) => ({ json: { telefone: ctx.telefone, nome: ctx.nome, dealId: ctx.dealId, estagio, humano: estagio === 'chamar_humano', aviso: ctx.primeiroContato === true, bloqueio, resposta: parte } }));""".replace('@@AVISO@@', json.dumps(AVISO_INICIAL, ensure_ascii=False)).replace('@@BLOQUEADA@@', json.dumps(RESPOSTA_BLOQUEADA, ensure_ascii=False)).replace('@@AVISO_OFERTA@@', json.dumps(AVISO_OFERTA, ensure_ascii=False)).replace('@@SEGURA@@', json.dumps(RESPOSTA_SEGURA, ensure_ascii=False)).replace('@@CONTINUAR@@', json.dumps(CONTINUAR, ensure_ascii=False))
+return partes.map((parte) => ({ json: { telefone: ctx.telefone, nome: ctx.nome, dealId: ctx.dealId, estagio, humano: estagio === 'chamar_humano', aviso: ctx.primeiroContato === true, bloqueio, resposta: parte } }));""".replace('@@AVISO@@', json.dumps(AVISO_INICIAL, ensure_ascii=False)).replace('@@BLOQUEADA@@', json.dumps(RESPOSTA_BLOQUEADA, ensure_ascii=False)).replace('@@AVISO_OFERTA@@', json.dumps(AVISO_OFERTA, ensure_ascii=False)).replace('@@SEGURA@@', json.dumps(RESPOSTA_SEGURA, ensure_ascii=False)).replace('@@CONTINUAR@@', json.dumps(CONTINUAR, ensure_ascii=False)).replace('@@SEM_ACAO@@', json.dumps(SEM_ACAO, ensure_ascii=False)).replace('@@SEM_TRANSBORDO@@', json.dumps(SEM_TRANSBORDO, ensure_ascii=False))
 
 JS_CONTINGENCIA = r"""const ctx = $('Contexto').first().json;
 const partes = [...(ctx.primeiroContato ? [@@AVISO@@] : []), 'Tive um probleminha aqui para te responder agora. Já avisei o time da Credaz e alguém fala com você assim que possível, no horário de atendimento.'];
@@ -973,7 +998,7 @@ def gerar_atendimento():
 
     agente = A.no('Agente Credaz', '@n8n/n8n-nodes-langchain.agent', 3.1, {
         'promptType': 'define', 'text': '={{ $("Contexto").first().json.entrada }}', 'hasOutputParser': True,
-        'options': {'systemMessage': '=' + PROMPT, 'maxIterations': 10}}, onError='continueErrorOutput')
+        'options': {'systemMessage': '=' + PROMPT, 'maxIterations': 10, 'returnIntermediateSteps': True}}, onError='continueErrorOutput')
     modelo = A.no('Gemini', '@n8n/n8n-nodes-langchain.lmChatGoogleGemini', 1, {
         'modelName': MODELO, 'options': {'temperature': 0.3}}, cred=CRED['gemini'], linha=300)
     parser = A.no('Formato da resposta', '@n8n/n8n-nodes-langchain.outputParserStructured', 1.3, {
@@ -1598,7 +1623,8 @@ const r = i || (p && p.chamar === false ? p : null) || $input.first().json || {}
 const aviso = i && Array.isArray(i.faltando) && i.faltando.length ? ' (aviso interno: campos ausentes no CRM: ' + i.faltando.join(', ') + ')' : '';
 const rd = $('RD · gravar').isExecuted ? $('RD · gravar').first().json : null;
 const falhaRd = rd && rd.error ? ' (o CRM não gravou agora; o time confere)' : '';
-return [{ json: { ok: r.ok === true, mensagem: String(r.mensagem || '') + aviso + falhaRd, dados: r.dados || {} } }];"""
+const mensagemFinal = String(r.mensagem || '') + aviso + falhaRd;
+return [{ json: { ok: r.ok === true, mensagem: mensagemFinal, exigeHumano: /chamar_humano|chame o time/i.test(mensagemFinal), dados: r.dados || {} } }];"""
 
 JS_REGISTRO_FERRAMENTA = JS_COMUM + r"""
 const e = $('Pedido do agente').first().json;
