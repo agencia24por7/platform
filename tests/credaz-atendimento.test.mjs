@@ -1405,7 +1405,11 @@ test('retorno de outro pedido: não troca o pedido ativo se o lead está convers
 test('documento que chegou em outro pedido: enviar_documento recusa e pede para confirmar o titular', () => {
   const a = fluxos.atendimento
   assert.equal(a.connections['Contexto'].main[0][0].node, 'Pedido do arquivo', 'o arquivo guarda o pedido resolvido para a conversa')
-  assert.match(no(a, 'Pedido do arquivo').parameters.query, /update credaz\.wa_midias set deal_id = \$2/)
+  assert.match(no(a, 'Pedido do arquivo').parameters.query, /then null else \$2 end/)
+  assert.match(no(a, 'Pedido do arquivo').parameters.query, /m\.recebido_em < coalesce\(\(select a\.atualizado_em from credaz\.wa_pedido_ativo a/)
+  const guardar = no(a, 'Guardar arquivo').parameters
+  assert.match(guardar.query, /recebido_em\) values \(\$1, \$2, \$3, \$4, coalesce\(nullif\(\$5/)
+  assert.match(guardar.options.queryReplacement, /Normalizar"\)\.first\(\)\.json\.recebido_em/, 'hora de chegada capturada antes da fila')
   assert.match(no(a, 'Pedido do arquivo').parameters.options.queryReplacement, /Contexto"\)\.first\(\)\.json\.dealId/)
   const consulta = no(fluxos.ferramentas, 'Arquivo desta mensagem').parameters
   assert.match(consulta.query, /as antes_do_ativo/)
@@ -1420,6 +1424,9 @@ test('documento que chegou em outro pedido: enviar_documento recusa e pede para 
   assert.equal(planejar('enviar_documento', { tipo_documento: 'identificacao' }, estado, { nos: arquivo('') }).chamar, true, 'um pedido só: arquivo sem pedido vale')
   const antes = planejar('enviar_documento', { tipo_documento: 'identificacao' }, estado, { nos: { ...arquivo(DEAL._id), 'Arquivo desta mensagem': { message_id: 'M1', deal_id: DEAL._id, antes_do_ativo: true } } })
   assert.equal(antes.ok, false, 'arquivo de antes do pedido virar ativo')
+  const enfileirado = planejar('enviar_documento', { tipo_documento: 'identificacao' }, estado, { nos: { ...arquivo(''), 'Arquivo desta mensagem': { message_id: 'M1', deal_id: '', antes_do_ativo: 't' } } })
+  assert.equal(enfileirado.ok, false, 'arquivo que ficou na fila durante a troca de pedido é recusado até o lead confirmar o titular')
+  assert.ok(enfileirado.mensagem.includes('de qual titular é o documento'))
   const doisPedidos = rodar(fluxos.ferramentas, 'Planejar', { 'Pedido do agente': { acao: 'enviar_documento', telefone: TEL, tipo_documento: 'identificacao' },
     Estado: { ok: true, dealId: DEAL._id, deal: DEAL, ids: IDS, estado, telefone: TEL, abertas: [{ id: DEAL._id }, { id: id24('7') }] }, Config: { urlRetorno: 'x' },
     'CFZ · situação atual': { statusCode: 200, body: { success: true, data: { proposta: { situacao: { nome: 'Aguard. Cadastro' } } } } }, ...arquivo('') })[0].json

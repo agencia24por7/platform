@@ -486,9 +486,9 @@
       ],
       "parameters": {
         "operation": "executeQuery",
-        "query": "insert into credaz.wa_midias (message_id, telefone, url, mime) values ($1, $2, $3, $4) on conflict (message_id) do nothing",
+        "query": "insert into credaz.wa_midias (message_id, telefone, url, mime, recebido_em) values ($1, $2, $3, $4, coalesce(nullif($5, '')::timestamptz, now())) on conflict (message_id) do nothing",
         "options": {
-          "queryReplacement": "={{ [$(\"Normalizar\").first().json.message_id, $(\"Normalizar\").first().json.telefone, $(\"Normalizar\").first().json.arquivo.url, $(\"Normalizar\").first().json.arquivo.mime] }}"
+          "queryReplacement": "={{ [$(\"Normalizar\").first().json.message_id, $(\"Normalizar\").first().json.telefone, $(\"Normalizar\").first().json.arquivo.url, $(\"Normalizar\").first().json.arquivo.mime, $(\"Normalizar\").first().json.recebido_em || \"\"] }}"
         }
       },
       "credentials": {
@@ -1496,7 +1496,7 @@
       ],
       "parameters": {
         "operation": "executeQuery",
-        "query": "update credaz.wa_midias set deal_id = $2 where message_id = $1 and $2 ~ '^[a-f0-9]{24}$'",
+        "query": "update credaz.wa_midias m set deal_id = case when m.recebido_em < coalesce((select a.atualizado_em from credaz.wa_pedido_ativo a where a.telefone = m.telefone), '-infinity'::timestamptz) then null else $2 end where m.message_id = $1 and $2 ~ '^[a-f0-9]{24}$'",
         "options": {
           "queryReplacement": "={{ [$(\"Normalizar\").first().json.message_id, $(\"Contexto\").first().json.dealId || \"\"] }}"
         }

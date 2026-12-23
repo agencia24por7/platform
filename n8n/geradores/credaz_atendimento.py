@@ -970,8 +970,8 @@ def gerar_atendimento():
     A.ligar(nova_q, aud_in, 0)
     A.ligar(aud_in, pegar)
     arquivo_q = A.se('Veio arquivo?', 'Boolean($("Normalizar").first().json.arquivo)')
-    guardar = A.sql('Guardar arquivo', 'insert into credaz.wa_midias (message_id, telefone, url, mime) values ($1, $2, $3, $4) on conflict (message_id) do nothing',
-                    '[' + MSG + ', ' + TEL + ', $("Normalizar").first().json.arquivo.url, $("Normalizar").first().json.arquivo.mime]')
+    guardar = A.sql('Guardar arquivo', 'insert into credaz.wa_midias (message_id, telefone, url, mime, recebido_em) values ($1, $2, $3, $4, coalesce(nullif($5, \'\')::timestamptz, now())) on conflict (message_id) do nothing',
+                    '[' + MSG + ', ' + TEL + ', $("Normalizar").first().json.arquivo.url, $("Normalizar").first().json.arquivo.mime, $("Normalizar").first().json.recebido_em || ""]')
     A.ligar(peguei_q, arquivo_q, 0)
     A.ligar(arquivo_q, guardar, 0)
 
@@ -1048,7 +1048,8 @@ def gerar_atendimento():
                             '[$("Contexto").first().json.telefone, String($("Contexto").first().json.gravarPausa), String(!$("RD · atualizar negociação").first().json.error)]')
     ativo_q = A.se('Agente ativo?', '$("Contexto").first().json.pausado !== true && $("Contexto").first().json.ignorarTurno !== true')
     liberar = liberar_vez(A, 'Liberar a vez', TEL, DONO)
-    pedido_do_arquivo = A.sql('Pedido do arquivo', "update credaz.wa_midias set deal_id = $2 where message_id = $1 and $2 ~ '^[a-f0-9]{24}$'",
+    pedido_do_arquivo = A.sql('Pedido do arquivo', "update credaz.wa_midias m set deal_id = case when m.recebido_em < coalesce((select a.atualizado_em from credaz.wa_pedido_ativo a "
+                              "where a.telefone = m.telefone), '-infinity'::timestamptz) then null else $2 end where m.message_id = $1 and $2 ~ '^[a-f0-9]{24}$'",
                               '[' + MSG + ', $("Contexto").first().json.dealId || ""]', executeOnce=True)
     A.cadeia(ctx, pedido_do_arquivo, guardar_hist, copia, sync_q)
     A.ligar(sync_q, sync, 0)
