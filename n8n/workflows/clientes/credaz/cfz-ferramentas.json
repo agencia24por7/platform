@@ -1675,7 +1675,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const i = $('Interpretar').isExecuted ? $('Interpretar').first().json : null;\nconst p = $('Planejar').isExecuted ? $('Planejar').first().json : null;\nconst r = i || (p && p.chamar === false ? p : null) || $input.first().json || {};\nconst aviso = i && Array.isArray(i.faltando) && i.faltando.length ? ' (aviso interno: campos ausentes no CRM: ' + i.faltando.join(', ') + ')' : '';\nconst rd = $('RD · gravar').isExecuted ? $('RD · gravar').first().json : null;\nconst falhaRd = rd && rd.error ? ' (o CRM não gravou agora; o time confere)' : '';\nreturn [{ json: { ok: r.ok === true, mensagem: String(r.mensagem || '') + aviso + falhaRd, dados: r.dados || {} } }];"
+        "jsCode": "const i = $('Interpretar').isExecuted ? $('Interpretar').first().json : null;\nconst p = $('Planejar').isExecuted ? $('Planejar').first().json : null;\nconst r = i || (p && p.chamar === false ? p : null) || $input.first().json || {};\nconst aviso = i && Array.isArray(i.faltando) && i.faltando.length ? ' (aviso interno: campos ausentes no CRM: ' + i.faltando.join(', ') + ')' : '';\nconst rd = $('RD · gravar').isExecuted ? $('RD · gravar').first().json : null;\nconst falhaRd = rd && rd.error ? ' (o CRM não gravou agora; o time confere)' : '';\nconst mensagemFinal = String(r.mensagem || '') + aviso + falhaRd;\nreturn [{ json: { ok: r.ok === true, mensagem: mensagemFinal, exigeHumano: /chamar_humano|chame o time/i.test(mensagemFinal), dados: r.dados || {} } }];"
       },
       "executeOnce": true
     },

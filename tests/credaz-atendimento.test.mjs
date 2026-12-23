@@ -725,9 +725,9 @@ test('nenhuma consulta SQL saiu com argumento vazio por aspas coladas no gerador
   assert.ok(no(fluxos.atendimento, 'Registrar mensagem').parameters.query.includes("nullif($3, '')"))
 })
 
-const responder = (resposta, estado = {}, lead = 'quero simular', estagio = 'conversando') => rodar(fluxos.atendimento, 'Preparar resposta',
-  { Contexto: { telefone: TEL, nome: 'Maria', dealId: 'd1', primeiroContato: false, entrada: 'CONTEXTO\n<mensagem_do_lead>' + lead + '</mensagem_do_lead>' },
-    'Agente Credaz': { output: { resposta, estagio } } }, { estado }).map((i) => i.json)
+const responder = (resposta, estado = {}, lead = 'quero simular', estagio = 'conversando', passos = [{ action: { tool: 'simular_oferta' } }], contexto = 'CONTEXTO', sistema = false) => rodar(fluxos.atendimento, 'Preparar resposta',
+  { Contexto: { telefone: TEL, nome: 'Maria', dealId: 'd1', primeiroContato: false, transbordoDeSistema: sistema, entrada: contexto + '\n<mensagem_do_lead>' + lead + '</mensagem_do_lead>' },
+    'Agente Credaz': { output: { resposta, estagio }, intermediateSteps: passos } }, { estado }).map((i) => i.json)
 
 test('trava de promessa: nenhuma promessa de crédito sai para o lead, só valores e aprovação vindos da financeira', () => {
   const bloqueadas = [
@@ -907,4 +907,48 @@ test('CFZ: chamada com corpo manda Content-Type JSON explícito e o erro da fina
 
 test('CEP da pré-análise: o agente nunca inventa um CEP genérico', () => {
   assert.ok(JSON.stringify(fluxos.ferramentas).includes('Nunca invente nem use um CEP genérico da cidade') || JSON.stringify(fluxos.atendimento).includes('Nunca invente nem use um CEP genérico da cidade'))
+})
+
+test('promessa de ação sem ferramenta: "vou tentar" sem chamar nada vira resposta honesta e fica na auditoria', () => {
+  const [p] = responder('Entendo, Lucas. Vou tentar enviar os seus dados para a financeira mais uma vez agora. Só um instante, por favor.', {}, 'pode tentar de novo', 'conversando', [])
+  assert.equal(p.bloqueio.motivo, 'promessa de ação sem chamar a ferramenta')
+  assert.ok(p.resposta.startsWith('Me desculpe, não consegui concluir isso agora.'))
+  assert.equal(p.humano, false)
+  const [comFerramenta] = responder('Enviei seus dados para a pré-análise. Vou te avisar quando a financeira responder.', {}, 'pode tentar de novo', 'aguardando_financeira', [{ action: { tool: 'criar_pre_analise' } }])
+  assert.equal(comFerramenta.bloqueio, null)
+  const [semPromessa] = responder('Me diz o seu nome completo, como está no documento?', {}, 'oi', 'conversando', [])
+  assert.equal(semPromessa.bloqueio, null)
+})
+
+test('transbordo só com pedido do lead ou caso de sistema; o agente sozinho não passa para o time', () => {
+  const chamou = 'Como o sistema segue sem processar, vou chamar alguém do time da Credaz, combinado?'
+  const [sozinho] = responder(chamou, {}, 'os dados são esses', 'chamar_humano', [])
+  assert.equal(sozinho.humano, false)
+  assert.equal(sozinho.estagio, 'conversando')
+  assert.equal(sozinho.bloqueio.motivo, 'transbordo sem pedido do lead')
+  assert.ok(sozinho.resposta.startsWith('Por aqui eu continuo te ajudando'))
+  assert.equal(responder('Claro, vou chamar alguém do time.', {}, 'quero falar com uma pessoa', 'chamar_humano', [])[0].humano, true)
+  assert.equal(responder('Vou chamar o Sergio.', {}, 'pode me passar pro Sergio?', 'chamar_humano', [])[0].humano, true)
+  assert.equal(responder(chamou, {}, 'não precisa chamar ninguém, tenta de novo', 'chamar_humano', [])[0].humano, false)
+  assert.equal(responder('Vou chamar o time.', {}, 'oi', 'chamar_humano', [], 'Negociação no CRM: sim, etapa X (ENCERRADA: não use ferramentas; chame o time)')[0].humano, true)
+})
+
+test('transbordo legítimo nunca é suprimido: pedido do lead, caso de sistema ou ordem de ferramenta, mesmo com "só um instante"', () => {
+  const frase = 'Só um instante, vou chamar o Sergio para falar com você.'
+  const pediu = responder(frase, {}, 'quero falar com uma pessoa', 'chamar_humano', [])[0]
+  assert.equal(pediu.humano, true)
+  assert.equal(pediu.bloqueio, null)
+  assert.equal(responder(frase, {}, 'oi', 'chamar_humano', [], 'Negociação no CRM: sim, etapa X (ENCERRADA: não use ferramentas; chame o time)')[0].humano, true)
+  assert.equal(responder(frase, {}, 'oi', 'chamar_humano', [], 'CONTEXTO', true)[0].humano, true, 'outro pedido aberto ou valor ilegível vêm como transbordoDeSistema')
+  assert.equal(responder(frase, {}, 'oi', 'chamar_humano', [], 'Mudança feita pelo time no CRM: O campo Valor do CRM está ilegível. Não siga com a oferta: use chamar_humano.')[0].humano, true, 'valor ilegível')
+  const travada = [{ action: { tool: 'selecionar_oferta' }, observation: JSON.stringify({ ok: false, mensagem: 'A proposta está em "Aguard. Assinatura". Use chamar_humano.', exigeHumano: true }) }]
+  assert.equal(responder('Vou chamar o time para te ajudar.', {}, 'quero o prazo de 20x', 'chamar_humano', travada)[0].humano, true, 'trava da financeira')
+  assert.equal(responder('Vou chamar o time.', {}, 'não precisa chamar ninguém, tenta de novo', 'chamar_humano', [])[0].humano, false)
+  assert.equal(responder('Vou chamar o time.', {}, 'não quero falar com atendente', 'chamar_humano', [])[0].humano, false)
+  assert.equal(responder('Vou chamar o time.', {}, 'não precisa de pressa, mas quero falar com uma pessoa', 'chamar_humano', [])[0].humano, true, 'negação de outra coisa não anula o pedido')
+})
+
+test('ferramenta devolve exigeHumano quando a mensagem manda chamar o time', () => {
+  const codigo = no(fluxos.ferramentas, 'Resposta').parameters.jsCode
+  assert.ok(codigo.includes('exigeHumano: /chamar_humano|chame o time/i.test(mensagemFinal)'))
 })
