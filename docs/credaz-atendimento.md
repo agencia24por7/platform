@@ -66,7 +66,9 @@ Antes de responder, o agente confere todos os contatos do RD com aquele WhatsApp
 ## Quem pede e quem é o titular (ADR 0103)
 
 - Quem conversa pode ser o titular ou alguém pedindo por ele. O agente confirma de quem é a conta de luz antes da pré-análise: pergunta se o CRM não diz, ou só confirma o que o formulário diz.
-- Para outra pessoa, o celular do titular precisa ser diferente deste WhatsApp, e a ocupação é a do titular, não a do formulário. A finalização manda o celular do titular à financeira.
+- Para outra pessoa, a ocupação é a do titular, não a do formulário, e a finalização manda o celular do titular à financeira. Se o titular usa o mesmo WhatsApp, o pedido fica marcado como `fone_compartilhado` e não ganha um segundo contato com o mesmo número.
+- O contato do titular só é reaproveitado se o celular e o nome casarem. Se só o celular casar, nasce um contato novo e a anotação pede para conferir.
+- Um retorno da financeira sobre outro pedido só vira o pedido ativo se o lead não estiver conversando sobre outro nos últimos 30 minutos e a situação não for final. Se não virar, o aviso diz de qual titular é. Um documento que chegou em outro pedido é recusado até o lead confirmar de qual titular é.
 - Se a mensagem chega do celular do titular, o agente fala com ele como titular.
 - O contato do WhatsApp é o solicitante e nunca é renomeado com dados de outra pessoa. O titular vira contato próprio, com o celular dele, ligado à negociação.
 - A negociação leva o nome do titular. O campo `Titular da conta de luz` diz se quem pede é o titular (`Sim`) ou não (`Não`), e a primeira anotação diz quem pediu e o vínculo.

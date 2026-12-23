@@ -88,6 +88,7 @@ begin
   create table if not exists credaz.cfz_operacoes (chave text primary key, acao text not null, telefone text not null, deal_id text, proposta_id text, processo_id text, situacao text not null default 'reservada', criado_em timestamptz not null default now(), atualizado_em timestamptz not null default now());
   create index if not exists cfz_operacoes_processo on credaz.cfz_operacoes (processo_id);
   alter table credaz.cfz_operacoes add column if not exists resultado text;
+  alter table credaz.wa_midias add column if not exists deal_id text;
   create table if not exists credaz.cfz_propostas (proposta_id text primary key, deal_id text not null, telefone text not null, ultima_situacao text, final boolean not null default false, criado_em timestamptz not null default now(), atualizado_em timestamptz not null default now());
   create table if not exists credaz.cfz_eventos (chave text primary key, recebido_em timestamptz not null default now());
   alter table credaz.cfz_eventos add column if not exists situacao text not null default 'feito';
@@ -577,9 +578,14 @@ const semResposta = anteriores.slice(ultimaSaida + 1).filter((m) => m.tipo === '
 const dialogo = anteriores.slice(0, ultimaSaida + 1).slice(-20)
   .map((m) => m.tipo === 'entrada' ? 'Lead: ' + limparTexto(m.texto, 500) : 'Você: ' + limparTexto((Array.isArray(m.partes) ? m.partes : [m.texto]).join(' '), 600));
 const primeiroContato = !(conv.avisado === true || conv.avisado === 'true');
+let novidades = [];
+try { novidades = JSON.parse(conv.novidades || '[]'); } catch (erro) { novidades = []; }
+const dealAtual = String(deal._id || deal.id || '');
+const novidadesEmOutros = (Array.isArray(novidades) ? novidades : []).map(String).filter((id) => id && id !== dealAtual)
+  .map((id) => (Array.isArray(contato.abertas) ? contato.abertas : []).find((a) => a.id === id)).filter(Boolean);
 const ped = e.ped && typeof e.ped === 'object' ? e.ped : null;
 const celularBr = (v) => { const t = String(v || '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, ''); return /^\d{2}[6-9]\d{7}$/.test(t) ? t.slice(0, 2) + '9' + t.slice(2) : t; };
-const titularConversa = Boolean(ped && ped.para === 'outra_pessoa' && ped.tel && celularBr(msg.telefone) === celularBr(ped.tel));
+const titularConversa = Boolean(ped && ped.para === 'outra_pessoa' && !ped.fone_compartilhado && ped.tel && celularBr(msg.telefone) === celularBr(ped.tel));
 const paraOutraAgora = Boolean(ped && ped.para === 'outra_pessoa' && !titularConversa);
 const primeiroNomeTitular = String(e.nome || '').trim().split(' ')[0] || 'o titular';
 const abertas = Array.isArray(contato.abertas) ? contato.abertas : [];
@@ -591,6 +597,7 @@ const linhas = [
   `Negociação no CRM: ${temDeal ? 'sim, etapa ' + ((deal.deal_stage || {}).name || '?') + (encerrada ? ' (ENCERRADA: não use ferramentas; chame o time)' : '') : 'não encontrada (as ferramentas vão recusar; chame o time se precisar)'}`,
   `Do formulário${paraOutraAgora ? ' (preenchido por quem conversa, não pelo titular: não use a ocupação dele para o titular)' : ''}: titular da conta de luz: ${campos['Titular da conta de luz'] || 'não informado'}; conta de luz: ${campos['Conta de luz em dia'] || 'não informado'}; ocupação: ${campos['Ocupação'] || 'não informada'}`,
   abertas.length > 1 ? 'Pedidos abertos deste WhatsApp (um por titular):\n' + abertas.map((a, i) => `${i + 1}) ${a.titular ? limparTexto(a.titular, 80) : 'pedido novo sem titular'}${a.criado ? ', aberto em ' + dataBr(a.criado) : ''}${a.atual ? ' (é o pedido desta conversa agora)' : ''}`).join('\n') : '',
+  novidadesEmOutros.length ? 'Chegou novidade da financeira em outro pedido deste WhatsApp (o lead já recebeu o aviso): ' + novidadesEmOutros.map((a) => a.titular ? 'pedido de ' + limparTexto(a.titular, 80) : 'pedido novo sem titular').join(', ') + '. Pergunte se ele quer tratar desse pedido agora; se sim, use trocar_pedido.' : '',
   titularConversa ? `Quem conversa agora é o próprio titular da conta de luz (${limparTexto(primeiroNomeTitular, 40)}), não quem fez o pedido${ped.solic ? ' (' + limparTexto(ped.solic, 40) + ')' : ''}. Fale com ele na 2ª pessoa ("sua pré-análise", "seus documentos").`
     : paraOutraAgora ? `Este pedido é para outra pessoa: titular ${limparTexto(e.nome || '?', 80)} (${limparTexto(ped.vinc || 'vínculo não informado', 40)} de quem conversa). Fale do titular pelo primeiro nome; documentos, conta para receber e assinatura são dele.`
     : ped && ped.para === 'proprio' ? 'Este pedido é do próprio lead (ele é o titular da conta de luz).' : '',
@@ -631,8 +638,8 @@ COMO CONVERSAR
 QUEM PEDE E QUEM É O TITULAR
 - O crédito é sempre do titular da conta de luz: a proposta, os documentos, a conta para receber e a assinatura são dele.
 - Quem conversa pode ser o próprio titular ou alguém da família pedindo por ele (filho, mãe, cônjuge). As duas coisas são permitidas.
-- Se o titular usa este mesmo WhatsApp, quem conversa fala por ele: use pedido_para=proprio com os dados do titular.
-- Se o pedido for para outra pessoa: pergunte o vínculo, o celular do titular com DDD (diferente deste WhatsApp), a ocupação do titular e confirme que o titular sabe do pedido e autoriza o uso dos dados dele. Depois disso, fale do titular pelo primeiro nome ("a pré-análise da Maria foi aprovada"), nunca como se fosse de quem está conversando. Avise que documentos, conta para receber e assinatura precisam ser do titular.
+- Se o titular usa este mesmo WhatsApp, informe este número em telefone_titular; o pedido continua sendo para outra pessoa.
+- Se o pedido for para outra pessoa: pergunte o vínculo, o celular do titular com DDD, a ocupação do titular e confirme que o titular sabe do pedido e autoriza o uso dos dados dele. Depois disso, fale do titular pelo primeiro nome ("a pré-análise da Maria foi aprovada"), nunca como se fosse de quem está conversando. Avise que documentos, conta para receber e assinatura precisam ser do titular.
 
 PASSO A PASSO (siga a ordem; cada passo usa uma ferramenta e só segue se ela responder ok)
 1. Antes de qualquer ferramenta, confirme de quem é a conta de luz da Neoenergia Pernambuco. Se o CONTEXTO não disser, pergunte de forma direta se é do próprio lead ou de outra pessoa. Se o formulário já disser, só confirme numa frase (ex.: "Vi aqui que a conta de luz está no seu nome, certo?"), sem refazer a pergunta.
@@ -963,7 +970,7 @@ def gerar_atendimento():
     A.ligar(nova_q, aud_in, 0)
     A.ligar(aud_in, pegar)
     arquivo_q = A.se('Veio arquivo?', 'Boolean($("Normalizar").first().json.arquivo)')
-    guardar = A.sql('Guardar arquivo', 'insert into credaz.wa_midias (message_id, telefone, url, mime) values ($1, $2, $3, $4) on conflict (message_id) do nothing',
+    guardar = A.sql('Guardar arquivo', 'insert into credaz.wa_midias (message_id, telefone, url, mime, deal_id) values ($1, $2, $3, $4, (select deal_id from credaz.wa_pedido_ativo where telefone = $2)) on conflict (message_id) do nothing',
                     '[' + MSG + ', ' + TEL + ', $("Normalizar").first().json.arquivo.url, $("Normalizar").first().json.arquivo.mime]')
     A.ligar(peguei_q, arquivo_q, 0)
     A.ligar(arquivo_q, guardar, 0)
@@ -1001,7 +1008,10 @@ def gerar_atendimento():
                      "select coalesce((select json_agg(x order by x.id)::text from (select a.id, a.tipo, coalesce(m.texto, a.conteudo->>'texto') as texto, a.conteudo->'partes' as partes, a.message_id from credaz.auditoria a "
                      "left join credaz.wa_mensagens m on a.tipo = 'entrada' and m.message_id = a.message_id where a.telefone = $1 and a.tipo in ('entrada', 'saida') and a.ocorrido_em > now() - interval '30 days' order by a.id desc limit 40) x), '[]') as conversa, "
                      "coalesce((select message_id from credaz.auditoria where telefone = $1 and tipo = 'entrada' order by id desc limit 1), '') as ultima_entrada, "
-                     "exists (select 1 from credaz.auditoria where telefone = $1 and tipo = 'saida' and conteudo->>'aviso' = 'sim') as avisado", '[' + TEL + ']')
+                     "exists (select 1 from credaz.auditoria where telefone = $1 and tipo = 'saida' and conteudo->>'aviso' = 'sim') as avisado, "
+                     "coalesce((select json_agg(distinct a.deal_id)::text from credaz.auditoria a where a.telefone = $1 and a.tipo = 'saida' and a.conteudo->>'origem' = 'retorno da financeira' "
+                     "and a.deal_id is not null and a.ocorrido_em > now() - interval '2 days' and a.id > coalesce((select max(id) from credaz.auditoria where telefone = $1 and tipo = 'saida' "
+                     "and conteudo->>'origem' is null), 0)), '[]') as novidades", '[' + TEL + ']')
     ctx = A.codigo('Contexto', JS_CONTEXTO)
     A.ligar(plano, criar_q)
     A.ligar(criar_q, reservar, 0)
@@ -1363,7 +1373,7 @@ switch (e.acao) {
     const telefoneTitular = telefoneBr(e.telefone_titular);
     if (outra && !vinculo) return recusa('Pergunte o que o titular é de quem está conversando (mãe, pai, filho, cônjuge...) e informe em vinculo.');
     if (outra && !/^\d{2}9\d{8}$/.test(telefoneTitular)) return recusa('Peça o celular do titular com DDD (11 números) e informe em telefone_titular.');
-    if (outra && telefoneTitular === telefoneBr(s.telefone)) return recusa('O celular do titular não pode ser este mesmo WhatsApp. Se o titular usa este WhatsApp, use pedido_para=proprio com os dados dele; se não, peça o celular do próprio titular.');
+    const foneCompartilhado = outra && telefoneTitular === telefoneBr(s.telefone);
     if (outra && !/^s/i.test(String(e.autorizacao_titular || '').trim())) return recusa('Antes de usar os dados de outra pessoa, confirme que o titular sabe do pedido e autoriza o uso dos dados dele (LGPD). Use autorizacao_titular=sim só depois dessa confirmação.');
     const cpf = so(e.cpf);
     if (!cpfValido(cpf)) return recusa('CPF inválido. Peça ao lead para conferir os 11 números.');
@@ -1383,12 +1393,12 @@ switch (e.acao) {
     est.cid = cidade.id;
     est.nome = nome;
     est.titular = 'sim';
-    est.ped = outra ? { para: 'outra_pessoa', vinc: vinculo, solic: String(s.contatoNome || '').trim().split(' ')[0] || '', solicId: String(s.contatoId || ''), tel: telefoneTitular } : { para: 'proprio' };
+    est.ped = outra ? { para: 'outra_pessoa', vinc: vinculo, solic: String(s.contatoNome || '').trim().split(' ')[0] || '', solicId: String(s.contatoId || ''), tel: telefoneTitular, ...(foneCompartilhado ? { fone_compartilhado: true } : {}) } : { para: 'proprio' };
     const tentativa = refazer ? Number(est.preTentativa || 0) + 1 : 0;
     est.preTentativa = tentativa;
     return chamar({ metodo: 'POST', caminho: 'propostas/pre-analise', corpo, reserva: 'pre:' + s.dealId + (tentativa ? ':' + tentativa : ''), estado: est, etapa: ETAPAS.analise,
       cancelarAnterior: refazer ? String(p) : '', nomeContato: !outra && nome !== s.contatoNome ? nome : '',
-      titularContato: outra ? { nome, telefone: '+55' + telefoneTitular } : null,
+      titularContato: outra && !foneCompartilhado ? { nome, telefone: '+55' + telefoneTitular } : null,
       nomeNegociacao: nome + ' · Crédito na conta de energia (Celpe) · WhatsApp', titularDaConta: outra ? 'Não' : 'Sim' });
   }
   case 'novo_pedido': {
@@ -1488,6 +1498,8 @@ switch (e.acao) {
     if (semProposta) return semProposta;
     if (!est.sel || est.sel.ok !== true) return recusa('Os documentos entram depois que a financeira confirmar a oferta escolhida.');
     if (!arquivo || arquivo.ok !== true) return recusa('Não achei o arquivo desta mensagem do lead (ou ele passa de 5 MB). Peça para mandar a foto ou o PDF aqui na conversa, um documento por vez.');
+    const dealDoArquivo = $('Arquivo desta mensagem').isExecuted ? String(($('Arquivo desta mensagem').first().json || {}).deal_id || '') : '';
+    if (dealDoArquivo && dealDoArquivo !== String(s.dealId)) return recusa('Este arquivo chegou quando a conversa estava em outro pedido. Confirme com o lead de qual titular é o documento: se for do outro pedido, use trocar_pedido; se for deste, peça para ele mandar o arquivo de novo.');
     const tipo = normalizar(e.tipo_documento);
     const lista = Array.isArray(est.docsReq) ? est.docsReq : [];
     const procurar = (re, padrao) => (lista.find((d) => re.test(normalizar(d.nome))) || { id: padrao }).id;
@@ -1633,7 +1645,8 @@ switch (e.acao) {
     const solic = ped.solic || 'o contato do WhatsApp';
     nota = 'Agente IA: pré-análise enviada à financeira para ' + (est.nome || 'o titular') + ' (proposta nº ' + proposta + ').'
       + (ped.para === 'outra_pessoa' ? ' Pedido feito por ' + solic + ' pelo WhatsApp; titular ' + (String(est.nome || '').split(' ')[0] || 'da conta') + ' é ' + (ped.vinc || 'parente') + ' de ' + solic + '. '
-        + solic.charAt(0).toUpperCase() + solic.slice(1) + ' confirmou que o titular autorizou o uso dos dados.' : ' Pedido feito pelo próprio titular pelo WhatsApp.');
+        + solic.charAt(0).toUpperCase() + solic.slice(1) + ' confirmou que o titular autorizou o uso dos dados.'
+        + (ped.fone_compartilhado ? ' O titular usa o mesmo WhatsApp do solicitante: nenhum contato novo foi criado para ele.' : '') : ' Pedido feito pelo próprio titular pelo WhatsApp.');
     if (plano.titularDaConta) extras['Titular da conta de luz'] = plano.titularDaConta;
     break;
   }
@@ -1815,17 +1828,18 @@ const contatos = new Map();
 for (const r of respostas) for (const c of (Array.isArray(r.contacts) ? r.contacts : [])) contatos.set(String(c._id || c.id || ''), c);
 const mesmoFone = (c) => (Array.isArray(c.phones) ? c.phones : []).some((f) => aceitos.has(String(f.phone || '').replace(/\D/g, '')));
 const candidatos = [...contatos.values()].filter((c) => !solicitantes.has(String(c._id || c.id || '')) && mesmoFone(c));
-const achado = candidatos.find((c) => normalizar(c.name) === normalizar(alvo.nome)) || candidatos[0];
+const nomeAlvo = normalizar(alvo.nome);
+const mesmoNome = (c) => { const n = normalizar(c.name); return Boolean(n && nomeAlvo) && (n === nomeAlvo || nomeAlvo.includes(n) || n.includes(nomeAlvo)); };
+const achado = candidatos.find(mesmoNome);
 if (achado) {
   const ids = [...new Set([...(Array.isArray(achado.deals) ? achado.deals : []).map((n) => String(n._id || n.id || '')).filter((id) => /^[a-f0-9]{24}$/.test(id)), s.dealId])];
-  const nomeNoCrm = String(achado.name || '').slice(0, 80);
-  const outroNome = normalizar(nomeNoCrm) !== normalizar(alvo.nome);
   return [{ json: { acao: 'vincular', criar: false, id: String(achado._id || achado.id), corpo: { contact: { deal_ids: ids } },
-    nota: 'Titular ' + alvo.nome + ' ligado a esta negociação pelo contato que já existia no CRM com o mesmo celular' + (outroNome ? ' (lá o nome está como "' + nomeNoCrm + '"; confira)' : '') + '.' } }];
+    nota: 'Titular ' + alvo.nome + ' ligado a esta negociação pelo contato que já existia no CRM com o mesmo nome e celular.' } }];
 }
+const parecidos = candidatos.map((c) => String(c.name || 'sem nome').slice(0, 80));
 if (falhou) return [{ json: { acao: 'nada', criar: false, id: '', nota: 'Não consegui buscar o contato do titular ' + alvo.nome + ' no CRM; ligue o contato dele a esta negociação manualmente.' } }];
 return [{ json: { acao: 'criar', criar: true, id: '', corpo: { contact: { name: String(alvo.nome || '').slice(0, 80), phones: [{ phone: alvo.telefone, type: 'cellphone' }], deal_ids: [s.dealId] } },
-  nota: 'Contato do titular ' + alvo.nome + ' criado e ligado a esta negociação.' } }];"""
+  nota: 'Contato do titular ' + alvo.nome + ' criado e ligado a esta negociação.' + (parecidos.length ? ' Já existe contato ' + parecidos.map((n) => '"' + n + '"').join(', ') + ' com o mesmo telefone; conferir.' : '') } }];"""
 
 JS_TEXTO_DA_NOTA = r"""const i = $('Interpretar').first().json;
 const t = $('Titular no RD').isExecuted ? $('Titular no RD').first().json : null;
@@ -1895,7 +1909,7 @@ def gerar_ferramentas():
 
     doc_q = B.se('Precisa de arquivo?', '$("Pedido do agente").first().json.acao === "enviar_documento"')
     ultimo = B.sql('Arquivo desta mensagem',
-                   "select message_id, url, mime from credaz.wa_midias where telefone = $1 and enviada_em is null and (message_id = $2 or ("
+                   "select message_id, url, mime, coalesce(deal_id, '') as deal_id from credaz.wa_midias where telefone = $1 and enviada_em is null and (message_id = $2 or ("
                    "not exists (select 1 from credaz.wa_midias where message_id = $2) and recebido_em > now() - interval '30 minutes' "
                    "and (select count(*) from credaz.wa_midias where telefone = $1 and enviada_em is null and recebido_em > now() - interval '30 minutes') = 1)) "
                    "order by recebido_em desc limit 1",
@@ -2220,6 +2234,12 @@ est.nt = Array.isArray(est.nt) ? est.nt : [];
 const nota = notas.length && !est.nt.includes(chaveEvento) ? 'Agente IA: retorno da financeira (proposta nº ' + loc.proposta_id + '): ' + [...new Set(notas)].join('; ') + '.' : '';
 if (nota) est.nt = [...est.nt, chaveEvento].slice(-30);
 mensagem = String(mensagem || '').replace(/\bcrefaz\b/gi, 'financeira parceira');
+const outroPedido = $('Conversa em outro pedido').isExecuted ? $('Conversa em outro pedido').first().json || {} : {};
+const ativoAgora = String(outroPedido.ativo || '');
+const ehOAtivo = !ativoAgora || ativoAgora === String(deal._id || deal.id);
+const leadEmOutro = outroPedido.ocupado === true || outroPedido.ocupado === 't' || outroPedido.ocupado === 'true';
+const tornarAtivo = !ehOAtivo && !final && !leadEmOutro;
+if (mensagem && !ehOAtivo && !tornarAtivo) mensagem = 'Sobre o pedido de ' + (String(est.nome || '').trim().split(' ')[0] || 'outro titular') + ': ' + mensagem;
 const destino = final ? '' : decidirEtapa(etapaAtual, etapa, voltar);
 const operacaoLida = (propostaLida.data || {}).operacao || {};
 const valorDaFinanceira = numeroCrm(operacaoLida.valorSolicitado) > 0 ? numeroCrm(operacaoLida.valorSolicitado) : 0;
@@ -2227,7 +2247,7 @@ const valorLiberado = valorDaFinanceira ? String(valorDaFinanceira) : est.sel &&
 const extras = final === 'ganha' && valorLiberado ? { 'Valor liberado (R$)': valorLiberado } : {};
 const { campos: listaCampos, faltando } = montarCampos(deal, ids, est, extras);
 return [{ json: {
-  agir: true, chaveEvento, mensagem, final, tarefa, situacaoOperacao, faltando, estado: est, nota, chaveNota: nota ? chaveEvento : '',
+  agir: true, chaveEvento, mensagem, final, tarefa, situacaoOperacao, faltando, estado: est, nota, chaveNota: nota ? chaveEvento : '', tornarAtivo,
   dealId: String(deal._id || deal.id), telefone: loc.telefone, propostaId: loc.proposta_id, processoId: evento ? String(evento.id) : '',
   situacao: nomeSituacao, encerrada: Boolean(final), chaveAviso, sitAnterior, eventoStatus: evento ? String(evento.status || '') : '',
   corpoRd: { deal: { deal_custom_fields: listaCampos, ...(destino ? { deal_stage_id: destino } : {}) } }
@@ -2313,7 +2333,12 @@ def gerar_retorno():
                   '[$("Localizar proposta").first().json.deal_id]')
     decidir = C.codigo('Decidir', JS_DECIDIR)
     C.cadeia(proposta, ler, cache_campos)
-    C.cadeia(guardar_campos, salvo, decidir)
+    em_outro = C.sql('Conversa em outro pedido',
+                     "select coalesce((select deal_id from credaz.wa_pedido_ativo where telefone = $1), '') as ativo, "
+                     "exists (select 1 from credaz.auditoria where telefone = $1 and tipo = 'saida' and deal_id is not null and deal_id <> $2 "
+                     "and conteudo->>'origem' is null and ocorrido_em > now() - interval '30 minutes') as ocupado",
+                     '[' + TEL + ', $("Localizar proposta").first().json.deal_id]', executeOnce=True)
+    C.cadeia(guardar_campos, salvo, em_outro, decidir)
     agir_q = C.se('Algo a fazer?', '$json.agir === true')
     novo = C.sql('Evento novo?', "insert into credaz.cfz_eventos (chave, situacao) values ($1, 'processando') on conflict (chave) do update set situacao = 'processando', atualizado_em = now() "
                  "where credaz.cfz_eventos.situacao = 'falhou' or (credaz.cfz_eventos.situacao = 'processando' and credaz.cfz_eventos.atualizado_em < now() - interval '10 minutes') returning chave",
@@ -2337,7 +2362,7 @@ def gerar_retorno():
                         deal=D + '.dealId', proposta=D + '.propostaId')
     tornar_ativo = C.sql('Tornar o pedido ativo', "insert into credaz.wa_pedido_ativo (telefone, deal_id) select $1, $2 where $3 = 'true' "
                          "on conflict (telefone) do update set deal_id = excluded.deal_id, atualizado_em = now()",
-                         '[' + D + '.telefone, ' + D + '.dealId, String(!$("Avisar no WhatsApp").all().some((i) => Boolean(i.json.error)))]')
+                         '[' + D + '.telefone, ' + D + '.dealId, String(' + D + '.tornarAtivo === true && !$("Avisar no WhatsApp").all().some((i) => Boolean(i.json.error)))]')
     estado_final = C.codigo('Estado final', JS_ESTADO_FINAL)
     guardar = C.sql('Salvar estado', "insert into credaz.cfz_estado (deal_id, estado) values ($1, $2::jsonb) on conflict (deal_id) do update set estado = excluded.estado, atualizado_em = now()",
                     '[' + D + '.dealId, JSON.stringify($("Estado final").first().json.estado)]')

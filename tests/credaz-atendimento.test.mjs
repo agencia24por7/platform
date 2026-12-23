@@ -1071,11 +1071,12 @@ test('contato do titular no RD: casa pelo celular em todas as variantes, nunca u
   assert.equal(vincular.acao, 'vincular')
   assert.equal(vincular.id, 'e'.repeat(24))
   assert.deepEqual(vincular.corpo.contact.deal_ids, ['b'.repeat(24), DEAL._id])
-  assert.ok(!vincular.nota.includes('confira'))
-  const outroNome = titular([{ contacts: [{ ...existente, name: 'Joana S. Lima' }] }])
-  assert.equal(outroNome.acao, 'vincular', 'o celular manda, não o nome')
-  assert.ok(outroNome.nota.includes('"Joana S. Lima"'))
-  for (const lista of [[{ ...existente, _id: 'c'.repeat(24) }], [{ ...existente, _id: 'd'.repeat(24) }], [{ ...existente, phones: [{ phone: '81911112222' }] }], []]) {
+  assert.ok(!vincular.nota.includes('conferir'))
+  assert.equal(titular([{ contacts: [{ ...existente, name: 'Joana' }] }]).acao, 'vincular', 'nome do RD contido no nome completo')
+  const outroNome = titular([{ contacts: [{ ...existente, name: 'Pedro Lima' }] }])
+  assert.equal(outroNome.acao, 'criar', 'só o telefone casando não basta: o contato existente não é alterado')
+  assert.ok(outroNome.nota.includes('Já existe contato "Pedro Lima" com o mesmo telefone; conferir.'))
+  for (const lista of [[{ ...existente, _id: 'c'.repeat(24) }], [{ ...existente, _id: 'd'.repeat(24) }], [{ ...existente, phones: [{ phone: '81911112222' }] }], [], [{ ...existente, name: 'Pedro Lima' }]]) {
     const criar = titular([{ contacts: lista }])
     assert.equal(criar.acao, 'criar')
     assert.deepEqual(criar.corpo.contact, { name: 'Joana Souza', phones: [{ phone: '+5581988776655', type: 'cellphone' }], deal_ids: [DEAL._id] })
@@ -1227,10 +1228,21 @@ test('pedido para outra pessoa: a finalização leva o celular do titular, nunca
   assert.equal(proprio.corpo.proposta.contatos.contato.telefone, '81999990000')
 })
 
-test('pedido para outra pessoa: recusa o celular do titular igual a este WhatsApp e exige a ocupação do titular', () => {
+test('pedido para outra pessoa: titular no mesmo WhatsApp fica marcado sem contato novo, e a ocupação é a do titular', () => {
   const mesmo = planejar('criar_pre_analise', { ...PARA_OUTRA, telefone_titular: '81 99999-0000' }, {}, { nos: CIDADE_GRAVATA })
-  assert.equal(mesmo.ok, false)
-  assert.ok(mesmo.mensagem.includes('não pode ser este mesmo WhatsApp'))
+  assert.equal(mesmo.chamar, true, mesmo.mensagem)
+  assert.equal(mesmo.estado.ped.para, 'outra_pessoa')
+  assert.equal(mesmo.estado.ped.fone_compartilhado, true)
+  assert.equal(mesmo.titularContato, null, 'não cria segundo contato com o mesmo telefone')
+  assert.equal(mesmo.nomeContato, '', 'o solicitante continua sendo o único contato do número')
+  assert.equal(mesmo.nomeNegociacao, 'Joana Souza · Crédito na conta de energia (Celpe) · WhatsApp')
+  for (const campo of ['vinculo', 'autorizacao_titular']) assert.equal(planejar('criar_pre_analise', { ...PARA_OUTRA, telefone_titular: '81 99999-0000', [campo]: '' }, {}, { nos: CIDADE_GRAVATA }).ok, false, campo)
+  const nota = interpretar('criar_pre_analise', mesmo, { statusCode: 200, body: { success: true, data: { processo: { id: 1 }, proposta: { id: 1028876128 } } } }, ETAPA.analise).nota
+  assert.ok(nota.includes('O titular usa o mesmo WhatsApp do solicitante'))
+  const ctxMesmo = contexto({ estado: { nome: 'Joana Souza', ped: { para: 'outra_pessoa', vinc: 'mãe', solic: 'Lucas', tel: '81999990000', fone_compartilhado: true } } })
+  assert.ok(ctxMesmo.entrada.includes('Este pedido é para outra pessoa'))
+  assert.ok(!ctxMesmo.entrada.includes('Quem conversa agora é o próprio titular'))
+  assert.ok(!no(fluxos.atendimento, 'Agente Credaz').parameters.options.systemMessage.includes('use pedido_para=proprio com os dados'))
   const semOcupacao = planejar('criar_pre_analise', { ...PARA_OUTRA, ocupacao: '' }, {}, { nos: CIDADE_GRAVATA })
   assert.equal(semOcupacao.ok, false, 'a ocupação do formulário (CLT) é de quem conversa')
   assert.ok(semOcupacao.mensagem.includes('ocupação do titular'))
@@ -1350,4 +1362,43 @@ test('aviso de assinatura: sem gênero e dizendo que o contrato chega por e-mail
   assert.equal(outra.mensagem, 'A proposta de Joana foi aprovada na análise! A financeira vai mandar por e-mail o contrato para Joana assinar digitalmente. É só conferir os valores e assinar pelo link que chegar. Qualquer dúvida, me chama aqui.')
   const proprio = decidir({ estado: { ...BASE, sit: 'Análise' }, etapa: ETAPA.banco, situacao: 'Aguard. Assinatura' })
   assert.ok(proprio.mensagem.includes('por e-mail'))
+})
+
+test('retorno de outro pedido: não troca o pedido ativo se o lead está conversando em outro ou se a situação é final, e avisa de qual titular é', () => {
+  const nos = (outro, situacao = 'Seleção Oferta') => ({
+    'Localizar proposta': { deal_id: DEAL._id, telefone: TEL, proposta_id: '1028865151', acao: 'criar_pre_analise' },
+    'CFZ · proposta': { body: { data: { proposta: { situacao: { nome: situacao, motivo: [] } } } } },
+    'CFZ · processamento': { body: { data: { evento: { id: 9, status: 'sucesso', detalhes: { proposta: { aprovado: true } } } } } },
+    'RD · negociação': { ...DEAL, deal_stage: { _id: ETAPA.analise } }, 'IDs dos campos': IDS,
+    'Estado salvo': { estado: JSON.stringify({ ...BASE, nome: 'Joana Souza', ped: { para: 'outra_pessoa', solic: 'Lucas' }, proc: { acao: 'criar_pre_analise', id: '9' } }) },
+    ...(outro ? { 'Conversa em outro pedido': outro } : {}) })
+  const ocupado = rodar(fluxos.retorno, 'Decidir', nos({ ativo: id24('7'), ocupado: true }))[0].json
+  assert.equal(ocupado.tornarAtivo, false)
+  assert.ok(ocupado.mensagem.startsWith('Sobre o pedido de Joana: Boa notícia, Lucas'), ocupado.mensagem)
+  const livre = rodar(fluxos.retorno, 'Decidir', nos({ ativo: id24('7'), ocupado: false }))[0].json
+  assert.equal(livre.tornarAtivo, true)
+  assert.ok(livre.mensagem.startsWith('Boa notícia'))
+  const final = rodar(fluxos.retorno, 'Decidir', nos({ ativo: id24('7'), ocupado: false }, 'Negada'))[0].json
+  assert.equal(final.tornarAtivo, false)
+  assert.ok(final.mensagem.startsWith('Sobre o pedido de Joana: '))
+  const jaAtivo = rodar(fluxos.retorno, 'Decidir', nos({ ativo: DEAL._id, ocupado: true }))[0].json
+  assert.ok(!jaAtivo.mensagem.startsWith('Sobre'))
+  assert.match(no(fluxos.retorno, 'Conversa em outro pedido').parameters.query, /interval '30 minutes'/)
+  assert.match(no(fluxos.retorno, 'Tornar o pedido ativo').parameters.options.queryReplacement, /tornarAtivo === true/)
+  const abertas = [{ id: DEAL._id, titular: 'Pedro Lima', atual: true }, { id: id24('7'), titular: 'Joana Souza', atual: false }]
+  const ctx = contexto({ contato: { conhecido: true, contatos: 1, historico: [], abertas }, conversa: { conversa: '[]', ultima_entrada: 'M1', avisado: true, novidades: JSON.stringify([id24('7'), DEAL._id]) } })
+  assert.ok(ctx.entrada.includes('Chegou novidade da financeira em outro pedido deste WhatsApp (o lead já recebeu o aviso): pedido de Joana Souza. Pergunte se ele quer tratar desse pedido agora; se sim, use trocar_pedido.'))
+  assert.match(no(fluxos.atendimento, 'Conversa anterior').parameters.query, /as novidades/)
+})
+
+test('documento que chegou em outro pedido: enviar_documento recusa e pede para confirmar o titular', () => {
+  assert.match(no(fluxos.atendimento, 'Guardar arquivo').parameters.query, /select deal_id from credaz\.wa_pedido_ativo/)
+  assert.match(no(fluxos.ferramentas, 'Arquivo desta mensagem').parameters.query, /deal_id/)
+  const estado = { ...BASE, sel: { v: 1800, pz: 20, parc: 279.4, ok: true }, docsReq: [{ id: 1, nome: 'DOCUMENTO DE IDENTIFICAÇÃO', obrig: true }] }
+  const arquivo = (deal) => ({ 'Arquivo em base64': { ok: true, mime: 'image/jpeg', base64: 'AAAA', message_id: 'M1' }, 'Arquivo desta mensagem': { message_id: 'M1', url: 'x', mime: 'image/jpeg', deal_id: deal } })
+  const outro = planejar('enviar_documento', { tipo_documento: 'identificacao' }, estado, { nos: arquivo(id24('7')) })
+  assert.equal(outro.ok, false)
+  assert.ok(outro.mensagem.includes('de qual titular é o documento'))
+  assert.equal(planejar('enviar_documento', { tipo_documento: 'identificacao' }, estado, { nos: arquivo(DEAL._id) }).chamar, true)
+  assert.equal(planejar('enviar_documento', { tipo_documento: 'identificacao' }, estado, { nos: arquivo('') }).chamar, true)
 })
