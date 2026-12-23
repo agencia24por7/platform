@@ -1650,6 +1650,16 @@ const pedido = {};
 for (const [k, v] of Object.entries(e)) if (v !== '' && v != null && !['telefone', 'acao'].includes(k)) pedido[k] = ABERTOS.includes(k) ? mascararTexto(v) : '***' + String(v).slice(-2);
 const estado = (i && i.estado) || p.estado || s.estado || {};
 const oferta = estado.sel ? { valor: estado.sel.v, prazo: estado.sel.pz, parcela: estado.sel.parc, texto: textoDaOferta(estado) } : null;
+function ocultarSigilosos(texto, estado) {
+  const ACENTOS = { a: '[aáàâãä]', e: '[eéèêë]', i: '[iíìîï]', o: '[oóòôõö]', u: '[uúùûü]', c: '[cç]', n: '[nñ]' };
+  const padrao = (v) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().split(/\s+/)
+    .map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[aeiouncç]/g, (l) => ACENTOS[l] || l)).join('\\s+');
+  const sigilosos = [...Object.entries(e).filter(([k]) => !ABERTOS.includes(k) && k !== 'acao').map(([, v]) => v), estado && estado.nome]
+    .map((v) => String(v == null ? '' : v).trim()).filter((v) => v.length >= 3).sort((x, y) => y.length - x.length);
+  let resultado = String(texto == null ? '' : texto);
+  for (const v of sigilosos) resultado = resultado.replace(new RegExp(padrao(v), 'gi'), '***');
+  return mascararTexto(resultado);
+}
 function erroDaFinanceira(c, estado) {
   if (!c || Number(c.statusCode || 0) < 400) return null;
   const b = corpoDaResposta(c);
@@ -1657,17 +1667,11 @@ function erroDaFinanceira(c, estado) {
   const lista = (v) => (Array.isArray(v) ? v : v && typeof v === 'object' ? Object.entries(v).map(([k, x]) => k + ': ' + [].concat(x).join(', ')) : v ? [v] : []);
   const partes = ['errors', 'erros', 'erro', 'title', 'detail', 'message', 'mensagem', 'mensagens'].flatMap((k) => lista(b[k])).filter((x) => x != null && x !== '').map((x) => (typeof x === 'object' ? '[objeto]' : String(x)));
   const tipo = (v) => (v === null ? 'null' : Array.isArray(v) ? 'lista' : typeof v);
-  let texto = partes.length ? partes.join(' | ') : 'formato desconhecido: ' + Object.entries(b).map(([k, v]) => k + '=' + tipo(v)).join(', ');
-  const ACENTOS = { a: '[aáàâãä]', e: '[eéèêë]', i: '[iíìîï]', o: '[oóòôõö]', u: '[uúùûü]', c: '[cç]', n: '[nñ]' };
-  const padrao = (v) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().split(/\s+/)
-    .map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[aeiouncç]/g, (l) => ACENTOS[l] || l)).join('\\s+');
-  const sigilosos = [...Object.entries(e).filter(([k]) => !ABERTOS.includes(k) && k !== 'acao').map(([, v]) => v), estado && estado.nome]
-    .map((v) => String(v == null ? '' : v).trim()).filter((v) => v.length >= 3).sort((x, y) => y.length - x.length);
-  for (const v of sigilosos) texto = texto.replace(new RegExp(padrao(v), 'gi'), '***');
-  return mascararTexto(texto).slice(0, 500) || null;
+  const texto = partes.length ? partes.join(' | ') : 'formato desconhecido: ' + Object.entries(b).map(([k, v]) => k + '=' + tipo(v)).join(', ');
+  return ocultarSigilosos(texto, estado).slice(0, 500) || null;
 }
 const conteudo = { acao: e.acao, pedido, chamou_financeira: Boolean(chamada), http: chamada ? Number(chamada.statusCode || 0) : null, metodo: p.metodo || '', caminho: p.caminho || '',
-  ok: r.ok === true, resposta_ao_agente: r.mensagem, erro_financeira: erroDaFinanceira(chamada, estado), processo: i ? i.processo || '' : '', situacao_operacao: i ? i.situacaoOperacao || '' : '' };
+  ok: r.ok === true, resposta_ao_agente: r.ok === true ? r.mensagem : ocultarSigilosos(r.mensagem, estado).slice(0, 1000), erro_financeira: erroDaFinanceira(chamada, estado), processo: i ? i.processo || '' : '', situacao_operacao: i ? i.situacaoOperacao || '' : '' };
 const aceite = ['selecionar_oferta', 'finalizar_proposta'].includes(e.acao) && Boolean(chamada) && i && i.ok === true && p.confirmacao
   ? { acao: e.acao, oferta, mensagem_do_lead_id: e.mensagem_id || '', ...p.confirmacao } : null;
 return [{ json: { conteudo, aceite, proposta: String(estado.p || ''), dealId: String(s.dealId || '') } }];"""

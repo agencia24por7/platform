@@ -924,6 +924,21 @@ test('CFZ: problem+json chega ao n8n como texto em data e mesmo assim vira erro 
   assert.match(r.mensagem, /A financeira recusou: A non-empty request body is required\./)
 })
 
+test('auditoria: CPF e nome ecoados num problem+json não aparecem em nenhum campo, nem na resposta ao agente', () => {
+  const eco = JSON.stringify({ title: 'One or more validation errors occurred.', status: 400,
+    errors: { 'cliente.cpf': ['O CPF 52998224725 é inválido'], 'cliente.nome': ['Nome Maria Conceição Souza inválido'] } })
+  const resposta = { statusCode: 400, headers: {}, data: eco }
+  const r = interpretar('criar_pre_analise', { estado: {}, reserva: 'pre:1' }, resposta, ETAPA.analise)
+  const conteudo = rodar(fluxos.ferramentas, 'Registro da ferramenta', {
+    'Pedido do agente': { acao: 'criar_pre_analise', telefone: TEL, cpf: '52998224725', nome_completo: 'Maria Conceição Souza' },
+    Resposta: { ok: false, mensagem: r.mensagem }, Planejar: { metodo: 'POST', caminho: 'propostas/pre-analise' },
+    Interpretar: { ok: false, estado: {} }, 'CFZ · chamada': resposta, Estado: {} })[0].json.conteudo
+  const tudo = JSON.stringify(conteudo)
+  assert.ok(!tudo.includes('52998224725'), tudo)
+  assert.ok(!/maria|concei|souza/i.test(tudo), tudo)
+  assert.match(conteudo.resposta_ao_agente, /A financeira recusou/)
+})
+
 test('CFZ: chamada com corpo manda Content-Type JSON explícito e o erro da financeira vai mascarado para a auditoria', () => {
   for (const nome of ['CFZ · chamada', 'CFZ · cidades']) {
     const cabecalhos = no(fluxos.ferramentas, nome).parameters.headerParameters.parameters
