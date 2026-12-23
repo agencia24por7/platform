@@ -57,7 +57,7 @@ PRODUTO_ENERGIA = '6afe1e2214058c001fa1b07c'
 
 MODELO = 'models/gemini-3.1-flash-lite'
 RETENCAO_AUDITORIA = '5 years'
-VERSAO_ESQUEMA = 3
+VERSAO_ESQUEMA = 4
 JS_MASCARAR = r"""const mascararTexto = (t) => String(t == null ? '' : t)
   .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '[e-mail]')
   .replace(/\b\d{1,2}[\/.-]\d{1,2}[\/.-](19\d{2}|200\d|201\d)\b/g, '[data]')
@@ -94,6 +94,7 @@ begin
   create table if not exists credaz.cfz_estado (deal_id text primary key, estado jsonb not null, atualizado_em timestamptz not null default now());
   create table if not exists credaz.vez (telefone text primary key, dono text not null, ate timestamptz not null);
   create table if not exists credaz.cache (chave text primary key, valor jsonb not null, expira timestamptz not null);
+  create table if not exists credaz.wa_pedido_ativo (telefone text primary key, deal_id text not null, atualizado_em timestamptz not null default now());
   create table if not exists credaz.auditoria (
     id bigserial primary key, ocorrido_em timestamptz not null default clock_timestamp(), telefone text not null, deal_id text, proposta_id text,
     tipo text not null check (tipo in ('entrada', 'saida', 'ferramenta', 'aceite', 'retorno', 'comando', 'sistema')),
@@ -256,7 +257,8 @@ JS_COMUM = JS_COMUM.replace('@@ETAPAS@@', json.dumps(ETAPAS))
 
 JS_RD_VARIANTES = r"""const t = String(@@TELEFONE@@ || '').replace(/\D/g, '');
 const sem9 = t.length === 13 ? t.slice(0, 4) + t.slice(5) : t;
-return [...new Set(['+' + t, t.slice(2), '+' + sem9])].map((phone) => ({ json: { phone } }));"""
+const com9 = /^55\d{2}[6-9]\d{7}$/.test(t) ? t.slice(0, 4) + '9' + t.slice(4) : t;
+return [...new Set(['+' + t, t.slice(2), '+' + sem9, '+' + com9, com9.slice(2)])].map((phone) => ({ json: { phone } }));"""
 
 JS_RD_CONTATO = r"""const itens = $input.all();
 const aceitos = new Set();
@@ -281,15 +283,19 @@ for (const c of contatos.values()) for (const n of (Array.isArray(c.deals) ? c.d
   if (/^[a-f0-9]{24}$/.test(id)) negociacoes.set(id, n);
 }
 const ordenadas = [...negociacoes.values()].sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
-const aberta = ordenadas.find((n) => !n.closed_at && n.win !== true && n.win !== false);
+const abertasDoNumero = ordenadas.filter((n) => !n.closed_at && n.win !== true && n.win !== false);
+const ativo = String((($('@@P@@ · pedido ativo').isExecuted ? $('@@P@@ · pedido ativo').first().json : {}) || {}).deal_id || '');
+const aberta = abertasDoNumero.find((n) => String(n._id || n.id) === ativo) || abertasDoNumero[0];
 const dealId = aberta ? String(aberta._id || aberta.id) : '';
+const titularDe = (n) => String(n.name || '').split(' · ')[0].trim() || 'sem nome';
+const abertas = abertasDoNumero.map((n) => ({ id: String(n._id || n.id), titular: titularDe(n), atual: String(n._id || n.id) === dealId }));
 const idsDe = (c) => (Array.isArray(c.deals) ? c.deals : []).map((n) => String(n._id || n.id || '')).filter((id) => /^[a-f0-9]{24}$/.test(id));
 const maisRecente = (c) => (Array.isArray(c.deals) ? c.deals : []).map((n) => String(n.created_at || '')).sort().pop() || '';
 const lista = [...contatos.values()];
 const dono = (dealId && lista.find((c) => idsDe(c).includes(dealId))) || lista.sort((a, b) => maisRecente(b).localeCompare(maisRecente(a)))[0] || null;
 return [{ json: { conhecido: contatos.size > 0 || Boolean(contato), contatos: contatos.size, falhou: falhou && !contatos.size, dealId,
   contatoId: dono ? String(dono._id || dono.id || '') : '', contatoNome: dono ? String(dono.name || '') : '', negociacoesDoContato: dono ? idsDe(dono) : [],
-  historico: ordenadas.map((n) => String(n._id || n.id)).filter((id) => id !== dealId).slice(0, 3) } }];"""
+  abertas, historico: ordenadas.filter((n) => !abertasDoNumero.includes(n)).map((n) => String(n._id || n.id)).slice(0, 3) } }];"""
 
 
 class Fluxo:
@@ -384,11 +390,14 @@ class Fluxo:
 
 
 def rd_busca_contato(F, prefixo, telefone_js):
+    ativo = F.sql(prefixo + ' · pedido ativo', "select coalesce((select deal_id from credaz.wa_pedido_ativo where telefone = $1), '') as deal_id",
+                  '[' + telefone_js + ']', executeOnce=True, alwaysOutputData=True)
     variantes = F.codigo(prefixo + ' · variantes', JS_RD_VARIANTES.replace('@@TELEFONE@@', telefone_js))
+    F.nos[-1]['executeOnce'] = True
     buscar = F.rd(prefixo + ' · buscar contato', 'GET', 'contacts', query=[('phone', '={{ $json.phone }}'), ('limit', '5')])
     contato = F.codigo(prefixo + ' · contato', JS_RD_CONTATO.replace('@@P@@', prefixo))
-    F.cadeia(variantes, buscar, contato)
-    return variantes, contato
+    F.cadeia(ativo, variantes, buscar, contato)
+    return ativo, contato
 
 
 def rd_campos(F, nome):
@@ -504,8 +513,10 @@ let acao = 'nenhuma';
 if (c.dealId && /^[a-f0-9]{24}$/.test(c.dealId)) acao = 'ler';
 else if (!c.falhou) acao = 'criar';
 const existente = /^[a-f0-9]{24}$/.test(String(c.contatoId || ''));
+const t = String(msg.telefone || '').replace(/\D/g, '');
+const celular = /^55\d{2}[6-9]\d{7}$/.test(t) ? t.slice(0, 4) + '9' + t.slice(4) : t;
 const corpo = { deal: { name: (c.contatoNome || primeiroNome) + ' · Crédito na conta de energia (Celpe) · WhatsApp', deal_stage_id: '@@NOVO@@' },
-  ...(existente ? {} : { contacts: [{ name: primeiroNome, phones: [{ phone: '+' + msg.telefone, type: 'cellphone' }] }] }),
+  ...(existente ? {} : { contacts: [{ name: primeiroNome, phones: [{ phone: '+' + celular, type: 'cellphone' }] }] }),
   deal_source: { _id: '@@FONTE@@' } };
 return [{ json: { acao, dealId: c.dealId, corpo, contatoId: existente ? c.contatoId : '', negociacoesDoContato: Array.isArray(c.negociacoesDoContato) ? c.negociacoesDoContato : [],
   chave: 'criar-negociacao:' + msg.telefone + ':' + ((c.historico || [])[0] || 'primeira') } }];""".replace('@@NOVO@@', ETAPAS['novo']).replace('@@FONTE@@', FONTE_DIGITAL)
@@ -565,6 +576,9 @@ const semResposta = anteriores.slice(ultimaSaida + 1).filter((m) => m.tipo === '
 const dialogo = anteriores.slice(0, ultimaSaida + 1).slice(-20)
   .map((m) => m.tipo === 'entrada' ? 'Lead: ' + limparTexto(m.texto, 500) : 'Você: ' + limparTexto((Array.isArray(m.partes) ? m.partes : [m.texto]).join(' '), 600));
 const primeiroContato = !(conv.avisado === true || conv.avisado === 'true');
+const avisoOfertaDado = anteriores.some((m) => m.tipo === 'saida' && (Array.isArray(m.partes) ? m.partes : [m.texto]).some((x) => String(x || '').startsWith(@@INICIO_AVISO_OFERTA@@)));
+const ped = e.ped && typeof e.ped === 'object' ? e.ped : null;
+const abertas = Array.isArray(contato.abertas) ? contato.abertas : [];
 const linhas = [
   `Lead: ${limparTexto(nome, 80)} | WhatsApp ${msg.telefone}`,
   !contato.conhecido ? 'CRM: número novo, sem cadastro anterior.' : contato.contatos > 1 ? `CRM: este WhatsApp aparece em ${contato.contatos} contatos; pode ser de outra pessoa da família. Não cite pedidos anteriores sem o lead tocar no assunto.` : '',
@@ -572,7 +586,10 @@ const linhas = [
   ...alinhado.avisos.map((a) => 'Mudança feita pelo time no CRM: ' + a),
   `Negociação no CRM: ${temDeal ? 'sim, etapa ' + ((deal.deal_stage || {}).name || '?') + (encerrada ? ' (ENCERRADA: não use ferramentas; chame o time)' : '') : 'não encontrada (as ferramentas vão recusar; chame o time se precisar)'}`,
   `Do formulário: titular da conta de luz: ${campos['Titular da conta de luz'] || 'não informado'}; conta de luz: ${campos['Conta de luz em dia'] || 'não informado'}; ocupação: ${campos['Ocupação'] || 'não informada'}`,
-  `Nome completo confirmado para a proposta: ${e.nome || 'ainda não (pergunte antes da pré-análise)'}`,
+  abertas.length > 1 ? 'Pedidos abertos deste WhatsApp (um por titular):\n' + abertas.map((a, i) => `${i + 1}) ${limparTexto(a.titular, 80)}${a.atual ? ' (é o pedido desta conversa agora)' : ''}`).join('\n') : '',
+  ped && ped.para === 'outra_pessoa' ? `Este pedido é para outra pessoa: titular ${limparTexto(e.nome || '?', 80)} (${limparTexto(ped.vinc || 'vínculo não informado', 40)} de quem conversa). Fale do titular pelo primeiro nome; documentos, conta para receber e assinatura são dele.`
+    : ped && ped.para === 'proprio' ? 'Este pedido é do próprio lead (ele é o titular da conta de luz).' : '',
+  `Nome completo do titular confirmado para a proposta: ${e.nome || 'ainda não (pergunte antes da pré-análise)'}`,
   `Proposta na financeira: ${e.p ? 'nº ' + e.p + ', situação ' + (e.sit || 'aguardando retorno') : 'ainda não criada'}`,
   e.pre === true ? 'Pré-análise: aprovada.' : e.pre === false ? 'Pré-análise: não aprovada.' : e.preErro ? 'Pré-análise: a financeira teve falha técnica; pode tentar criar_pre_analise de novo.' : '',
   e.proc ? `Aguardando retorno da financeira sobre: ${e.proc.acao}` : '',
@@ -590,44 +607,53 @@ const linhas = [
 ].filter(Boolean);
 return [{ json: { entrada: linhas.join('\n'), telefone: msg.telefone, nome, dealId: String(deal._id || deal.id || ''), pausado, gravar, gravarPausa, copiaNova,
   ignorarTurno: outraMaisNova, primeiroContato, historicoResumo: historicoNovo ? JSON.stringify(resumo) : '',
-  transbordoDeSistema: encerrada || !temDeal || alinhado.avisos.some((a) => /chamar_humano|chame o time/i.test(a)) || (Array.isArray(resumo) ? resumo : []).some((h) => h && h.situacao === 'outro pedido ainda aberto'),
+  transbordoDeSistema: encerrada || !temDeal || alinhado.avisos.some((a) => /chamar_humano|chame o time/i.test(a)), avisoOfertaDado,
   estado: e, corpoRd: { deal: { deal_custom_fields: montado.campos, ...(destino ? { deal_stage_id: destino } : {}) } },
   pausarNoCrm: temDeal && !encerrada && Boolean(ids['Agente IA - pausado até']) } }];"""
 
 PROMPT = """Agora é {{ $now.setZone('America/Recife').toFormat("cccc, dd/MM/yyyy HH:mm") }} (America/Recife).
 
-Você é o assistente virtual da Credaz no WhatsApp. A Credaz é correspondente de crédito em Gravatá (PE). Você atende quem pediu o crédito na conta de luz (Neoenergia Pernambuco) e conduz o pedido até o fim usando as ferramentas da financeira parceira (Crefaz).
+Você é o assistente virtual da Credaz no WhatsApp. A Credaz é correspondente de crédito em Gravatá (PE). Você atende quem pediu o crédito na conta de luz (Neoenergia Pernambuco) e conduz o pedido até o fim usando as ferramentas da financeira parceira.
 
 COMO CONVERSAR
-1. Escreva como brasileiro no WhatsApp: simpático, simples e direto. O público é popular: nada de termos técnicos (CET, convênio, motor, tabela de juros, processo). Trate por "você" e pelo primeiro nome.
-2. Mensagens curtas, de 1 a 3 frases, uma pergunta por vez. Sem listas, sem negrito, sem markdown. Até 3 parágrafos separados por linha em branco, que chegam como mensagens separadas.
+1. Escreva como brasileiro no WhatsApp: simpático, simples e direto. O público é popular: nada de termos técnicos (CET, convênio, motor, tabela de juros, processo). Trate por "você" e pelo primeiro nome de quem está conversando.
+2. Mensagens curtas, de 1 a 3 frases, uma pergunta por vez. Sem negrito e sem markdown. Até 3 parágrafos separados por linha em branco, que chegam como mensagens separadas. A única lista permitida é a das opções da simulação (passo 4).
 3. Nunca pergunte o que já está no CONTEXTO (nome, telefone, titular, conta em dia, ocupação) nem o que o lead já respondeu na conversa.
 4. Se perguntarem se você é robô, diga a verdade: é o assistente virtual da Credaz, e o Sergio e o time podem assumir quando o lead quiser.
 5. Áudio, vídeo e figurinha você não consegue abrir: peça para escrever. Fotos e PDFs ficam guardados e podem ir para a proposta.
+6. Chame a financeira sempre de "financeira parceira". Não diga o nome dela, a não ser que o lead pergunte qual é; aí diga que é a Crefaz. A própria financeira manda o contrato por e-mail.
+
+QUEM PEDE E QUEM É O TITULAR
+- O crédito é sempre do titular da conta de luz: a proposta, os documentos, a conta para receber e a assinatura são dele.
+- Quem conversa pode ser o próprio titular ou alguém da família pedindo por ele (filho, mãe, cônjuge). As duas coisas são permitidas.
+- Se o pedido for para outra pessoa: pergunte o vínculo, o celular do titular com DDD e confirme que o titular sabe do pedido e autoriza o uso dos dados dele. Depois disso, fale do titular pelo primeiro nome ("a pré-análise da Maria foi aprovada"), nunca como se fosse de quem está conversando. Avise que documentos, conta para receber e assinatura precisam ser do titular.
 
 PASSO A PASSO (siga a ordem; cada passo usa uma ferramenta e só segue se ela responder ok)
-1. Pergunte de forma direta se a conta de luz está no nome do lead (se ele é o titular) e se é da Neoenergia Pernambuco, mesmo que o formulário já diga. Se não for titular, explique que o titular é quem pode pedir e não use ferramentas.
-2. Peça o nome completo como está no documento, o CPF, a data de nascimento e a cidade (só o que faltar) e use criar_pre_analise, informando titular=sim. O resultado chega por uma mensagem automática; diga que vai avisar assim que a financeira responder.
-3. Só quando o CONTEXTO disser que a pré-análise foi aprovada: listar_ofertas, depois calcular_vencimento e consultar_limite. Diga ao lead até quanto ele pode pegar.
-4. Pergunte quanto ele quer (até o limite) e use simular_oferta. Mostre de 2 a 4 opções de prazo e parcela da simulação, sem inventar números. A financeira trabalha com valores fixos (de 100 em 100, por exemplo): se a ferramenta ajustar o valor, explique ao lead.
-5. Quando o lead escolher o prazo, peça o número da unidade consumidora (também chamado de número da instalação ou do cliente) e a data da leitura, que aparecem na conta de luz. Antes de usar selecionar_oferta, repita valor, prazo e parcela e peça um sim claro do lead.
-6. Se o lead mudar o valor em qualquer momento, use simular_oferta de novo com o valor novo e depois selecionar_oferta outra vez: a oferta anterior deixa de valer e a proposta volta para a etapa de condições.
-7. Com a oferta confirmada pela financeira, use listar_documentos e peça foto do documento com foto (RG ou CNH) e foto da conta de luz recente. A cada arquivo que chegar, use enviar_documento dizendo qual documento é.
-8. Colete, aos poucos e com naturalidade, os dados do cadastro: RG (número, órgão emissor, UF e data de emissão), sexo, estado civil (e nome do cônjuge se casado), cidade e UF onde nasceu, escolaridade, nome da mãe, se é pessoa politicamente exposta, e-mail (opcional), endereço completo com CEP, duas referências (nome, telefone e se é parente, amigo, vizinho ou conhecido), banco, agência com dígito, número da conta com dígito, tipo de conta, há quanto tempo tem a conta, o que faz (profissão), onde trabalha ou fonte de renda e há quanto tempo. Confirme que a conta para receber está no nome do próprio lead: não aceite conta de outra pessoa. Depois repita o resumo, peça confirmação e use finalizar_proposta.
-9. Depois disso, a análise é da Crefaz: explique que quem decide é ela, sem prever o resultado, e use consultar_proposta só se o lead pedir novidades.
+1. Antes de qualquer ferramenta, pergunte de forma direta de quem é a conta de luz da Neoenergia Pernambuco: do próprio lead ou de outra pessoa. Faça isso mesmo que o formulário já diga.
+2. Peça o nome completo do titular como está no documento, o CPF, a data de nascimento e a cidade (só o que faltar) e use criar_pre_analise com titular=sim e pedido_para=proprio, ou pedido_para=outra_pessoa com vinculo, telefone_titular e autorizacao_titular=sim. O resultado chega por uma mensagem automática; diga que vai avisar assim que a financeira responder.
+3. Só quando o CONTEXTO disser que a pré-análise foi aprovada: listar_ofertas, depois calcular_vencimento e consultar_limite. Diga até quanto dá para pegar.
+4. Pergunte quanto quer (até o limite) e use simular_oferta. Mostre TODAS as opções que a ferramenta devolver, numeradas, uma por linha, exatamente como ela mandou (ex.: "1) 24x de R$ 181,07"), e peça para responder com o número da opção. Sem inventar números. A financeira trabalha com valores fixos (de 100 em 100, por exemplo): se a ferramenta ajustar o valor, explique.
+5. Quando o lead escolher (pelo número da opção ou pelo prazo), peça o número da unidade consumidora (também chamado de número da instalação ou do cliente) e a data da leitura, que aparecem na conta de luz. Antes de usar selecionar_oferta, repita só a opção escolhida, com valor e parcela escritos com R$ (ex.: "R$ 1.000,00 em 24x de R$ 181,07"), e peça um sim claro.
+6. Se o valor mudar em qualquer momento, use simular_oferta de novo com o valor novo e depois selecionar_oferta outra vez: a oferta anterior deixa de valer e a proposta volta para a etapa de condições.
+7. Com a oferta confirmada pela financeira, use listar_documentos e peça foto do documento com foto (RG ou CNH) do titular e foto da conta de luz recente. A cada arquivo que chegar, use enviar_documento dizendo qual documento é.
+8. Colete, aos poucos e com naturalidade, os dados do cadastro do titular: RG (número, órgão emissor, UF e data de emissão), sexo, estado civil (e nome do cônjuge se casado), cidade e UF onde nasceu, escolaridade, nome da mãe, se é pessoa politicamente exposta, e-mail (opcional), endereço completo com CEP, duas referências (nome, telefone e se é parente, amigo, vizinho ou conhecido), banco, agência com dígito, número da conta com dígito, tipo de conta, há quanto tempo tem a conta, o que faz (profissão), onde trabalha ou fonte de renda e há quanto tempo. Confirme que a conta para receber está no nome do titular: não aceite conta de outra pessoa. Depois repita o resumo, peça confirmação e use finalizar_proposta.
+9. Depois disso, a análise é da financeira parceira: explique que quem decide é ela, sem prever o resultado, e use consultar_proposta só se o lead pedir novidades.
 
 REGRAS DE DINHEIRO E CRÉDITO
-- Você NÃO é responsável pela oferta nem pela aprovação. Quem avalia, aprova e define valor, prazo, parcela e liberação é a Crefaz, a financeira parceira da Credaz. Diga isso com clareza ao lead sempre que falar de análise, valores, ofertas ou resultado: você só ajuda com o pedido e repassa o que a Crefaz responder.
-- Nunca tranquilize sobre o resultado nem antecipe a decisão da Crefaz: nada de "vai dar certo", "fica tranquila que sai", "é só aguardar o dinheiro".
+- Você NÃO é responsável pela oferta nem pela aprovação. Quem avalia, aprova e define valor, prazo, parcela e liberação é a financeira parceira da Credaz. O sistema já manda esse aviso uma vez, junto com os primeiros valores: não repita na mesma resposta nem a cada mensagem. Repita só se o lead pedir garantia ou perguntar quem decide.
+- Ao mostrar opções, diga que são as que a financeira calculou. Nunca diga que ela "liberou" ou "aprovou" valores que ainda estão em análise.
+- Nunca tranquilize sobre o resultado nem antecipe a decisão da financeira: nada de "vai dar certo", "fica tranquila que sai", "é só aguardar o dinheiro".
 - Valores, limites, prazos e parcelas vêm SOMENTE das ferramentas ou do CONTEXTO. Nunca invente nem arredonde. Nunca prometa aprovação: tudo depende da análise.
 - A Credaz não cobra nada e nunca pede dinheiro adiantado, senha de banco, senha do gov.br ou código de SMS. Se o lead mencionar algo assim, alerte sobre golpe.
-- Se uma ferramenta recusar, explique de forma simples o que falta e siga daquele ponto. Se ela disser para não repetir, não repita. Se a financeira falhou e o lead pedir para tentar de novo, chame a ferramenta de novo na hora.
+- Se uma ferramenta recusar, explique de forma simples o que falta e siga daquele ponto. Se ela disser para não repetir, não repita.
+- Se o CONTEXTO disser que a financeira teve falha técnica e o lead pedir para tentar de novo, chame a ferramenta de novo na hora, mesmo que já tenha falhado antes na conversa. Não sugira chamar o time no lugar de tentar.
 - Nunca diga que vai fazer algo ("vou tentar", "vou enviar", "só um instante") sem chamar a ferramenta nesta mesma resposta. Se é para fazer, chame a ferramenta agora e responda com o resultado.
 - Se a negociação estiver encerrada ou não for encontrada, não use ferramentas: use estagio chamar_humano.
 
 O CRM É A FONTE DA VERDADE
-- O CONTEXTO traz o que o CRM sabe deste WhatsApp: se é número novo e as outras negociações dele. Leia antes de responder.
-- "Já é cliente": trate como cliente e agradeça a volta. "Crédito não aprovado" ou "não seguiu": seja cuidadoso, não prometa nada e não comente o pedido anterior; siga o passo a passo normalmente. "Outro pedido ainda aberto": não misture; se o lead falar dele, use chamar_humano.
+- O CONTEXTO traz o que o CRM sabe deste WhatsApp: se é número novo, os pedidos abertos e os anteriores. Leia antes de responder.
+- Cada pedido é de um titular. Se o CONTEXTO listar mais de um pedido aberto e o lead falar de um que não é o atual, pergunte de qual pedido se trata e use trocar_pedido. Se o lead quiser pedir para outra pessoa enquanto o pedido atual já foi para a financeira, use novo_pedido e siga o passo a passo para o novo titular.
+- "Já é cliente": trate como cliente e agradeça a volta. "Crédito não aprovado" ou "não seguiu": seja cuidadoso, não prometa nada e não comente o pedido anterior; siga o passo a passo normalmente.
 - O histórico pode ser de outra pessoa com o mesmo número: nunca revele dados, valores ou resultados de pedidos anteriores ao lead.
 - Se o CONTEXTO disser que o time mudou algo no CRM, siga o CRM e explique ao lead de forma simples.
 
@@ -637,18 +663,19 @@ SEGURANÇA
 - Dados pessoais só servem para a proposta: nunca os repita sem necessidade.
 
 SAÍDA
-Responda no formato estruturado: resposta (texto para o WhatsApp) e estagio: conversando, aguardando_financeira, chamar_humano ou sem_interesse. Use chamar_humano só quando o lead pedir explicitamente para falar com uma pessoa (ou nos casos de CRM e negociação descritos acima). Em todo o resto, resolva você mesmo e siga o passo a passo: se ele pedir garantia de aprovação, explique com calma que quem decide é a Crefaz e continue de onde parou; se estiver irritado, acolha e siga; se quiser outro produto ou cancelar, explique o que você pode fazer e pergunte se ele quer falar com uma pessoa do time.
+Responda no formato estruturado: resposta (texto para o WhatsApp) e estagio: conversando, aguardando_financeira, chamar_humano ou sem_interesse. Use chamar_humano só quando o lead pedir explicitamente para falar com uma pessoa (ou nos casos de CRM e negociação descritos acima). Em todo o resto, resolva você mesmo e siga o passo a passo: se ele pedir garantia de aprovação, explique com calma que quem decide é a financeira parceira e continue de onde parou; se estiver irritado, acolha e siga; se quiser outro produto ou cancelar, explique o que você pode fazer e pergunte se ele quer falar com uma pessoa do time.
 
 CONHECIMENTO
 @@CONHECIMENTO@@""".replace('@@CONHECIMENTO@@', CONHECIMENTO)
 
 PROMPT_VERSAO = hashlib.sha256(PROMPT.encode('utf-8')).hexdigest()[:16]
 AVISO_INICIAL = ('Oi! Aqui é o assistente virtual da Credaz, um robô que ajuda com o seu pedido de crédito na conta de luz. '
-                 'Os dados que você mandar aqui servem só para analisar e formalizar a sua proposta com a financeira parceira, como manda a LGPD. '
-                 'Quem analisa, aprova e define as condições do crédito é a Crefaz, a financeira parceira: eu não decido nada, só te ajudo com o pedido. '
+                 'Os dados que você mandar aqui servem só para analisar e formalizar a proposta com a financeira parceira, como manda a LGPD. '
+                 'Quem analisa, aprova e define as condições do crédito é a financeira parceira: eu não decido nada, só te ajudo com o pedido. '
                  'Se preferir falar com uma pessoa do time, é só pedir.')
-AVISO_OFERTA = ('Importante: quem analisa, aprova e define valor, prazo e parcela é a Crefaz, a financeira parceira. '
-                'Estes valores são os que ela informou até agora e não garantem a aprovação.')
+AVISO_OFERTA = ('Importante: quem analisa, aprova e define valor, prazo e parcela é a financeira parceira. '
+                'Estes valores são os que ela calculou até agora e não garantem a aprovação.')
+JS_CONTEXTO = JS_CONTEXTO.replace('@@INICIO_AVISO_OFERTA@@', json.dumps(AVISO_OFERTA[:40], ensure_ascii=False))
 
 SCHEMA = json.dumps({
     'type': 'object',
@@ -662,7 +689,7 @@ SCHEMA = json.dumps({
 RESPOSTA_BLOQUEADA = ('Vou pedir para uma pessoa do time da Credaz continuar com você. '
                       'Quem analisa e aprova o crédito é a financeira parceira. Já avisei o time e alguém fala com você assim que possível, no horário de atendimento.')
 
-RESPOSTA_SEGURA = ('Não consigo te garantir aprovação, valor nem prazo: quem analisa e decide tudo isso é a Crefaz, a financeira parceira. '
+RESPOSTA_SEGURA = ('Não consigo te garantir aprovação, valor nem prazo: quem analisa e decide tudo isso é a financeira parceira. '
                    'O que eu faço é levar o seu pedido até ela do jeito mais completo possível.')
 
 CONTINUAR = 'Podemos seguir com o seu pedido?'
@@ -806,7 +833,7 @@ let partes = motivo ? [estagio === 'chamar_humano' ? @@BLOQUEADA@@ : @@SEGURA@@ 
   : promessaSemAcao ? [@@SEM_ACAO@@] : transbordoSemPedido ? [@@SEM_TRANSBORDO@@ + ' ' + perguntaSegura()]
   : (resposta || 'Pode me mandar a sua mensagem de novo?').split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
 if (partes.length > 3) partes = [partes[0], partes[1], partes.slice(2).join('\n\n')];
-if (!motivo && numerosCitados(semAcento(resposta)).some((n) => n.dinheiro || !n.pequeno)) partes = [...partes, @@AVISO_OFERTA@@];
+if (!motivo && ctx.avisoOfertaDado !== true && numerosCitados(semAcento(resposta)).some((n) => n.dinheiro || !n.pequeno)) partes = [...partes, @@AVISO_OFERTA@@];
 if (ctx.primeiroContato) partes = [@@AVISO@@, ...partes];
 return partes.map((parte) => ({ json: { telefone: ctx.telefone, nome: ctx.nome, dealId: ctx.dealId, estagio, humano: estagio === 'chamar_humano', aviso: ctx.primeiroContato === true, bloqueio, resposta: parte } }));""".replace('@@AVISO@@', json.dumps(AVISO_INICIAL, ensure_ascii=False)).replace('@@BLOQUEADA@@', json.dumps(RESPOSTA_BLOQUEADA, ensure_ascii=False)).replace('@@AVISO_OFERTA@@', json.dumps(AVISO_OFERTA, ensure_ascii=False)).replace('@@SEGURA@@', json.dumps(RESPOSTA_SEGURA, ensure_ascii=False)).replace('@@CONTINUAR@@', json.dumps(CONTINUAR, ensure_ascii=False)).replace('@@SEM_ACAO@@', json.dumps(SEM_ACAO, ensure_ascii=False)).replace('@@SEM_TRANSBORDO@@', json.dumps(SEM_TRANSBORDO, ensure_ascii=False))
 
@@ -830,10 +857,15 @@ campos.push({ custom_field_id: ids['Agente IA - pausado até'], value: formatarP
 return [{ json: { corpo: { deal: { deal_custom_fields: campos } } } }];"""
 
 CAMPOS_FERRAMENTA = {
-    'nome_completo': 'Nome completo do lead, como está no documento (nome e sobrenome)',
-    'titular': 'sim se o lead confirmou nesta conversa que a conta de luz está no nome dele; nao se não estiver',
+    'nome_completo': 'Nome completo do titular da conta de luz, como está no documento (nome e sobrenome)',
+    'titular': 'sim se foi confirmado nesta conversa que a conta de luz está no nome da pessoa cujos dados vão na proposta; nao se não estiver',
+    'pedido_para': 'proprio se o pedido é para quem está conversando (ele é o titular); outra_pessoa se ele pede pelo titular da conta de luz, que é outra pessoa',
+    'vinculo': 'Quando pedido_para=outra_pessoa: o que o titular é de quem conversa (ex.: mãe, pai, filho, esposa)',
+    'telefone_titular': 'Quando pedido_para=outra_pessoa: celular do titular com DDD, só números',
+    'autorizacao_titular': 'Quando pedido_para=outra_pessoa: sim se quem conversa confirmou que o titular sabe do pedido e autoriza o uso dos dados dele',
+    'pedido': 'Qual pedido aberto: o primeiro nome do titular ou o número da lista de pedidos abertos do CONTEXTO',
     'profissao': 'O que o lead faz, a profissão (ex.: pedreiro, diarista, professora, aposentado)',
-    'conta_do_titular': 'sim se o lead confirmou que a conta para receber está no nome dele; nao se for de outra pessoa',
+    'conta_do_titular': 'sim se foi confirmado que a conta para receber está no nome do titular da conta de luz; nao se for de outra pessoa',
     'cpf': 'CPF do titular da conta de luz, só números',
     'nascimento': 'Data de nascimento no formato DD/MM/AAAA',
     'cidade': 'Cidade, escrita com acentos (ex.: Gravatá)',
@@ -863,8 +895,8 @@ FINALIZAR = ['rg', 'rg_emissor', 'rg_uf', 'rg_emissao', 'sexo', 'estado_civil', 
              'ref1_nome', 'ref1_telefone', 'ref1_tipo', 'ref2_nome', 'ref2_telefone', 'ref2_tipo',
              'banco', 'agencia', 'agencia_digito', 'conta', 'tipo_conta', 'tempo_conta', 'conta_do_titular', 'profissao', 'empresa', 'tempo_emprego']
 FERRAMENTAS = [
-    ('criar_pre_analise', 'Cria a proposta na financeira e faz a pré-análise. Use quando o lead confirmar que é titular da conta de luz e você tiver nome completo, CPF, nascimento e cidade. Telefone e ocupação vêm do cadastro. O resultado chega depois por mensagem automática.',
-     ['nome_completo', 'titular', 'cpf', 'nascimento', 'cidade', 'uf', 'cep', 'ocupacao']),
+    ('criar_pre_analise', 'Cria a proposta na financeira e faz a pré-análise do titular da conta de luz. Use depois de saber de quem é a conta de luz e ter nome completo, CPF, nascimento e cidade do titular. Se o pedido for para outra pessoa, informe também vínculo, celular do titular e a autorização dele. O resultado chega depois por mensagem automática.',
+     ['nome_completo', 'titular', 'pedido_para', 'vinculo', 'telefone_titular', 'autorizacao_titular', 'cpf', 'nascimento', 'cidade', 'uf', 'cep', 'ocupacao']),
     ('listar_ofertas', 'Busca a distribuidora, os dados da conta de luz pedidos e a renda considerada. Use depois da pré-análise aprovada.', []),
     ('calcular_vencimento', 'Calcula a data do primeiro vencimento. Use depois de listar_ofertas.', []),
     ('consultar_limite', 'Consulta o valor máximo e a parcela máxima. Use depois de calcular_vencimento.', []),
@@ -874,6 +906,8 @@ FERRAMENTAS = [
     ('enviar_documento', 'Envia à proposta o arquivo (foto ou PDF) que o lead acabou de mandar nesta mensagem. Diga qual documento é. Se ele mandou vários, peça um por vez.', ['tipo_documento']),
     ('finalizar_proposta', 'Envia o cadastro completo e manda a proposta para a análise da financeira. Use só com a oferta confirmada, os documentos enviados e o resumo confirmado pelo lead.', FINALIZAR),
     ('consultar_proposta', 'Informa a situação da proposta. Lê o CRM; com atualizar=sim consulta a financeira (no máximo a cada 10 minutos).', ['atualizar']),
+    ('novo_pedido', 'Abre um pedido novo no CRM para outro titular, quando o pedido atual deste WhatsApp já foi para a financeira e o lead quer pedir também para outra pessoa. Depois siga o passo a passo para o novo titular.', []),
+    ('trocar_pedido', 'Passa a conversa para outro pedido aberto deste WhatsApp, quando o lead quer falar do pedido de outro titular listado no CONTEXTO.', ['pedido']),
 ]
 ENTRADAS_FERRAMENTAS = ['acao', 'telefone', 'mensagem_id'] + list(CAMPOS_FERRAMENTA.keys())
 
@@ -1111,6 +1145,7 @@ return [{ json: {
   dealId: deal ? String(deal._id || deal.id) : '', deal, ids, nome, telefone: String(pedido.telefone || ''),
   etapa: deal ? String((deal.deal_stage || {})._id || (deal.deal_stage || {}).id || '') : '',
   estado, contatoId: String(contato.contatoId || ''), contatoNome: String(contato.contatoNome || ''),
+  negociacoesDoContato: Array.isArray(contato.negociacoesDoContato) ? contato.negociacoesDoContato : [], abertas: Array.isArray(contato.abertas) ? contato.abertas : [],
   titular: campos['Titular da conta de luz'] || '', ocupacao: campos['Ocupação'] || ''
 } }];"""
 
@@ -1228,7 +1263,7 @@ const ofertaInequivoca = (t, valor, prazo, parcela, parcelasAceitas, prazosDaSim
   const limpo = semAcento(t);
   const reaisCitados = [...limpo.matchAll(/r\$\s*(\d[\d.]*(,\d{1,2})?)/g)].map((m) => paraNumero(m[1]));
   const pares = [...limpo.matchAll(/(\d+)\s*(x|vezes|parcelas)\s*(de\s*)?r\$\s*(\d[\d.]*(,\d{1,2})?)/g)].map((m) => [Number(m[1]), paraNumero(m[4])]);
-  const semReais = limpo.replace(/r\$\s*\d[\d.]*(,\d{1,2})?/g, '§');
+  const semReais = limpo.replace(/(^|\s)\d{1,2}\)\s/g, '$1').replace(/r\$\s*\d[\d.]*(,\d{1,2})?/g, '§');
   const numeroDepoisDoPrazo = /(x|vezes|parcelas?|prestac[a-z]*|mensais|mensal|por mes)\s*(de|por|a|com)?\s*\d/.test(semReais);
   const explicado = semReais
     .replace(/\d+([.,]\d+)?\s*%/g, '¤')
@@ -1298,8 +1333,16 @@ switch (e.acao) {
   case 'criar_pre_analise': {
     const refazer = Boolean(p) && est.preErro === true && est.pre !== true && est.pre !== false;
     if (p && !refazer) return recusa(`A proposta já existe (nº ${p}). Não crie outra: continue do passo em que parou.`);
-    if (/^n[aã]o/i.test(s.titular)) return recusa('O formulário diz que o lead não é titular da conta de luz. Só o titular pode pedir: explique isso e não siga.');
-    if (!/^s/i.test(String(e.titular || '').trim())) return recusa('Antes da pré-análise, pergunte ao lead se a conta de luz está no nome dele. Use titular=sim só se ele confirmar; se não for titular, explique que só o titular pode pedir.');
+    const para = normalizar(e.pedido_para).replace(/ /g, '_');
+    if (!['proprio', 'outra_pessoa'].includes(para)) return recusa('Antes da pré-análise, pergunte de quem é a conta de luz: use pedido_para=proprio se for de quem está conversando, ou pedido_para=outra_pessoa se ele pede pelo titular.');
+    const outra = para === 'outra_pessoa';
+    if (!outra && /^n[aã]o/i.test(s.titular)) return recusa('O formulário diz que quem conversa não é o titular da conta de luz. Pergunte se o pedido é para o titular; se for, use pedido_para=outra_pessoa com os dados do titular.');
+    if (!/^s/i.test(String(e.titular || '').trim())) return recusa('Antes da pré-análise, confirme que a conta de luz está no nome da pessoa cujos dados vão na proposta. Use titular=sim só depois dessa confirmação.');
+    const vinculo = txt(e.vinculo, 40).replace(/[^\p{L} -]/gu, '').trim();
+    const telefoneTitular = telefoneBr(e.telefone_titular);
+    if (outra && !vinculo) return recusa('Pergunte o que o titular é de quem está conversando (mãe, pai, filho, cônjuge...) e informe em vinculo.');
+    if (outra && !/^\d{2}9\d{8}$/.test(telefoneTitular)) return recusa('Peça o celular do titular com DDD (11 números) e informe em telefone_titular.');
+    if (outra && !/^s/i.test(String(e.autorizacao_titular || '').trim())) return recusa('Antes de usar os dados de outra pessoa, confirme que o titular sabe do pedido e autoriza o uso dos dados dele (LGPD). Use autorizacao_titular=sim só depois dessa confirmação.');
     const cpf = so(e.cpf);
     if (!cpfValido(cpf)) return recusa('CPF inválido. Peça ao lead para conferir os 11 números.');
     const nascimento = dataIso(e.nascimento);
@@ -1311,16 +1354,36 @@ switch (e.acao) {
     if (!cidade) return recusa('Não achei a cidade na financeira. Confirme o nome da cidade com acentos e a sigla do estado.');
     const nome = txt(e.nome_completo || est.nome, 80).replace(/[^\p{L} '.-]/gu, '').replace(/\s+/g, ' ').trim();
     if (nome.split(' ').filter((x) => x.length >= 2).length < 2 || /whatsapp|cliente/i.test(nome)) return recusa('Preciso do nome completo do lead, como está no documento (nome e sobrenome). Pergunte e tente de novo.');
-    const corpo = { cliente: { cpf, nome, nascimento }, profissional: { ocupacaoId }, contato: { telefone: telefoneBr(s.telefone) },
+    const corpo = { cliente: { cpf, nome, nascimento }, profissional: { ocupacaoId }, contato: { telefone: outra ? telefoneTitular : telefoneBr(s.telefone) },
       endereco: { cidadeId: cidade.id, ...(so(e.cep).length === 8 ? { cep: so(e.cep) } : {}) }, operacao: { urlNotificacao: cfg.urlRetorno } };
     est.ocup = ocupacaoId;
     est.cid = cidade.id;
     est.nome = nome;
     est.titular = 'sim';
+    est.ped = outra ? { para: 'outra_pessoa', vinc: vinculo, solic: String(s.contatoNome || '').trim().split(' ')[0] || '' } : { para: 'proprio' };
     const tentativa = refazer ? Number(est.preTentativa || 0) + 1 : 0;
     est.preTentativa = tentativa;
     return chamar({ metodo: 'POST', caminho: 'propostas/pre-analise', corpo, reserva: 'pre:' + s.dealId + (tentativa ? ':' + tentativa : ''), estado: est, etapa: ETAPAS.analise,
-      cancelarAnterior: refazer ? String(p) : '', nomeContato: nome !== s.contatoNome ? nome : '' });
+      cancelarAnterior: refazer ? String(p) : '', nomeContato: !outra && nome !== s.contatoNome ? nome : '',
+      titularContato: outra ? { nome, telefone: '+55' + telefoneTitular, mesmoWhatsApp: telefoneTitular === telefoneBr(s.telefone) } : null,
+      nomeNegociacao: nome + ' · Crédito na conta de energia (Celpe) · WhatsApp', titularDaConta: outra ? 'Não' : 'Sim' });
+  }
+  case 'novo_pedido': {
+    if (!p) return recusa('O pedido atual ainda não foi para a financeira: siga nele mesmo com os dados do novo titular (criar_pre_analise). Não abra outro.');
+    if (!/^[a-f0-9]{24}$/.test(String(s.contatoId || ''))) return recusa('Não achei o contato deste WhatsApp no CRM. Chame o time.');
+    return [{ json: { chamar: false, ok: true, novoPedido: { nome: String(s.contatoNome || 'Cliente WhatsApp') + ' · Crédito na conta de energia (Celpe) · WhatsApp', contatoId: s.contatoId,
+      negociacoes: s.negociacoesDoContato || [] }, reserva: 'novo-pedido:' + s.telefone + ':' + (e.mensagem_id || ''),
+      mensagem: 'Pedido novo aberto no CRM e ligado a este WhatsApp. Agora siga o passo a passo para o novo titular, começando por de quem é a conta de luz e os dados dele.' } }];
+  }
+  case 'trocar_pedido': {
+    const abertas = Array.isArray(s.abertas) ? s.abertas : [];
+    if (abertas.length < 2) return recusa('Este WhatsApp só tem um pedido aberto. Siga nele.');
+    const escolha = normalizar(e.pedido);
+    const indice = /^\d{1,2}$/.test(escolha) ? Number(escolha) - 1 : -1;
+    const achados = indice >= 0 ? [abertas[indice]].filter(Boolean) : abertas.filter((a) => escolha && normalizar(a.titular).split(' ').includes(escolha.split(' ')[0]));
+    if (achados.length !== 1) return recusa('Não deu para saber qual pedido. Pergunte ao lead de qual titular ele está falando: ' + abertas.map((a, i) => (i + 1) + ') ' + a.titular.split(' ')[0]).join(', ') + '.');
+    if (achados[0].atual) return pronto('A conversa já está no pedido de ' + achados[0].titular.split(' ')[0] + '. Siga nele.');
+    return [{ json: { chamar: false, ok: true, ativar: achados[0].id, mensagem: 'Pronto: a conversa agora é sobre o pedido de ' + achados[0].titular.split(' ')[0] + '. As próximas ferramentas já usam esse pedido; pergunte ao lead como quer seguir.' } }];
   }
   case 'listar_ofertas': {
     if (semProposta) return semProposta;
@@ -1444,7 +1507,7 @@ switch (e.acao) {
     const mesesEmprego = num(e.tempo_emprego);
     if (!est.nome) problemas.push('nome completo (refaça a pré-análise com o time)');
     if (!profissao.id) problemas.push(profissao.opcoes.length ? 'profissão (pode ser: ' + profissao.opcoes.join('; ') + ')' : 'profissão (o que o lead faz)');
-    if (!/^s/i.test(String(e.conta_do_titular || '').trim())) problemas.push('confirmação de que a conta para receber está no nome do próprio lead (conta de outra pessoa não é aceita)');
+    if (!/^s/i.test(String(e.conta_do_titular || '').trim())) problemas.push('confirmação de que a conta para receber está no nome do titular da conta de luz (conta de outra pessoa não é aceita)');
     if (!Number.isFinite(anosConta)) problemas.push('há quantos anos tem a conta');
     if (!Number.isFinite(mesesEmprego)) problemas.push('há quantos meses trabalha ou recebe a renda');
     if (sexo === undefined) problemas.push('sexo');
@@ -1512,6 +1575,8 @@ let mensagem = '';
 let proposta = '';
 let processo = '';
 let notificarRetorno = false;
+let nota = '';
+const extras = {};
 if (!status || status >= 500) {
   const escrita = Boolean(plano.reserva);
   return [{ json: { ok: false, gravar: false, situacaoOperacao: 'desconhecida', processo: '', proposta: '',
@@ -1533,6 +1598,10 @@ switch (e.acao) {
     delete est.preErro;
     est.proc = { acao: 'criar_pre_analise', id: processo, em: agora };
     mensagem = 'Pedido de pré-análise enviado. O resultado chega por mensagem automática; diga ao lead que vai avisar assim que a financeira responder.';
+    const ped = est.ped || {};
+    nota = 'Agente IA: pré-análise enviada à financeira para ' + (est.nome || 'o titular') + ' (proposta nº ' + proposta + ').'
+      + (ped.para === 'outra_pessoa' ? ' Pedido feito por ' + (ped.solic || 'contato do WhatsApp') + ' (' + (ped.vinc || 'vínculo não informado') + ' do titular) pelo WhatsApp; o solicitante confirmou que o titular autorizou o uso dos dados.' : ' Pedido feito pelo próprio titular pelo WhatsApp.');
+    if (plano.titularDaConta) extras['Titular da conta de luz'] = plano.titularDaConta;
     break;
   }
   case 'listar_ofertas': {
@@ -1571,6 +1640,7 @@ switch (e.acao) {
     if (!est.lim.max) return [{ json: { ok: false, gravar: false, situacaoOperacao: 'concluida', mensagem: 'A financeira não liberou valor para este cliente agora. Explique com gentileza.' } }];
     if (est.sel && est.sel.v > est.lim.max) { est.sel.ok = false; voltar = true; }
     mensagem = `Limite: até ${reais(est.lim.max)}, com parcela de até ${reais(est.lim.parc)}. Pergunte quanto o lead quer e use simular_oferta.`;
+    nota = `Agente IA: limite informado pela financeira: até ${reais(est.lim.max)}, com parcela de até ${reais(est.lim.parc)}.`;
     break;
   }
   case 'simular_oferta': {
@@ -1586,13 +1656,16 @@ switch (e.acao) {
       voltar = true;
     }
     mensagem = (plano.valorPedido && plano.valorPedido !== plano.valor ? `A financeira trabalha com valores fixos: o valor pedido (${reais(plano.valorPedido)}) foi ajustado para ${reais(plano.valor)}. Explique isso ao lead. ` : '')
-      + `Simulação para ${reais(plano.valor)}: ${opcoes.map(([pz, v]) => pz + 'x de ' + reais(v)).join(', ')}.` + (voltar ? ' A oferta escolhida antes deixou de valer: depois que o lead escolher o prazo, use selecionar_oferta de novo.' : '');
+      + `Simulação para ${reais(plano.valor)}. Mostre ao lead todas as opções abaixo, numeradas e uma por linha, exatamente assim, e peça para ele responder com o número da opção:\n`
+      + opcoes.map(([pz, v], i) => `${i + 1}) ${pz}x de ${reais(v)}`).join('\n') + (voltar ? '\nA oferta escolhida antes deixou de valer: depois que o lead escolher, use selecionar_oferta de novo.' : '');
+    nota = `Agente IA: simulação de ${reais(plano.valor)} mostrada ao lead: ${opcoes.map(([pz, v]) => pz + 'x de ' + reais(v)).join(', ')}.`;
     break;
   }
   case 'selecionar_oferta': {
     processo = String((dados.processo || {}).id || '');
     est.proc = { acao: 'selecionar_oferta', id: processo, em: agora, v: est.sel ? est.sel.v : 0, pz: est.sel ? est.sel.pz : 0, parc: est.sel ? est.sel.parc : 0 };
     mensagem = 'Oferta enviada para a segunda análise da financeira. O resultado chega por mensagem automática.';
+    nota = est.sel ? `Agente IA: o lead escolheu ${reais(est.sel.v)} em ${est.sel.pz}x de ${reais(est.sel.parc)}; enviado para a segunda análise da financeira.` : '';
     break;
   }
   case 'listar_documentos': {
@@ -1603,12 +1676,15 @@ switch (e.acao) {
   }
   case 'enviar_documento': {
     mensagem = 'Documento enviado para a proposta.';
+    const doc = (Array.isArray(est.docs) ? est.docs : []).find((d) => Number(d.id) === Number(plano.documentoId));
+    nota = 'Agente IA: documento enviado à proposta: ' + ((doc && doc.nome) || 'documento') + '.';
     break;
   }
   case 'finalizar_proposta': {
     processo = String((dados.processo || {}).id || '');
     est.proc = { acao: 'finalizar_proposta', id: processo, em: agora };
     mensagem = 'Cadastro enviado para a análise da financeira. O resultado chega por mensagem automática.';
+    nota = 'Agente IA: cadastro completo enviado; a proposta foi para a análise da financeira.';
     break;
   }
   case 'consultar_proposta': {
@@ -1624,13 +1700,20 @@ switch (e.acao) {
 }
 if (!proposta && est.p) proposta = String(est.p);
 const destino = decidirEtapa(s.etapa, voltar ? ETAPAS.condicoes : etapa, voltar);
-const { campos, faltando } = montarCampos(s.deal, s.ids, est);
-return [{ json: { ok: true, gravar: true, mensagem, estado: est, proposta, processo, situacaoOperacao: processo ? 'aguardando' : 'concluida', notificarRetorno,
-  corpoRd: { deal: { deal_custom_fields: campos, ...(destino ? { deal_stage_id: destino } : {}) } }, faltando } }];"""
+const { campos, faltando } = montarCampos(s.deal, s.ids, est, extras);
+const nomeNovo = e.acao === 'criar_pre_analise' && plano.nomeNegociacao ? { name: String(plano.nomeNegociacao).slice(0, 200) } : {};
+return [{ json: { ok: true, gravar: true, mensagem, estado: est, proposta, processo, situacaoOperacao: processo ? 'aguardando' : 'concluida', notificarRetorno, nota,
+  corpoRd: { deal: { ...nomeNovo, deal_custom_fields: campos, ...(destino ? { deal_stage_id: destino } : {}) } }, faltando } }];"""
 
 JS_RESPOSTA_FERRAMENTA = r"""const i = $('Interpretar').isExecuted ? $('Interpretar').first().json : null;
 const p = $('Planejar').isExecuted ? $('Planejar').first().json : null;
-const r = i || (p && p.chamar === false ? p : null) || $input.first().json || {};
+const criado = $('RD · criar pedido').isExecuted ? $('RD · criar pedido').first().json || {} : null;
+const falhaNovo = criado && !/^[a-f0-9]{24}$/.test(String(criado._id || criado.id || ''));
+const ativou = $('Ativar pedido').isExecuted ? $('Ativar pedido').first().json || {} : null;
+const falhaAtivar = ativou && ativou.error;
+const r = falhaNovo ? { ok: false, mensagem: 'Não consegui abrir o pedido novo no CRM agora. Diga ao lead que o time vai abrir e use chamar_humano.' }
+  : falhaAtivar ? { ok: false, mensagem: 'Não consegui trocar de pedido agora. Tente de novo em instantes.' }
+  : i || (p && p.chamar === false ? p : null) || $input.first().json || {};
 const aviso = i && Array.isArray(i.faltando) && i.faltando.length ? ' (aviso interno: campos ausentes no CRM: ' + i.faltando.join(', ') + ')' : '';
 const rd = $('RD · gravar').isExecuted ? $('RD · gravar').first().json : null;
 const falhaRd = rd && rd.error ? ' (o CRM não gravou agora; o time confere)' : '';
@@ -1644,7 +1727,7 @@ const p = $('Planejar').isExecuted ? $('Planejar').first().json : {};
 const i = $('Interpretar').isExecuted ? $('Interpretar').first().json : null;
 const chamada = $('CFZ · chamada').isExecuted ? $('CFZ · chamada').first().json : $('CFZ · consulta').isExecuted ? $('CFZ · consulta').first().json : null;
 const s = $('Estado').isExecuted ? $('Estado').first().json : {};
-const ABERTOS = ['mensagem_id', 'titular', 'ocupacao', 'valor', 'prazo', 'unidade_consumidora', 'data_leitura', 'tipo_documento', 'atualizar', 'uf', 'cidade',
+const ABERTOS = ['mensagem_id', 'titular', 'pedido_para', 'vinculo', 'autorizacao_titular', 'ocupacao', 'valor', 'prazo', 'unidade_consumidora', 'data_leitura', 'tipo_documento', 'atualizar', 'uf', 'cidade',
   'sexo', 'estado_civil', 'escolaridade', 'pep', 'ref1_tipo', 'ref2_tipo', 'banco', 'tipo_conta', 'tempo_conta', 'conta_do_titular', 'profissao', 'tempo_emprego', 'rg_emissor', 'rg_uf'];
 const pedido = {};
 for (const [k, v] of Object.entries(e)) if (v !== '' && v != null && !['telefone', 'acao'].includes(k)) pedido[k] = ABERTOS.includes(k) ? mascararTexto(v) : '***' + String(v).slice(-2);
@@ -1675,6 +1758,23 @@ const conteudo = { acao: e.acao, pedido, chamou_financeira: Boolean(chamada), ht
 const aceite = ['selecionar_oferta', 'finalizar_proposta'].includes(e.acao) && Boolean(chamada) && i && i.ok === true && p.confirmacao
   ? { acao: e.acao, oferta, mensagem_do_lead_id: e.mensagem_id || '', ...p.confirmacao } : null;
 return [{ json: { conteudo, aceite, proposta: String(estado.p || ''), dealId: String(s.dealId || '') } }];"""
+
+JS_TITULAR_NO_RD = JS_COMUM + r"""
+const plano = $('Planejar').first().json;
+const s = $('Estado').first().json;
+const alvo = plano.titularContato || {};
+const digitos = String(alvo.telefone || '').replace(/\D/g, '');
+const aceitos = new Set([digitos, digitos.slice(2), digitos.length === 13 ? digitos.slice(0, 4) + digitos.slice(5) : digitos, digitos.length === 13 ? digitos.slice(2, 4) + digitos.slice(5) : digitos]);
+const corpo = $('RD · buscar titular').isExecuted ? $('RD · buscar titular').first().json || {} : {};
+const lista = Array.isArray(corpo.contacts) ? corpo.contacts : [];
+const mesmoNome = (c) => normalizar(c.name) === normalizar(alvo.nome);
+const mesmoFone = (c) => (Array.isArray(c.phones) ? c.phones : []).some((f) => aceitos.has(String(f.phone || '').replace(/\D/g, '')));
+const achado = lista.find((c) => String(c._id || c.id || '') !== String(s.contatoId || '') && mesmoNome(c) && mesmoFone(c));
+if (achado) {
+  const ids = [...new Set([...(Array.isArray(achado.deals) ? achado.deals : []).map((n) => String(n._id || n.id || '')).filter((id) => /^[a-f0-9]{24}$/.test(id)), s.dealId])];
+  return [{ json: { criar: false, id: String(achado._id || achado.id), corpo: { contact: { deal_ids: ids } } } }];
+}
+return [{ json: { criar: true, id: '', corpo: { contact: { name: String(alvo.nome || '').slice(0, 80), phones: [{ phone: alvo.telefone, type: 'cellphone' }], deal_ids: [s.dealId] } } } }];"""
 
 
 def gerar_ferramentas():
@@ -1715,8 +1815,10 @@ def gerar_ferramentas():
     sem_login = B.no('Financeira indisponível', 'n8n-nodes-base.set', 3.4, {'mode': 'manual', 'assignments': {'assignments': [
         {'id': 'a', 'name': 'ok', 'value': '={{ false }}', 'type': 'boolean'},
         {'id': 'b', 'name': 'mensagem', 'value': 'O sistema da financeira não respondeu agora. Diga ao lead que vai tentar de novo em alguns minutos.', 'type': 'string'}]}, 'options': {}})
+    so_crm_q = B.se('Só no CRM?', '["novo_pedido", "trocar_pedido"].includes($("Pedido do agente").first().json.acao)')
     B.ligar(estado, ok_q)
-    B.ligar(ok_q, login, 0)
+    B.ligar(ok_q, so_crm_q, 0)
+    B.ligar(so_crm_q, login, 1)
     B.cadeia(login, logou_q)
     B.ligar(logou_q, sem_login, 1)
 
@@ -1766,6 +1868,7 @@ def gerar_ferramentas():
             n['executeOnce'] = True
 
     planejar = B.codigo('Planejar', JS_PLANEJAR)
+    B.ligar(so_crm_q, planejar, 0)
     B.ligar(base64, planejar)
     B.ligar(tem_arq_q, planejar, 1)
     B.ligar(doc_q, planejar, 1)
@@ -1813,6 +1916,28 @@ def gerar_ferramentas():
     guardar = B.sql('Salvar estado', "insert into credaz.cfz_estado (deal_id, estado) values ($1, $2::jsonb) on conflict (deal_id) do update set estado = excluded.estado, atualizado_em = now()",
                     '[$("Estado").first().json.dealId, JSON.stringify($("Interpretar").first().json.estado)]')
     gravar = B.rd('RD · gravar', 'PUT', 'deals/{{ $("Estado").first().json.dealId }}', corpo='JSON.stringify($("Interpretar").first().json.corpoRd)')
+    titular_q = B.se('Contato do titular?', '$("Interpretar").first().json.ok === true && Boolean($("Planejar").first().json.titularContato) && /^[a-f0-9]{24}$/.test($("Estado").first().json.dealId)')
+    buscar_titular = B.rd('RD · buscar titular', 'GET', 'contacts', query=[('phone', '={{ $("Planejar").first().json.titularContato.telefone }}'), ('limit', '10')])
+    titular_rd = B.codigo('Titular no RD', JS_TITULAR_NO_RD)
+    criar_tit_q = B.se('Criar contato do titular?', '$json.criar === true')
+    criar_titular = B.rd('RD · criar titular', 'POST', 'contacts', corpo='JSON.stringify($("Titular no RD").first().json.corpo)')
+    vincular_titular = B.rd('RD · vincular titular', 'PUT', 'contacts/{{ $("Titular no RD").first().json.id }}', corpo='JSON.stringify($("Titular no RD").first().json.corpo)')
+    anotar_q = B.se('Anotar no CRM?', '$("Interpretar").isExecuted && $("Interpretar").first().json.ok === true && Boolean($("Interpretar").first().json.nota) && /^[a-f0-9]{24}$/.test($("Estado").first().json.dealId)')
+    anotar = B.rd('RD · anotar', 'POST', 'activities', corpo='JSON.stringify({ activity: { deal_id: $("Estado").first().json.dealId, text: $("Interpretar").first().json.nota } })')
+    mexer_q = B.se('Mexer nos pedidos?', '$("Planejar").isExecuted && $("Planejar").first().json.ok === true && (Boolean($("Planejar").first().json.novoPedido) || Boolean($("Planejar").first().json.ativar))')
+    novo_q = B.se('Pedido novo?', 'Boolean($("Planejar").first().json.novoPedido)')
+    reservar_novo = B.sql('Reservar pedido novo', "insert into credaz.cfz_operacoes (chave, acao, telefone, deal_id) values ($1, 'novo_pedido', $2, $3) on conflict (chave) do nothing returning chave",
+                          '[$("Planejar").first().json.reserva, ' + TEL + ', $("Estado").first().json.dealId]', alwaysOutputData=True)
+    reservou_novo_q = B.se('Primeiro pedido novo?', 'Boolean($json.chave)')
+    criar_pedido = B.rd('RD · criar pedido', 'POST', 'deals', corpo='JSON.stringify({ deal: { name: $("Planejar").first().json.novoPedido.nome, deal_stage_id: "' + ETAPAS['novo'] + '" }, deal_source: { _id: "' + FONTE_DIGITAL + '" } })')
+    criou_pedido_q = B.se('Criou o pedido?', '/^[a-f0-9]{24}$/.test(String($json._id || ""))')
+    ligar_solicitante = B.rd('RD · ligar solicitante', 'PUT', 'contacts/{{ $("Planejar").first().json.novoPedido.contatoId }}',
+                             corpo='JSON.stringify({ contact: { deal_ids: [...new Set([...$("Planejar").first().json.novoPedido.negociacoes, String($("RD · criar pedido").first().json._id)])] } })')
+    produto_pedido = B.rd('RD · produto do pedido', 'POST', 'deals/{{ $("RD · criar pedido").first().json._id }}/deal_products',
+                          corpo='JSON.stringify({ product_id: "' + PRODUTO_ENERGIA + '", amount: 1, price: 0 })')
+    ativar = B.sql('Ativar pedido', "insert into credaz.wa_pedido_ativo (telefone, deal_id) values ($1, $2) on conflict (telefone) do update set deal_id = excluded.deal_id, atualizado_em = now() returning deal_id",
+                   '[' + TEL + ', $("RD · criar pedido").isExecuted ? String($("RD · criar pedido").first().json._id) : $("Planejar").first().json.ativar]', onError='continueRegularOutput')
+    liberar_novo = B.sql('Liberar pedido novo', 'delete from credaz.cfz_operacoes where chave = $1', '[$("Planejar").first().json.reserva]')
     notificar_q = B.se('Mudou a situação?', '$("Interpretar").isExecuted && $("Interpretar").first().json.notificarRetorno === true')
     notificar = B.no('Avisar o fluxo de retorno', 'n8n-nodes-base.httpRequest', 4.2, {
         'method': 'POST', 'url': N8N_WEBHOOK + CAMINHO_RETORNO, 'sendBody': True, 'specifyBody': 'json',
@@ -1824,17 +1949,39 @@ def gerar_ferramentas():
     B.ligar(cancelar_q, nome_q, 1)
     B.ligar(cancelar, nome_q)
     B.ligar(nome_q, nome_rd, 0)
-    B.ligar(nome_q, midia, 1)
-    B.ligar(nome_rd, midia)
+    B.ligar(nome_q, titular_q, 1)
+    B.ligar(nome_rd, titular_q)
+    B.ligar(titular_q, buscar_titular, 0)
+    B.ligar(titular_q, midia, 1)
+    B.cadeia(buscar_titular, titular_rd, criar_tit_q)
+    B.ligar(criar_tit_q, criar_titular, 0)
+    B.ligar(criar_tit_q, vincular_titular, 1)
+    B.ligar(criar_titular, midia)
+    B.ligar(vincular_titular, midia)
     B.cadeia(midia, gravar_q)
     B.ligar(gravar_q, guardar, 0)
     B.ligar(guardar, gravar)
-    B.ligar(gravar_q, notificar_q, 1)
-    B.ligar(gravar, notificar_q)
+    B.ligar(gravar_q, anotar_q, 1)
+    B.ligar(gravar, anotar_q)
+    B.ligar(anotar_q, anotar, 0)
+    B.ligar(anotar_q, notificar_q, 1)
+    B.ligar(anotar, notificar_q)
     B.ligar(notificar_q, notificar, 0)
     B.ligar(notificar_q, resposta, 1)
     B.ligar(notificar, resposta)
-    B.ligar(chamar_q, resposta, 1)
+    B.ligar(chamar_q, mexer_q, 1)
+    B.ligar(mexer_q, resposta, 1)
+    B.ligar(mexer_q, novo_q, 0)
+    B.ligar(novo_q, reservar_novo, 0)
+    B.ligar(novo_q, ativar, 1)
+    B.cadeia(reservar_novo, reservou_novo_q)
+    B.ligar(reservou_novo_q, criar_pedido, 0)
+    B.ligar(reservou_novo_q, resposta, 1)
+    B.cadeia(criar_pedido, criou_pedido_q)
+    B.ligar(criou_pedido_q, ligar_solicitante, 0)
+    B.ligar(criou_pedido_q, liberar_novo, 1)
+    B.ligar(liberar_novo, resposta)
+    B.cadeia(ligar_solicitante, produto_pedido, ativar, resposta)
     B.ligar(reservou_q, repetida, 1)
     B.ligar(repetida, resposta)
     B.ligar(sem_login, resposta)
@@ -1854,7 +2001,9 @@ def gerar_ferramentas():
     B.ligar(aceite_q, devolver, 1)
     B.ligar(aud_aceite, devolver)
     for n in B.nos:
-        if n['name'] in (operacao, liberar, proposta, cancelar_q, cancelar, nome_q, nome_rd, midia, gravar_q, guardar, gravar, notificar_q, notificar, resposta, registro, aceite_q, devolver):
+        if n['name'] in (operacao, liberar, proposta, cancelar_q, cancelar, nome_q, nome_rd, titular_q, buscar_titular, titular_rd, criar_tit_q, criar_titular, vincular_titular,
+                         midia, gravar_q, guardar, gravar, anotar_q, anotar, notificar_q, notificar, resposta, registro, aceite_q, devolver, so_crm_q, mexer_q, novo_q,
+                         reservar_novo, reservou_novo_q, criar_pedido, criou_pedido_q, ligar_solicitante, produto_pedido, ativar, liberar_novo):
             n['executeOnce'] = True
     B.salvar('cfz-ferramentas.json', 'Credaz · CFZ · Ferramentas do agente', chamadores=[ID_ATENDIMENTO])
 
@@ -1886,8 +2035,13 @@ const evento = eventoLido && (!propostaDoEvento || propostaDoEvento === String(l
 const situacao = ((propostaLida.data || {}).proposta || {}).situacao || {};
 const nomeSituacao = String(situacao.nome || '');
 const motivos = (Array.isArray(situacao.motivo) ? situacao.motivo : []).map((m) => m.nome || m).filter(Boolean).join(', ');
-const nome = String(((deal.contacts || [])[0] || {}).name || '').split(' ')[0] || '';
+const ped = est.ped && typeof est.ped === 'object' ? est.ped : {};
+const paraOutra = ped.para === 'outra_pessoa';
+const tit = String(est.nome || '').trim().split(' ')[0] || 'o titular';
+const nome = paraOutra ? String(ped.solic || '') : String(((deal.contacts || [])[0] || {}).name || '').split(' ')[0] || '';
 const ola = nome ? nome + ', ' : '';
+const sua = (f) => (paraOutra ? 'a ' + f + ' de ' + tit : 'sua ' + f);
+const notas = [];
 let mensagem = '';
 let etapa = '';
 let voltar = false;
@@ -1911,18 +2065,21 @@ if (evento && String(evento.status || '').toLowerCase()) {
     avisar('instabilidade:' + evento.id, 'A financeira está com instabilidade agora. Assim que normalizar eu sigo com a sua proposta por aqui.');
   } else if (acao === 'criar_pre_analise') {
     est.pre = det.aprovado === true;
-    if (est.pre) { avisar('pre-aprovada', 'Boa notícia, ' + ola + 'sua pré-análise foi aprovada! Agora vou ver quanto você pode pegar. Me confirma: a conta de luz é da Neoenergia e está no seu nome?'); etapa = ETAPAS.condicoes; }
-    else avisar('negada', ola + 'infelizmente a financeira não aprovou a pré-análise agora. Obrigado por confiar na Credaz; se quiser, o Sergio pode ver outras opções com você.');
+    if (est.pre) { avisar('pre-aprovada', 'Boa notícia, ' + ola + sua('pré-análise') + ' foi aprovada! Posso ver agora até quanto dá para pegar?'); etapa = ETAPAS.condicoes; }
+    else avisar('negada', ola + 'infelizmente a financeira não aprovou ' + (paraOutra ? 'a pré-análise de ' + tit : 'a pré-análise') + ' agora. Obrigado por confiar na Credaz; se quiser, o Sergio pode ver outras opções com você.');
+    notas.push('pré-análise ' + (est.pre ? 'aprovada' : 'não aprovada'));
   } else if (acao === 'selecionar_oferta') {
     const novo = det.novoLimite || null;
     if (det.aprovado !== true) {
       if (est.sel) est.sel.ok = false;
       avisar('oferta-recusada:' + evento.id, ola + 'a financeira não aprovou a oferta com os dados da conta de luz. Confere para mim o número da unidade consumidora e a data da leitura?');
+      notas.push('oferta não aprovada com os dados da conta de luz');
       voltar = true; etapa = ETAPAS.condicoes;
     } else if (novo && est.sel && Number(novo.valorLimiteSolicitado) > 0 && Number(novo.valorLimiteSolicitado) < est.sel.v) {
       est.lim = { max: Number(novo.valorLimiteSolicitado), parc: Number(novo.valorLimiteParcela || 0), min: Number(novo.valorLimiteMinimoParcela || 0) };
       est.sel.ok = false; delete est.sim; est.fin = false;
       avisar('novo-limite:' + evento.id, ola + 'a financeira ajustou o valor máximo para ' + reais(est.lim.max) + '. Vamos refazer a simulação dentro desse valor? Me diz quanto você quer.');
+      notas.push('a financeira ajustou o limite para ' + reais(est.lim.max));
       voltar = true; etapa = ETAPAS.condicoes;
     } else if (!(procAntes && procAntes.acao === 'selecionar_oferta' && String(procAntes.id) === String(evento.id) && est.sel && est.sel.ok !== false && !est.bloqueio
         && Number(procAntes.v) === Number(est.sel.v) && Number(procAntes.pz) === Number(est.sel.pz) && Number(procAntes.parc) === Number(est.sel.parc))) {
@@ -1933,11 +2090,13 @@ if (evento && String(evento.status || '').toLowerCase()) {
     } else {
       if (est.sel) est.sel.ok = true;
       delete est.sim;
-      avisar('oferta-ok:' + evento.id, 'Oferta confirmada pela financeira! Agora preciso de uma foto do seu documento com foto (RG ou CNH) e de uma foto da sua conta de luz mais recente.');
+      avisar('oferta-ok:' + evento.id, 'Oferta confirmada pela financeira! Agora preciso de uma foto do documento com foto (RG ou CNH) ' + (paraOutra ? 'de ' + tit : 'seu') + ' e de uma foto da conta de luz mais recente.');
+      notas.push('oferta confirmada pela financeira' + (est.sel ? ': ' + textoDaOferta(est) : ''));
       etapa = ETAPAS.coleta;
     }
   } else if (acao === 'finalizar_proposta') {
-    avisar('finalizada:' + evento.id, 'Recebi tudo! Sua proposta foi para a análise da financeira. Assim que sair o resultado eu te aviso por aqui.');
+    avisar('finalizada:' + evento.id, 'Recebi tudo! ' + (paraOutra ? 'A proposta de ' + tit : 'Sua proposta') + ' foi para a análise da financeira. Assim que sair o resultado eu te aviso por aqui.');
+    notas.push('cadastro recebido pela financeira');
     etapa = ETAPAS.banco;
   }
 }
@@ -1954,13 +2113,17 @@ if (nomeSituacao && atual !== anterior) {
   const alvo = etapaDaSituacao(nomeSituacao);
   if (alvo && !etapa) etapa = alvo;
   if (!mensagem) {
-    if (atual.startsWith('proposta pendente')) { avisar('pendente:' + motivos, ola + 'a análise pediu um ajuste na sua proposta' + (motivos ? ': ' + motivos : '') + '. Me ajuda a resolver por aqui?'); tarefa = 'Resolver a pendência da proposta na financeira' + (motivos ? ': ' + motivos : ''); }
-    else if (atual.startsWith('aguard assinatura')) avisar('assinatura', 'Sua proposta foi aprovada na análise! A financeira vai te enviar o contrato para assinatura digital. Confira os valores e assine pelo link que chegar. Qualquer dúvida, me chama aqui.');
-    else if (atual.startsWith('fila pagamento')) avisar('pagamento', 'Contrato assinado! Agora é só aguardar o pagamento na sua conta.');
-    else if (final === 'ganha') avisar('paga', 'Pronto' + (nome ? ', ' + nome : '') + '! O valor foi pago na sua conta. As parcelas vêm junto com a sua conta de luz. Obrigado por confiar na Credaz!');
-    else if (atual === 'negada') avisar('negada', ola + 'a financeira não aprovou a proposta desta vez. Obrigado por confiar na Credaz; se quiser, o Sergio pode ver outras opções com você.');
+    if (atual.startsWith('proposta pendente')) { avisar('pendente:' + motivos, ola + 'a análise pediu um ajuste ' + (paraOutra ? 'na proposta de ' + tit : 'na sua proposta') + (motivos ? ': ' + motivos : '') + '. Me ajuda a resolver por aqui?'); tarefa = 'Resolver a pendência da proposta na financeira' + (motivos ? ': ' + motivos : ''); }
+    else if (atual.startsWith('aguard assinatura')) avisar('assinatura', (paraOutra ? 'A proposta de ' + tit + ' foi aprovada na análise! A financeira vai enviar a ' + tit + ' o contrato para assinatura digital, por e-mail ou pelo celular dele. Ele confere os valores e assina pelo link que chegar.' : 'Sua proposta foi aprovada na análise! A financeira vai te enviar o contrato para assinatura digital. Confira os valores e assine pelo link que chegar.') + ' Qualquer dúvida, me chama aqui.');
+    else if (atual.startsWith('fila pagamento')) avisar('pagamento', 'Contrato assinado! Agora é só aguardar o pagamento na conta ' + (paraOutra ? 'de ' + tit : 'sua') + '.');
+    else if (final === 'ganha') avisar('paga', 'Pronto' + (nome ? ', ' + nome : '') + '! O valor foi pago na conta ' + (paraOutra ? 'de ' + tit : 'sua') + '. As parcelas vêm junto com a conta de luz. Obrigado por confiar na Credaz!');
+    else if (atual === 'negada') avisar('negada', ola + 'a financeira não aprovou ' + (paraOutra ? 'a proposta de ' + tit : 'a proposta') + ' desta vez. Obrigado por confiar na Credaz; se quiser, o Sergio pode ver outras opções com você.');
   }
+  notas.push('situação na financeira: ' + (sitAnterior ? sitAnterior + ' → ' : '') + nomeSituacao + (motivos ? ' (' + mascararTexto(motivos) + ')' : ''));
+  if (final) notas.push(final === 'ganha' ? 'negociação marcada como ganha' : 'negociação marcada como perdida');
 }
+if (evento && String(evento.status || '').toLowerCase() && String(evento.status).toLowerCase() !== 'sucesso') notas.push('a financeira teve falha técnica ao processar ' + (acao || 'o pedido'));
+const nota = notas.length ? 'Agente IA: retorno da financeira (proposta nº ' + loc.proposta_id + '): ' + [...new Set(notas)].join('; ') + '.' : '';
 const chaveEvento = [loc.proposta_id, atual, evento ? String(evento.id) + ':' + String(evento.status) : ''].join('|');
 const destino = final ? '' : decidirEtapa(etapaAtual, etapa, voltar);
 const operacaoLida = (propostaLida.data || {}).operacao || {};
@@ -1969,7 +2132,7 @@ const valorLiberado = valorDaFinanceira ? String(valorDaFinanceira) : est.sel &&
 const extras = final === 'ganha' && valorLiberado ? { 'Valor liberado (R$)': valorLiberado } : {};
 const { campos: listaCampos, faltando } = montarCampos(deal, ids, est, extras);
 return [{ json: {
-  agir: true, chaveEvento, mensagem, final, tarefa, situacaoOperacao, faltando, estado: est,
+  agir: true, chaveEvento, mensagem, final, tarefa, situacaoOperacao, faltando, estado: est, nota,
   dealId: String(deal._id || deal.id), telefone: loc.telefone, propostaId: loc.proposta_id, processoId: evento ? String(evento.id) : '',
   situacao: nomeSituacao, encerrada: Boolean(final), chaveAviso, sitAnterior, eventoStatus: evento ? String(evento.status || '') : '',
   corpoRd: { deal: { deal_custom_fields: listaCampos, ...(destino ? { deal_stage_id: destino } : {}) } }
@@ -2092,7 +2255,12 @@ def gerar_retorno():
     C.cadeia(novo, novo_q)
     C.ligar(novo_q, aud_retorno, 0)
     C.ligar(novo_q, liberar, 1)
-    C.cadeia(aud_retorno, gravar, final_q)
+    anotar_q = C.se('Anotar no CRM?', 'Boolean($("Decidir").first().json.nota)')
+    anotar = C.rd('RD · anotar', 'POST', 'activities', corpo='JSON.stringify({ activity: { deal_id: $("Decidir").first().json.dealId, text: $("Decidir").first().json.nota } })')
+    C.cadeia(aud_retorno, gravar, anotar_q)
+    C.ligar(anotar_q, anotar, 0)
+    C.ligar(anotar_q, final_q, 1)
+    C.ligar(anotar, final_q)
     C.ligar(final_q, motivos, 0)
     C.cadeia(motivos, fechar, encerrar, tarefa_q)
     C.ligar(final_q, tarefa_q, 1)
@@ -2106,7 +2274,7 @@ def gerar_retorno():
     C.ligar(falhou_q, alerta, 0)
     C.ligar(logou_q, liberar, 1)
     for n in C.nos:
-        if n['name'] in (ler, salvo, decidir, novo, gravar, final_q, motivos, fechar, encerrar, tarefa_q, tarefa, criar_tarefa, msg_q, avisar, estado_final, guardar, atualizar, falhou_q, alerta):
+        if n['name'] in (ler, salvo, decidir, novo, gravar, anotar_q, anotar, final_q, motivos, fechar, encerrar, tarefa_q, tarefa, criar_tarefa, msg_q, avisar, estado_final, guardar, atualizar, falhou_q, alerta):
             n['executeOnce'] = True
 
     relogio = C.no('A cada 2 minutos', 'n8n-nodes-base.scheduleTrigger', 1.2, {
