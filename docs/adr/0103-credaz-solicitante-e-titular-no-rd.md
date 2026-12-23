@@ -28,8 +28,11 @@ A API v1 do RD aceita mais de um contato por negociação: o contato tem `deal_i
    - `trocar_pedido` muda o pedido ativo;
    - `novo_pedido` abre uma negociação nova para outro titular, ligada ao solicitante, quando o pedido atual já tem titular definido. Se o pedido atual ainda está vazio, ele é reaproveitado e o agente é avisado. A negociação nova nasce como "Novo pedido · <solicitante> · …" e ganha o nome do titular na pré-análise. Ela só vira o pedido ativo depois de ligada ao solicitante. Se ligar ou ativar falhar, a repetição retoma o pedido já criado, sem abrir outro.
    - Depois de `novo_pedido` ou `trocar_pedido`, o agente não usa outra ferramenta na mesma resposta. A resposta e o estado lido ao fim do turno já são os do pedido ativo.
-   - Quando a financeira responde sobre um pedido e o lead é avisado, esse pedido passa a ser o ativo. A exceção é quando o lead conversou sobre outro pedido nos últimos 30 minutos ou quando a situação é final. Nesses casos, o aviso começa com "Sobre o pedido de <titular>:", e o contexto do turno seguinte diz ao agente que chegou novidade no outro pedido, para ele perguntar se o lead quer trocar.
-   - O arquivo recebido guarda o pedido ativo no momento em que chegou. `enviar_documento` recusa um arquivo de outro pedido e pede ao agente para confirmar com o lead de qual titular é.
+   - Quando a financeira responde sobre um pedido e o lead é avisado, esse pedido passa a ser o ativo. A exceção é quando o lead conversou sobre outro pedido nos últimos 30 minutos ou quando a situação é final. Sem pedido ativo gravado, o fluxo não presume que é este: ativa o pedido do retorno só se o lead não estiver conversando sobre outro. Nesses casos, o aviso começa com "Sobre o pedido de <titular>:", e o contexto do turno seguinte diz ao agente que chegou novidade no outro pedido, para ele perguntar se o lead quer trocar.
+   - O arquivo recebido guarda o pedido resolvido para a conversa no turno em que chegou. `enviar_documento` falha fechado e pede ao agente para confirmar com o lead de qual titular é o documento quando:
+     - o arquivo é de outro pedido;
+     - o arquivo não tem pedido e o número tem mais de um aberto;
+     - o arquivo chegou antes de o pedido atual virar ativo.
    Ter outro pedido aberto deixou de forçar a passagem para o time.
 4. **O histórico do RD conta a conversa.** A cada marco, o fluxo grava uma anotação com o prefixo "Agente IA:": pré-análise enviada (com quem pediu e o vínculo), contato do titular, pedido novo, troca de pedido, retorno da financeira, limite (só quando muda), simulação, oferta escolhida, documento enviado e cadastro enviado. A anotação não leva CPF. No retorno, cada evento é anotado uma vez. Se a anotação de uma ferramenta falhar, o fluxo segue.
 
@@ -39,4 +42,4 @@ A API v1 do RD aceita mais de um contato por negociação: o contato tem `deal_i
 - Uma pessoa pode cuidar de vários pedidos da família pelo mesmo WhatsApp sem misturar dados.
 - O RD pode ter dois contatos com o mesmo telefone (solicitante e titular no mesmo aparelho). A busca do atendimento continua achando o solicitante, porque prefere o contato ligado ao pedido ativo.
 - A semântica de `deal_ids` no `PUT /contacts` não está documentada. O fluxo a trata como substituição e sempre envia a lista completa, como o `RD · vincular contato` já fazia.
-- A tabela nova é criada pelo próprio fluxo (`Garantir tabelas`, esquema versão 4); não há passo manual.
+- A tabela nova é criada pelo próprio fluxo (`Garantir tabelas`, esquema versão 5, que também acrescenta `cfz_operacoes.resultado` e `wa_midias.deal_id` a um banco que já esteja na versão 4); não há passo manual.

@@ -75,7 +75,7 @@
       ],
       "parameters": {
         "operation": "executeQuery",
-        "query": "create schema if not exists credaz;\ncreate table if not exists credaz.versao_esquema (versao int primary key, aplicada_em timestamptz not null default now());\ndo $$\ndeclare t text;\nbegin\n  if exists (select 1 from credaz.versao_esquema where versao = 4) then return; end if;\n  perform pg_advisory_xact_lock(hashtext('credaz.esquema'));\n  if exists (select 1 from credaz.versao_esquema where versao = 4) then return; end if;\n  foreach t in array array['wa_mensagens', 'wa_pausa', 'wa_pausa_crm', 'wa_midias', 'cfz_operacoes', 'cfz_propostas', 'cfz_eventos', 'cfz_estado'] loop\n    if to_regclass('public.credaz_' || t) is not null and to_regclass('credaz.' || t) is null then\n      execute format('alter table public.%I set schema credaz', 'credaz_' || t);\n      execute format('alter table credaz.%I rename to %I', 'credaz_' || t, t);\n    end if;\n  end loop;\n  create table if not exists credaz.wa_mensagens (message_id text primary key, telefone text not null, recebido_em timestamptz not null default now());\n  alter table credaz.wa_mensagens add column if not exists texto text;\n  create table if not exists credaz.wa_saidas (auditoria_id bigint primary key, telefone text not null, partes jsonb not null, envio_com_erro boolean not null default false, enviado_em timestamptz not null default now());\n  create table if not exists credaz.wa_pausa (telefone text primary key, ate timestamptz not null, motivo text);\n  create table if not exists credaz.wa_pausa_crm (telefone text primary key, ate timestamptz, atualizado_em timestamptz not null default now());\n  create table if not exists credaz.wa_midias (message_id text primary key, telefone text not null, url text not null, mime text, recebido_em timestamptz not null default now(), enviada_em timestamptz, documento_id int);\n  create table if not exists credaz.cfz_operacoes (chave text primary key, acao text not null, telefone text not null, deal_id text, proposta_id text, processo_id text, situacao text not null default 'reservada', criado_em timestamptz not null default now(), atualizado_em timestamptz not null default now());\n  create index if not exists cfz_operacoes_processo on credaz.cfz_operacoes (processo_id);\n  alter table credaz.cfz_operacoes add column if not exists resultado text;\n  alter table credaz.wa_midias add column if not exists deal_id text;\n  create table if not exists credaz.cfz_propostas (proposta_id text primary key, deal_id text not null, telefone text not null, ultima_situacao text, final boolean not null default false, criado_em timestamptz not null default now(), atualizado_em timestamptz not null default now());\n  create table if not exists credaz.cfz_eventos (chave text primary key, recebido_em timestamptz not null default now());\n  alter table credaz.cfz_eventos add column if not exists situacao text not null default 'feito';\n  alter table credaz.cfz_eventos add column if not exists atualizado_em timestamptz not null default now();\n  create table if not exists credaz.cfz_estado (deal_id text primary key, estado jsonb not null, atualizado_em timestamptz not null default now());\n  create table if not exists credaz.vez (telefone text primary key, dono text not null, ate timestamptz not null);\n  create table if not exists credaz.cache (chave text primary key, valor jsonb not null, expira timestamptz not null);\n  create table if not exists credaz.wa_pedido_ativo (telefone text primary key, deal_id text not null, atualizado_em timestamptz not null default now());\n  create table if not exists credaz.auditoria (\n    id bigserial primary key, ocorrido_em timestamptz not null default clock_timestamp(), telefone text not null, deal_id text, proposta_id text,\n    tipo text not null check (tipo in ('entrada', 'saida', 'ferramenta', 'aceite', 'retorno', 'comando', 'sistema')),\n    conteudo jsonb not null, conteudo_sha256 text, message_id text, execucao text, fluxo text, prompt_versao text, modelo text,\n    hash_anterior text, hash text not null default '');\n  create index if not exists auditoria_telefone on credaz.auditoria (telefone, id);\n  create or replace function credaz.auditoria_encadear() returns trigger language plpgsql as $f$\n  declare anterior text;\n  begin\n    perform pg_advisory_xact_lock(hashtext('credaz.auditoria'));\n    new.id := nextval(pg_get_serial_sequence('credaz.auditoria', 'id'));\n    new.ocorrido_em := clock_timestamp();\n    select hash into anterior from credaz.auditoria order by id desc limit 1;\n    new.hash_anterior := anterior;\n    new.hash := encode(sha256(convert_to(concat_ws('|', coalesce(anterior, ''), new.id::text, new.ocorrido_em::text, new.telefone, coalesce(new.deal_id, ''),\n      coalesce(new.proposta_id, ''), new.tipo, new.conteudo::text, coalesce(new.message_id, ''), coalesce(new.execucao, '')), 'UTF8')), 'hex');\n    return new;\n  end $f$;\n  create or replace function credaz.auditoria_imutavel() returns trigger language plpgsql as $f$\n  begin\n    if tg_op = 'DELETE' then\n      if old.ocorrido_em < now() - interval '5 years' then return old; end if;\n    end if;\n    raise exception 'credaz.auditoria aceita só inclusão (operação %)', tg_op;\n  end $f$;\n  drop trigger if exists auditoria_encadear on credaz.auditoria;\n  create trigger auditoria_encadear before insert on credaz.auditoria for each row execute procedure credaz.auditoria_encadear();\n  drop trigger if exists auditoria_imutavel on credaz.auditoria;\n  create trigger auditoria_imutavel before update or delete on credaz.auditoria for each row execute procedure credaz.auditoria_imutavel();\n  drop trigger if exists auditoria_sem_truncate on credaz.auditoria;\n  create trigger auditoria_sem_truncate before truncate on credaz.auditoria for each statement execute procedure credaz.auditoria_imutavel();\n  insert into credaz.versao_esquema (versao) values (4);\nend $$;\nselect 1 as pronto;",
+        "query": "create schema if not exists credaz;\ncreate table if not exists credaz.versao_esquema (versao int primary key, aplicada_em timestamptz not null default now());\ndo $$\ndeclare t text;\nbegin\n  if exists (select 1 from credaz.versao_esquema where versao = 5) then return; end if;\n  perform pg_advisory_xact_lock(hashtext('credaz.esquema'));\n  if exists (select 1 from credaz.versao_esquema where versao = 5) then return; end if;\n  foreach t in array array['wa_mensagens', 'wa_pausa', 'wa_pausa_crm', 'wa_midias', 'cfz_operacoes', 'cfz_propostas', 'cfz_eventos', 'cfz_estado'] loop\n    if to_regclass('public.credaz_' || t) is not null and to_regclass('credaz.' || t) is null then\n      execute format('alter table public.%I set schema credaz', 'credaz_' || t);\n      execute format('alter table credaz.%I rename to %I', 'credaz_' || t, t);\n    end if;\n  end loop;\n  create table if not exists credaz.wa_mensagens (message_id text primary key, telefone text not null, recebido_em timestamptz not null default now());\n  alter table credaz.wa_mensagens add column if not exists texto text;\n  create table if not exists credaz.wa_saidas (auditoria_id bigint primary key, telefone text not null, partes jsonb not null, envio_com_erro boolean not null default false, enviado_em timestamptz not null default now());\n  create table if not exists credaz.wa_pausa (telefone text primary key, ate timestamptz not null, motivo text);\n  create table if not exists credaz.wa_pausa_crm (telefone text primary key, ate timestamptz, atualizado_em timestamptz not null default now());\n  create table if not exists credaz.wa_midias (message_id text primary key, telefone text not null, url text not null, mime text, recebido_em timestamptz not null default now(), enviada_em timestamptz, documento_id int);\n  create table if not exists credaz.cfz_operacoes (chave text primary key, acao text not null, telefone text not null, deal_id text, proposta_id text, processo_id text, situacao text not null default 'reservada', criado_em timestamptz not null default now(), atualizado_em timestamptz not null default now());\n  create index if not exists cfz_operacoes_processo on credaz.cfz_operacoes (processo_id);\n  alter table credaz.cfz_operacoes add column if not exists resultado text;\n  alter table credaz.wa_midias add column if not exists deal_id text;\n  create table if not exists credaz.cfz_propostas (proposta_id text primary key, deal_id text not null, telefone text not null, ultima_situacao text, final boolean not null default false, criado_em timestamptz not null default now(), atualizado_em timestamptz not null default now());\n  create table if not exists credaz.cfz_eventos (chave text primary key, recebido_em timestamptz not null default now());\n  alter table credaz.cfz_eventos add column if not exists situacao text not null default 'feito';\n  alter table credaz.cfz_eventos add column if not exists atualizado_em timestamptz not null default now();\n  create table if not exists credaz.cfz_estado (deal_id text primary key, estado jsonb not null, atualizado_em timestamptz not null default now());\n  create table if not exists credaz.vez (telefone text primary key, dono text not null, ate timestamptz not null);\n  create table if not exists credaz.cache (chave text primary key, valor jsonb not null, expira timestamptz not null);\n  create table if not exists credaz.wa_pedido_ativo (telefone text primary key, deal_id text not null, atualizado_em timestamptz not null default now());\n  create table if not exists credaz.auditoria (\n    id bigserial primary key, ocorrido_em timestamptz not null default clock_timestamp(), telefone text not null, deal_id text, proposta_id text,\n    tipo text not null check (tipo in ('entrada', 'saida', 'ferramenta', 'aceite', 'retorno', 'comando', 'sistema')),\n    conteudo jsonb not null, conteudo_sha256 text, message_id text, execucao text, fluxo text, prompt_versao text, modelo text,\n    hash_anterior text, hash text not null default '');\n  create index if not exists auditoria_telefone on credaz.auditoria (telefone, id);\n  create or replace function credaz.auditoria_encadear() returns trigger language plpgsql as $f$\n  declare anterior text;\n  begin\n    perform pg_advisory_xact_lock(hashtext('credaz.auditoria'));\n    new.id := nextval(pg_get_serial_sequence('credaz.auditoria', 'id'));\n    new.ocorrido_em := clock_timestamp();\n    select hash into anterior from credaz.auditoria order by id desc limit 1;\n    new.hash_anterior := anterior;\n    new.hash := encode(sha256(convert_to(concat_ws('|', coalesce(anterior, ''), new.id::text, new.ocorrido_em::text, new.telefone, coalesce(new.deal_id, ''),\n      coalesce(new.proposta_id, ''), new.tipo, new.conteudo::text, coalesce(new.message_id, ''), coalesce(new.execucao, '')), 'UTF8')), 'hex');\n    return new;\n  end $f$;\n  create or replace function credaz.auditoria_imutavel() returns trigger language plpgsql as $f$\n  begin\n    if tg_op = 'DELETE' then\n      if old.ocorrido_em < now() - interval '5 years' then return old; end if;\n    end if;\n    raise exception 'credaz.auditoria aceita só inclusão (operação %)', tg_op;\n  end $f$;\n  drop trigger if exists auditoria_encadear on credaz.auditoria;\n  create trigger auditoria_encadear before insert on credaz.auditoria for each row execute procedure credaz.auditoria_encadear();\n  drop trigger if exists auditoria_imutavel on credaz.auditoria;\n  create trigger auditoria_imutavel before update or delete on credaz.auditoria for each row execute procedure credaz.auditoria_imutavel();\n  drop trigger if exists auditoria_sem_truncate on credaz.auditoria;\n  create trigger auditoria_sem_truncate before truncate on credaz.auditoria for each statement execute procedure credaz.auditoria_imutavel();\n  insert into credaz.versao_esquema (versao) values (5);\nend $$;\nselect 1 as pronto;",
         "options": {}
       },
       "credentials": {
@@ -486,7 +486,7 @@
       ],
       "parameters": {
         "operation": "executeQuery",
-        "query": "insert into credaz.wa_midias (message_id, telefone, url, mime, deal_id) values ($1, $2, $3, $4, (select deal_id from credaz.wa_pedido_ativo where telefone = $2)) on conflict (message_id) do nothing",
+        "query": "insert into credaz.wa_midias (message_id, telefone, url, mime) values ($1, $2, $3, $4) on conflict (message_id) do nothing",
         "options": {
           "queryReplacement": "={{ [$(\"Normalizar\").first().json.message_id, $(\"Normalizar\").first().json.telefone, $(\"Normalizar\").first().json.arquivo.url, $(\"Normalizar\").first().json.arquivo.mime] }}"
         }
@@ -1486,12 +1486,36 @@
       "executeOnce": true
     },
     {
-      "id": "56-agentecredaz",
+      "id": "56-pedidodoarquivo",
+      "name": "Pedido do arquivo",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        13440,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "update credaz.wa_midias set deal_id = $2 where message_id = $1 and $2 ~ '^[a-f0-9]{24}$'",
+        "options": {
+          "queryReplacement": "={{ [$(\"Normalizar\").first().json.message_id, $(\"Contexto\").first().json.dealId || \"\"] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "SdrPgMemoria0001",
+          "name": "24/7 · Postgres n8n (memória)"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "57-agentecredaz",
       "name": "Agente Credaz",
       "type": "@n8n/n8n-nodes-langchain.agent",
       "typeVersion": 3.1,
       "position": [
-        13440,
+        13680,
         0
       ],
       "parameters": {
@@ -1507,12 +1531,12 @@
       "onError": "continueErrorOutput"
     },
     {
-      "id": "57-gemini",
+      "id": "58-gemini",
       "name": "Gemini",
       "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
       "typeVersion": 1,
       "position": [
-        13680,
+        13920,
         300
       ],
       "parameters": {
@@ -1529,12 +1553,12 @@
       }
     },
     {
-      "id": "58-formatodaresposta",
+      "id": "59-formatodaresposta",
       "name": "Formato da resposta",
       "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
       "typeVersion": 1.3,
       "position": [
-        13920,
+        14160,
         300
       ],
       "parameters": {
@@ -1544,12 +1568,12 @@
       }
     },
     {
-      "id": "59-criarpreanalise",
+      "id": "60-criarpreanalise",
       "name": "criar_pre_analise",
       "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
       "typeVersion": 2.2,
       "position": [
-        14160,
+        14400,
         600
       ],
       "parameters": {
@@ -2124,12 +2148,12 @@
       }
     },
     {
-      "id": "60-listarofertas",
+      "id": "61-listarofertas",
       "name": "listar_ofertas",
       "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
       "typeVersion": 2.2,
       "position": [
-        14400,
+        14640,
         600
       ],
       "parameters": {
@@ -2704,12 +2728,12 @@
       }
     },
     {
-      "id": "61-calcularvencimento",
+      "id": "62-calcularvencimento",
       "name": "calcular_vencimento",
       "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
       "typeVersion": 2.2,
       "position": [
-        14640,
+        14880,
         600
       ],
       "parameters": {
@@ -3284,12 +3308,12 @@
       }
     },
     {
-      "id": "62-consultarlimite",
+      "id": "63-consultarlimite",
       "name": "consultar_limite",
       "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
       "typeVersion": 2.2,
       "position": [
-        14880,
+        15120,
         600
       ],
       "parameters": {
@@ -3864,12 +3888,12 @@
       }
     },
     {
-      "id": "63-simularoferta",
+      "id": "64-simularoferta",
       "name": "simular_oferta",
       "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
       "typeVersion": 2.2,
       "position": [
-        15120,
+        15360,
         600
       ],
       "parameters": {
@@ -4444,12 +4468,12 @@
       }
     },
     {
-      "id": "64-selecionaroferta",
+      "id": "65-selecionaroferta",
       "name": "selecionar_oferta",
       "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
       "typeVersion": 2.2,
       "position": [
-        15360,
+        15600,
         600
       ],
       "parameters": {
@@ -5024,12 +5048,12 @@
       }
     },
     {
-      "id": "65-listardocumentos",
+      "id": "66-listardocumentos",
       "name": "listar_documentos",
       "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
       "typeVersion": 2.2,
       "position": [
-        15600,
+        15840,
         600
       ],
       "parameters": {
@@ -5604,12 +5628,12 @@
       }
     },
     {
-      "id": "66-enviardocumento",
+      "id": "67-enviardocumento",
       "name": "enviar_documento",
       "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
       "typeVersion": 2.2,
       "position": [
-        15840,
+        16080,
         600
       ],
       "parameters": {
@@ -6184,12 +6208,12 @@
       }
     },
     {
-      "id": "67-finalizarproposta",
+      "id": "68-finalizarproposta",
       "name": "finalizar_proposta",
       "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
       "typeVersion": 2.2,
       "position": [
-        16080,
+        16320,
         600
       ],
       "parameters": {
@@ -6764,12 +6788,12 @@
       }
     },
     {
-      "id": "68-consultarproposta",
+      "id": "69-consultarproposta",
       "name": "consultar_proposta",
       "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
       "typeVersion": 2.2,
       "position": [
-        16320,
+        16560,
         600
       ],
       "parameters": {
@@ -7344,12 +7368,12 @@
       }
     },
     {
-      "id": "69-novopedido",
+      "id": "70-novopedido",
       "name": "novo_pedido",
       "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
       "typeVersion": 2.2,
       "position": [
-        16560,
+        16800,
         600
       ],
       "parameters": {
@@ -7924,12 +7948,12 @@
       }
     },
     {
-      "id": "70-trocarpedido",
+      "id": "71-trocarpedido",
       "name": "trocar_pedido",
       "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
       "typeVersion": 2.2,
       "position": [
-        16800,
+        17040,
         600
       ],
       "parameters": {
@@ -8504,22 +8528,8 @@
       }
     },
     {
-      "id": "71-prepararresposta",
+      "id": "72-prepararresposta",
       "name": "Preparar resposta",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        17040,
-        0
-      ],
-      "parameters": {
-        "mode": "runOnceForAllItems",
-        "jsCode": "const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase();\nconst PROMESSAS = [\n  [/\\bgarant(id[oa]s?|o|imos|e)\\b/, 'garantia'],\n  [/\\b100 ?%/, '100%'],\n  [/\\bvai dar (tudo )?certo\\b/, 'tranquilização sobre o resultado'],\n  [/\\b(fica|fique|pode ficar) tranquil[oa]\\b[^.!?\\n]{0,60}\\b(aprov|credito|emprestimo|dinheiro|valor|proposta|analise|resultado|sai)|\\b(aprov|credito|emprestimo|dinheiro|proposta|analise|resultado)\\w*\\b[^.!?\\n]{0,60}\\b(fica|fique|pode ficar) tranquil[oa]\\b/, 'tranquilização sobre o resultado'],\n  [/\\b(nao (se )?preocupe|sem preocupacao)\\b[^.!?\\n]{0,60}\\b(aprov|credito|emprestimo|resultado|analise)/, 'tranquilização sobre o resultado'],\n  [/\\b(e|eh) so (assinar|aguardar o dinheiro|esperar o dinheiro|esperar cair)\\b/, 'tranquilização sobre o resultado'],\n  [/\\b(aprovacao|liberacao|credito|emprestimo) (garantid[oa]|cert[oa]|imediat[oa]|automatic[oa]|facil)/, 'aprovação certa'],\n  [/\\bcom certeza\\b[^.!?\\n]{0,40}\\b(aprov|liber|consegu|deposit)/, 'certeza de aprovação'],\n  [/\\b(sem|nao (tem|precisa de|faz|fazemos)) (consulta|analise)/, 'sem análise'],\n  [/\\b(liberad[oa]s?|depositad[oa]s?|caiu na|cai na|cair na|vai cair)\\b/, 'liberação ou depósito'],\n];\nconst NUMERAL = '(?:um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|catorze|quatorze|quinze|dezesseis|dezasseis|dezessete|dezassete|dezoito|dezenove|dezanove|vinte|trinta|quarenta|cinquenta|cincoenta|sessenta|setenta|oitenta|noventa|cem|cento|duzent[oa]s|trezent[oa]s|quatrocent[oa]s|quinhent[oa]s|seiscent[oa]s|setecent[oa]s|oitocent[oa]s|novecent[oa]s|mil)';\nconst POR_EXTENSO = [\n  /\\b(cem|cento|duzent[oa]s|trezent[oa]s|quatrocent[oa]s|quinhent[oa]s|seiscent[oa]s|setecent[oa]s|oitocent[oa]s|novecent[oa]s|mil|milhao|milhoes)\\b/,\n  new RegExp('\\\\b' + NUMERAL + '(?:\\\\s+(?:e\\\\s+)?' + NUMERAL + ')*\\\\s+(?:reais|real|contos?|pila)\\\\b'),\n  new RegExp('\\\\b(?:limite|valor|parcelas?|taxa)\\\\b(?:\\\\s+[^\\\\s.!?,;]+){0,3}?\\\\s+' + NUMERAL + '\\\\b'),\n  new RegExp('\\\\b\\\\d{1,3}\\\\s*(?:x|vezes|parcelas?)\\\\s*(?:de|por)\\\\s+' + NUMERAL + '\\\\b'),\n  new RegExp('\\\\b' + NUMERAL + '(?:\\\\s+(?:e\\\\s+)?' + NUMERAL + ')*\\\\s+(?:por mes|ao mes|mensa)'),\n];\nconst NEGACAO = /\\bnao\\s+(?:(?:foi|esta|esteve|ainda|ha|tem|temos|ficou|saiu)\\s+){0,3}(?:pre-?)?(?:aprovad[oa]s?|aprovou|liberad[oa]s?|depositad[oa]s?)\\b/g;\nconst PRE_APROVADA = /\\bpre-?analise\\s+(?:ja\\s+)?(?:foi|esta|saiu|ficou)\\s+aprovada\\b/g;\nconst ECO_DO_LEAD = /^\\s*(?:ok,?\\s*|certo,?\\s*)?(?:vou simular|vou fazer a simulacao de|voce pediu)\\s+r\\$\\s*[\\d.,]+(?:\\s*mil)?(?:\\s*(?:pra|para) voce)?(?:,?\\s*certo)?\\s*$/;\nconst numeroBr = (t) => Number(String(t).replace(/\\./g, '').replace(',', '.'));\nconst centavos = (v) => Math.round(Number(v) * 100);\nfunction valoresDaFinanceira(e) {\n  const achados = new Set();\n  const andar = (v) => {\n    if (typeof v === 'number' && Number.isFinite(v) && v > 0) achados.add(centavos(v));\n    else if (Array.isArray(v)) v.forEach(andar);\n    else if (v && typeof v === 'object') Object.values(v).forEach(andar);\n  };\n  andar([e.lim, e.sim, e.sel]);\n  return achados;\n}\nfunction numerosDoLead(texto) {\n  const t = semAcento(texto);\n  const achados = [];\n  for (const m of t.matchAll(/(\\d+(?:[.,]\\d+)?)\\s*mil\\b/g)) achados.push(numeroBr(m[1]) * 1000);\n  for (const m of t.matchAll(/\\d{1,3}(?:\\.\\d{3})+(?:,\\d{1,2})?|\\d+(?:,\\d{1,2})?/g)) achados.push(numeroBr(m[0]));\n  return new Set(achados.filter((v) => Number.isFinite(v) && v > 0).map(centavos));\n}\nconst NUMERO = '(\\\\d{1,3}(?:\\\\.\\\\d{3})+(?:,\\\\d{1,2})?|\\\\d+(?:,\\\\d{1,2})?)';\nconst MULTIPLICADOR = '(?:\\\\s*(mil|k|milhao|milhoes)\\\\b)?';\nconst MONETARIOS = [\n  new RegExp('r\\\\$\\\\s*' + NUMERO + MULTIPLICADOR, 'g'),\n  new RegExp('\\\\b\\\\d{1,3}\\\\s*(?:x|vezes|parcelas?)\\\\s*(?:de|por)\\\\s*(?:r\\\\$\\\\s*)?' + NUMERO + MULTIPLICADOR, 'g'),\n  new RegExp(NUMERO + '\\\\s*(mil|k|milhao|milhoes)\\\\b', 'g'),\n  new RegExp(NUMERO + '()\\\\s*(?:reais|real)\\\\b', 'g'),\n];\nconst fator = (m) => (m === 'milhao' || m === 'milhoes' ? 1000000 : m ? 1000 : 1);\nfunction numerosCitados(frase) {\n  let s = frase.replace(/(\\d)[\\s\\u00a0\\u202f]+(?=\\d{3}(?!\\d))/g, '$1');\n  const achados = [];\n  for (const re of MONETARIOS) {\n    for (const m of s.matchAll(re)) achados.push({ valor: numeroBr(m[1]) * fator(m[2]), pequeno: false, dinheiro: true });\n    s = s.replace(re, ' § ');\n  }\n  s = s\n    .replace(/\\b\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?\\b/g, ' ')\n    .replace(/\\b\\d{1,2}(?::\\d{2}|h\\d{0,2})\\b/g, ' ')\n    .replace(/\\d+(?:[.,]\\d+)?\\s*%/g, ' ')\n    .replace(/(?<![\\d.,])\\b\\d{1,2}\\s*(?:x|vezes|parcelas?|meses|mes|dias?|anos?)\\b/g, ' ')\n    .replace(/\\bdia\\s+\\d{1,2}\\b/g, ' ')\n    .replace(/\\b\\d+\\s*[ªº°]/g, ' ')\n    .replace(/^\\s*\\d{1,2}[).]\\s/g, ' ');\n  for (const m of s.matchAll(new RegExp('(?<![\\\\d§])' + NUMERO, 'g'))) {\n    const antes = s.slice(Math.max(0, m.index - 60), m.index);\n    const depois = s.slice(m.index + m[0].length, m.index + m[0].length + 12);\n    const contexto = /\\b(?:parcel|tax|limit|valor|pegar\\b|pega\\b|emprest|credit|sald|entrada|total)\\w*\\W*(?:\\s+[^\\s.!?,;]+){0,3}\\W*$|\\b(?:por|ate|de)\\W*$/.test(antes) || /^\\s*(por mes|ao mes|\\/mes|mensa)/.test(depois);\n    const valor = numeroBr(m[1]);\n    const pequeno = /^\\d+$/.test(m[1]) && !/^0\\d/.test(m[1]) && valor <= 31 && !contexto;\n    achados.push({ valor, pequeno, dinheiro: contexto });\n  }\n  return achados;\n}\nfunction vetarPromessa(resposta, estado, textoDoLead) {\n  const e = estado && typeof estado === 'object' ? estado : {};\n  const original = semAcento(resposta);\n  let t = original.replace(NEGACAO, ' ');\n  for (const [padrao, motivo] of PROMESSAS) if (padrao.test(t)) return motivo;\n  if (e.pre === true) t = t.replace(PRE_APROVADA, ' ');\n  if (/\\b(pre-?)?aprovad[oa]s?\\b|\\baprovou\\b/.test(t)) return 'aprovação não confirmada pela financeira';\n  for (const padrao of POR_EXTENSO) if (padrao.test(original)) return 'valor por extenso';\n  const daFinanceira = valoresDaFinanceira(e);\n  const doLead = numerosDoLead(textoDoLead);\n  const teto = e.lim && Number(e.lim.max) > 0 ? Number(e.lim.max) : 0;\n  for (const frase of original.split(/[!?\\n;]+|\\.(?=\\s|$)/)) {\n    const eco = teto > 0 && ECO_DO_LEAD.test(frase);\n    for (const { valor, pequeno } of numerosCitados(frase)) {\n      if (daFinanceira.has(centavos(valor))) continue;\n      if (eco && doLead.has(centavos(valor)) && valor <= teto) continue;\n      if (pequeno) continue;\n      return 'valor que a financeira não informou';\n    }\n  }\n  return '';\n}\nconst ctx = $('Contexto').first().json;\nconst saida = $('Agente Credaz').first().json.output || {};\nconst estado = typeof $json.estado === 'string' ? JSON.parse($json.estado || '{}') : ($json.estado || {});\nconst textoDoLead = ((String(ctx.entrada || '').match(/<mensagem_do_lead>([\\s\\S]*)<\\/mensagem_do_lead>/) || [])[1]) || '';\nconst resposta = String(saida.resposta || '').replace(/\\\\n/g, '\\n').trim();\nconst motivo = vetarPromessa(resposta, estado, textoDoLead);\nconst passos = ($('Agente Credaz').first().json.intermediateSteps) || [];\nconst usouFerramenta = passos.length > 0;\nconst ordemDaFerramenta = passos.some((p) => /\"exigeHumano\"\\s*:\\s*true|chamar_humano|chame o time/i.test(typeof p.observation === 'string' ? p.observation : JSON.stringify(p.observation || '')));\nconst PROMETE_ACAO = /\\bvou (tentar|enviar|mandar|reenviar|refazer|consultar|verificar|simular|calcular)\\b|\\bso um (instante|momento)\\b|\\bum (instante|momentinho)\\b/;\nconst PEDIU_PESSOA = /\\b(pessoa|humano|atendente|vendedor|sergio|gente de verdade)\\b|\\bfalar com (alguem|o time|a equipe|voces)\\b/;\nconst contextoDoSistema = String(ctx.entrada || '').split('<mensagem_do_lead>')[0];\nconst CASO_DE_SISTEMA = ctx.transbordoDeSistema === true || ordemDaFerramenta || /ENCERRADA|não encontrada \\(as ferramentas vão recusar|chamar_humano|chame o time/i.test(contextoDoSistema);\nconst NEGA_PESSOA = /\\b(nao|sem)\\s+(?:(?:precisa|quero|e preciso|necessidade)\\s+)?(?:(?:de|chamar|falar com|passar para|passar pra)\\s+)*(ninguem|pessoa|atendente|humano|o time|a equipe|o sergio|sergio|vendedor)\\b/;\nconst pediuPessoa = PEDIU_PESSOA.test(semAcento(textoDoLead).replace(NEGA_PESSOA, ' '));\nconst transbordoLegitimo = saida.estagio === 'chamar_humano' && (pediuPessoa || CASO_DE_SISTEMA);\nconst promessaSemAcao = !motivo && !usouFerramenta && !transbordoLegitimo && PROMETE_ACAO.test(semAcento(resposta));\nconst transbordoSemPedido = !motivo && !promessaSemAcao && saida.estagio === 'chamar_humano' && !transbordoLegitimo;\nconst escolhido = ['conversando', 'aguardando_financeira', 'chamar_humano', 'sem_interesse'].includes(saida.estagio) ? saida.estagio : 'conversando';\nconst estagio = promessaSemAcao || transbordoSemPedido ? 'conversando' : escolhido;\nconst bloqueio = motivo ? { motivo, original: resposta }\n  : promessaSemAcao ? { motivo: 'promessa de ação sem chamar a ferramenta', original: resposta }\n  : transbordoSemPedido ? { motivo: 'transbordo sem pedido do lead', original: resposta } : null;\nfunction perguntaSegura() {\n  const perguntas = resposta.split(/(?<=[.!?])\\s+|\\n+/).map((f) => f.trim()).filter((f) => /\\?$/.test(f) && !/\\d/.test(f));\n  const ultima = perguntas.reverse().find((f) => vetarPromessa(f, estado, textoDoLead) === '');\n  return ultima || \"Podemos seguir com o seu pedido?\";\n}\nlet partes = motivo ? [estagio === 'chamar_humano' ? \"Vou pedir para uma pessoa do time da Credaz continuar com você. Quem analisa e aprova o crédito é a financeira parceira. Já avisei o time e alguém fala com você assim que possível, no horário de atendimento.\" : \"Não consigo te garantir aprovação, valor nem prazo: quem analisa e decide tudo isso é a financeira parceira. O que eu faço é levar o seu pedido até ela do jeito mais completo possível.\" + ' ' + perguntaSegura()]\n  : promessaSemAcao ? [\"Me desculpe, não consegui concluir isso agora. Pode me mandar a sua mensagem de novo para eu tentar mais uma vez?\"] : transbordoSemPedido ? [\"Por aqui eu continuo te ajudando com o seu pedido. Se quiser falar com uma pessoa do time da Credaz, é só me pedir.\" + ' ' + perguntaSegura()]\n  : (resposta || 'Pode me mandar a sua mensagem de novo?').split(/\\n\\s*\\n/).map((p) => p.trim()).filter(Boolean);\nif (partes.length > 3) partes = [partes[0], partes[1], partes.slice(2).join('\\n\\n')];\nconst leadSemAcento = semAcento(textoDoLead);\nconst perguntouFinanceira = /crefaz/.test(leadSemAcento) || (/\\b(qual|quem|que)\\b/.test(leadSemAcento) && /\\b(financeira|banco|empresa)\\b/.test(leadSemAcento));\nif (!perguntouFinanceira) partes = partes.map((parte) => parte.replace(/\\bcrefaz\\b/gi, 'financeira parceira'));\nconst avisoOferta = !motivo && estado.avo !== true && numerosCitados(semAcento(resposta)).some((n) => n.dinheiro || !n.pequeno);\nif (avisoOferta) partes = [...partes, \"Importante: quem analisa, aprova e define valor, prazo e parcela é a financeira parceira. Estes valores são os que ela calculou até agora e não garantem a aprovação.\"];\nif (ctx.primeiroContato) partes = [\"Oi! Aqui é o assistente virtual da Credaz, um robô que ajuda com o seu pedido de crédito na conta de luz. Os dados que você mandar aqui servem só para analisar e formalizar a proposta com a financeira parceira, como manda a LGPD. Quem analisa, aprova e define as condições do crédito é a financeira parceira: eu não decido nada, só te ajudo com o pedido. Se preferir falar com uma pessoa do time, é só pedir.\", ...partes];\nconst dealFinal = String($json.deal_id || ctx.dealId || '');\nreturn partes.map((parte) => ({ json: { telefone: ctx.telefone, nome: ctx.nome, dealId: dealFinal, avisoOferta, estagio, humano: estagio === 'chamar_humano', aviso: ctx.primeiroContato === true, bloqueio, resposta: parte } }));"
-      }
-    },
-    {
-      "id": "72-respostadecontingência",
-      "name": "Resposta de contingência",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
@@ -8528,16 +8538,30 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
+        "jsCode": "const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase();\nconst PROMESSAS = [\n  [/\\bgarant(id[oa]s?|o|imos|e)\\b/, 'garantia'],\n  [/\\b100 ?%/, '100%'],\n  [/\\bvai dar (tudo )?certo\\b/, 'tranquilização sobre o resultado'],\n  [/\\b(fica|fique|pode ficar) tranquil[oa]\\b[^.!?\\n]{0,60}\\b(aprov|credito|emprestimo|dinheiro|valor|proposta|analise|resultado|sai)|\\b(aprov|credito|emprestimo|dinheiro|proposta|analise|resultado)\\w*\\b[^.!?\\n]{0,60}\\b(fica|fique|pode ficar) tranquil[oa]\\b/, 'tranquilização sobre o resultado'],\n  [/\\b(nao (se )?preocupe|sem preocupacao)\\b[^.!?\\n]{0,60}\\b(aprov|credito|emprestimo|resultado|analise)/, 'tranquilização sobre o resultado'],\n  [/\\b(e|eh) so (assinar|aguardar o dinheiro|esperar o dinheiro|esperar cair)\\b/, 'tranquilização sobre o resultado'],\n  [/\\b(aprovacao|liberacao|credito|emprestimo) (garantid[oa]|cert[oa]|imediat[oa]|automatic[oa]|facil)/, 'aprovação certa'],\n  [/\\bcom certeza\\b[^.!?\\n]{0,40}\\b(aprov|liber|consegu|deposit)/, 'certeza de aprovação'],\n  [/\\b(sem|nao (tem|precisa de|faz|fazemos)) (consulta|analise)/, 'sem análise'],\n  [/\\b(liberad[oa]s?|depositad[oa]s?|caiu na|cai na|cair na|vai cair)\\b/, 'liberação ou depósito'],\n];\nconst NUMERAL = '(?:um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|catorze|quatorze|quinze|dezesseis|dezasseis|dezessete|dezassete|dezoito|dezenove|dezanove|vinte|trinta|quarenta|cinquenta|cincoenta|sessenta|setenta|oitenta|noventa|cem|cento|duzent[oa]s|trezent[oa]s|quatrocent[oa]s|quinhent[oa]s|seiscent[oa]s|setecent[oa]s|oitocent[oa]s|novecent[oa]s|mil)';\nconst POR_EXTENSO = [\n  /\\b(cem|cento|duzent[oa]s|trezent[oa]s|quatrocent[oa]s|quinhent[oa]s|seiscent[oa]s|setecent[oa]s|oitocent[oa]s|novecent[oa]s|mil|milhao|milhoes)\\b/,\n  new RegExp('\\\\b' + NUMERAL + '(?:\\\\s+(?:e\\\\s+)?' + NUMERAL + ')*\\\\s+(?:reais|real|contos?|pila)\\\\b'),\n  new RegExp('\\\\b(?:limite|valor|parcelas?|taxa)\\\\b(?:\\\\s+[^\\\\s.!?,;]+){0,3}?\\\\s+' + NUMERAL + '\\\\b'),\n  new RegExp('\\\\b\\\\d{1,3}\\\\s*(?:x|vezes|parcelas?)\\\\s*(?:de|por)\\\\s+' + NUMERAL + '\\\\b'),\n  new RegExp('\\\\b' + NUMERAL + '(?:\\\\s+(?:e\\\\s+)?' + NUMERAL + ')*\\\\s+(?:por mes|ao mes|mensa)'),\n];\nconst NEGACAO = /\\bnao\\s+(?:(?:foi|esta|esteve|ainda|ha|tem|temos|ficou|saiu)\\s+){0,3}(?:pre-?)?(?:aprovad[oa]s?|aprovou|liberad[oa]s?|depositad[oa]s?)\\b/g;\nconst PRE_APROVADA = /\\bpre-?analise\\s+(?:ja\\s+)?(?:foi|esta|saiu|ficou)\\s+aprovada\\b/g;\nconst ECO_DO_LEAD = /^\\s*(?:ok,?\\s*|certo,?\\s*)?(?:vou simular|vou fazer a simulacao de|voce pediu)\\s+r\\$\\s*[\\d.,]+(?:\\s*mil)?(?:\\s*(?:pra|para) voce)?(?:,?\\s*certo)?\\s*$/;\nconst numeroBr = (t) => Number(String(t).replace(/\\./g, '').replace(',', '.'));\nconst centavos = (v) => Math.round(Number(v) * 100);\nfunction valoresDaFinanceira(e) {\n  const achados = new Set();\n  const andar = (v) => {\n    if (typeof v === 'number' && Number.isFinite(v) && v > 0) achados.add(centavos(v));\n    else if (Array.isArray(v)) v.forEach(andar);\n    else if (v && typeof v === 'object') Object.values(v).forEach(andar);\n  };\n  andar([e.lim, e.sim, e.sel]);\n  return achados;\n}\nfunction numerosDoLead(texto) {\n  const t = semAcento(texto);\n  const achados = [];\n  for (const m of t.matchAll(/(\\d+(?:[.,]\\d+)?)\\s*mil\\b/g)) achados.push(numeroBr(m[1]) * 1000);\n  for (const m of t.matchAll(/\\d{1,3}(?:\\.\\d{3})+(?:,\\d{1,2})?|\\d+(?:,\\d{1,2})?/g)) achados.push(numeroBr(m[0]));\n  return new Set(achados.filter((v) => Number.isFinite(v) && v > 0).map(centavos));\n}\nconst NUMERO = '(\\\\d{1,3}(?:\\\\.\\\\d{3})+(?:,\\\\d{1,2})?|\\\\d+(?:,\\\\d{1,2})?)';\nconst MULTIPLICADOR = '(?:\\\\s*(mil|k|milhao|milhoes)\\\\b)?';\nconst MONETARIOS = [\n  new RegExp('r\\\\$\\\\s*' + NUMERO + MULTIPLICADOR, 'g'),\n  new RegExp('\\\\b\\\\d{1,3}\\\\s*(?:x|vezes|parcelas?)\\\\s*(?:de|por)\\\\s*(?:r\\\\$\\\\s*)?' + NUMERO + MULTIPLICADOR, 'g'),\n  new RegExp(NUMERO + '\\\\s*(mil|k|milhao|milhoes)\\\\b', 'g'),\n  new RegExp(NUMERO + '()\\\\s*(?:reais|real)\\\\b', 'g'),\n];\nconst fator = (m) => (m === 'milhao' || m === 'milhoes' ? 1000000 : m ? 1000 : 1);\nfunction numerosCitados(frase) {\n  let s = frase.replace(/(\\d)[\\s\\u00a0\\u202f]+(?=\\d{3}(?!\\d))/g, '$1');\n  const achados = [];\n  for (const re of MONETARIOS) {\n    for (const m of s.matchAll(re)) achados.push({ valor: numeroBr(m[1]) * fator(m[2]), pequeno: false, dinheiro: true });\n    s = s.replace(re, ' § ');\n  }\n  s = s\n    .replace(/\\b\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?\\b/g, ' ')\n    .replace(/\\b\\d{1,2}(?::\\d{2}|h\\d{0,2})\\b/g, ' ')\n    .replace(/\\d+(?:[.,]\\d+)?\\s*%/g, ' ')\n    .replace(/(?<![\\d.,])\\b\\d{1,2}\\s*(?:x|vezes|parcelas?|meses|mes|dias?|anos?)\\b/g, ' ')\n    .replace(/\\bdia\\s+\\d{1,2}\\b/g, ' ')\n    .replace(/\\b\\d+\\s*[ªº°]/g, ' ')\n    .replace(/^\\s*\\d{1,2}[).]\\s/g, ' ');\n  for (const m of s.matchAll(new RegExp('(?<![\\\\d§])' + NUMERO, 'g'))) {\n    const antes = s.slice(Math.max(0, m.index - 60), m.index);\n    const depois = s.slice(m.index + m[0].length, m.index + m[0].length + 12);\n    const contexto = /\\b(?:parcel|tax|limit|valor|pegar\\b|pega\\b|emprest|credit|sald|entrada|total)\\w*\\W*(?:\\s+[^\\s.!?,;]+){0,3}\\W*$|\\b(?:por|ate|de)\\W*$/.test(antes) || /^\\s*(por mes|ao mes|\\/mes|mensa)/.test(depois);\n    const valor = numeroBr(m[1]);\n    const pequeno = /^\\d+$/.test(m[1]) && !/^0\\d/.test(m[1]) && valor <= 31 && !contexto;\n    achados.push({ valor, pequeno, dinheiro: contexto });\n  }\n  return achados;\n}\nfunction vetarPromessa(resposta, estado, textoDoLead) {\n  const e = estado && typeof estado === 'object' ? estado : {};\n  const original = semAcento(resposta);\n  let t = original.replace(NEGACAO, ' ');\n  for (const [padrao, motivo] of PROMESSAS) if (padrao.test(t)) return motivo;\n  if (e.pre === true) t = t.replace(PRE_APROVADA, ' ');\n  if (/\\b(pre-?)?aprovad[oa]s?\\b|\\baprovou\\b/.test(t)) return 'aprovação não confirmada pela financeira';\n  for (const padrao of POR_EXTENSO) if (padrao.test(original)) return 'valor por extenso';\n  const daFinanceira = valoresDaFinanceira(e);\n  const doLead = numerosDoLead(textoDoLead);\n  const teto = e.lim && Number(e.lim.max) > 0 ? Number(e.lim.max) : 0;\n  for (const frase of original.split(/[!?\\n;]+|\\.(?=\\s|$)/)) {\n    const eco = teto > 0 && ECO_DO_LEAD.test(frase);\n    for (const { valor, pequeno } of numerosCitados(frase)) {\n      if (daFinanceira.has(centavos(valor))) continue;\n      if (eco && doLead.has(centavos(valor)) && valor <= teto) continue;\n      if (pequeno) continue;\n      return 'valor que a financeira não informou';\n    }\n  }\n  return '';\n}\nconst ctx = $('Contexto').first().json;\nconst saida = $('Agente Credaz').first().json.output || {};\nconst estado = typeof $json.estado === 'string' ? JSON.parse($json.estado || '{}') : ($json.estado || {});\nconst textoDoLead = ((String(ctx.entrada || '').match(/<mensagem_do_lead>([\\s\\S]*)<\\/mensagem_do_lead>/) || [])[1]) || '';\nconst resposta = String(saida.resposta || '').replace(/\\\\n/g, '\\n').trim();\nconst motivo = vetarPromessa(resposta, estado, textoDoLead);\nconst passos = ($('Agente Credaz').first().json.intermediateSteps) || [];\nconst usouFerramenta = passos.length > 0;\nconst ordemDaFerramenta = passos.some((p) => /\"exigeHumano\"\\s*:\\s*true|chamar_humano|chame o time/i.test(typeof p.observation === 'string' ? p.observation : JSON.stringify(p.observation || '')));\nconst PROMETE_ACAO = /\\bvou (tentar|enviar|mandar|reenviar|refazer|consultar|verificar|simular|calcular)\\b|\\bso um (instante|momento)\\b|\\bum (instante|momentinho)\\b/;\nconst PEDIU_PESSOA = /\\b(pessoa|humano|atendente|vendedor|sergio|gente de verdade)\\b|\\bfalar com (alguem|o time|a equipe|voces)\\b/;\nconst contextoDoSistema = String(ctx.entrada || '').split('<mensagem_do_lead>')[0];\nconst CASO_DE_SISTEMA = ctx.transbordoDeSistema === true || ordemDaFerramenta || /ENCERRADA|não encontrada \\(as ferramentas vão recusar|chamar_humano|chame o time/i.test(contextoDoSistema);\nconst NEGA_PESSOA = /\\b(nao|sem)\\s+(?:(?:precisa|quero|e preciso|necessidade)\\s+)?(?:(?:de|chamar|falar com|passar para|passar pra)\\s+)*(ninguem|pessoa|atendente|humano|o time|a equipe|o sergio|sergio|vendedor)\\b/;\nconst pediuPessoa = PEDIU_PESSOA.test(semAcento(textoDoLead).replace(NEGA_PESSOA, ' '));\nconst transbordoLegitimo = saida.estagio === 'chamar_humano' && (pediuPessoa || CASO_DE_SISTEMA);\nconst promessaSemAcao = !motivo && !usouFerramenta && !transbordoLegitimo && PROMETE_ACAO.test(semAcento(resposta));\nconst transbordoSemPedido = !motivo && !promessaSemAcao && saida.estagio === 'chamar_humano' && !transbordoLegitimo;\nconst escolhido = ['conversando', 'aguardando_financeira', 'chamar_humano', 'sem_interesse'].includes(saida.estagio) ? saida.estagio : 'conversando';\nconst estagio = promessaSemAcao || transbordoSemPedido ? 'conversando' : escolhido;\nconst bloqueio = motivo ? { motivo, original: resposta }\n  : promessaSemAcao ? { motivo: 'promessa de ação sem chamar a ferramenta', original: resposta }\n  : transbordoSemPedido ? { motivo: 'transbordo sem pedido do lead', original: resposta } : null;\nfunction perguntaSegura() {\n  const perguntas = resposta.split(/(?<=[.!?])\\s+|\\n+/).map((f) => f.trim()).filter((f) => /\\?$/.test(f) && !/\\d/.test(f));\n  const ultima = perguntas.reverse().find((f) => vetarPromessa(f, estado, textoDoLead) === '');\n  return ultima || \"Podemos seguir com o seu pedido?\";\n}\nlet partes = motivo ? [estagio === 'chamar_humano' ? \"Vou pedir para uma pessoa do time da Credaz continuar com você. Quem analisa e aprova o crédito é a financeira parceira. Já avisei o time e alguém fala com você assim que possível, no horário de atendimento.\" : \"Não consigo te garantir aprovação, valor nem prazo: quem analisa e decide tudo isso é a financeira parceira. O que eu faço é levar o seu pedido até ela do jeito mais completo possível.\" + ' ' + perguntaSegura()]\n  : promessaSemAcao ? [\"Me desculpe, não consegui concluir isso agora. Pode me mandar a sua mensagem de novo para eu tentar mais uma vez?\"] : transbordoSemPedido ? [\"Por aqui eu continuo te ajudando com o seu pedido. Se quiser falar com uma pessoa do time da Credaz, é só me pedir.\" + ' ' + perguntaSegura()]\n  : (resposta || 'Pode me mandar a sua mensagem de novo?').split(/\\n\\s*\\n/).map((p) => p.trim()).filter(Boolean);\nif (partes.length > 3) partes = [partes[0], partes[1], partes.slice(2).join('\\n\\n')];\nconst leadSemAcento = semAcento(textoDoLead);\nconst perguntouFinanceira = /crefaz/.test(leadSemAcento) || (/\\b(qual|quem|que)\\b/.test(leadSemAcento) && /\\b(financeira|banco|empresa)\\b/.test(leadSemAcento));\nif (!perguntouFinanceira) partes = partes.map((parte) => parte.replace(/\\bcrefaz\\b/gi, 'financeira parceira'));\nconst avisoOferta = !motivo && estado.avo !== true && numerosCitados(semAcento(resposta)).some((n) => n.dinheiro || !n.pequeno);\nif (avisoOferta) partes = [...partes, \"Importante: quem analisa, aprova e define valor, prazo e parcela é a financeira parceira. Estes valores são os que ela calculou até agora e não garantem a aprovação.\"];\nif (ctx.primeiroContato) partes = [\"Oi! Aqui é o assistente virtual da Credaz, um robô que ajuda com o seu pedido de crédito na conta de luz. Os dados que você mandar aqui servem só para analisar e formalizar a proposta com a financeira parceira, como manda a LGPD. Quem analisa, aprova e define as condições do crédito é a financeira parceira: eu não decido nada, só te ajudo com o pedido. Se preferir falar com uma pessoa do time, é só pedir.\", ...partes];\nconst dealFinal = String($json.deal_id || ctx.dealId || '');\nreturn partes.map((parte) => ({ json: { telefone: ctx.telefone, nome: ctx.nome, dealId: dealFinal, avisoOferta, estagio, humano: estagio === 'chamar_humano', aviso: ctx.primeiroContato === true, bloqueio, resposta: parte } }));"
+      }
+    },
+    {
+      "id": "73-respostadecontingência",
+      "name": "Resposta de contingência",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        17520,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
         "jsCode": "const ctx = $('Contexto').first().json;\nconst partes = [...(ctx.primeiroContato ? [\"Oi! Aqui é o assistente virtual da Credaz, um robô que ajuda com o seu pedido de crédito na conta de luz. Os dados que você mandar aqui servem só para analisar e formalizar a proposta com a financeira parceira, como manda a LGPD. Quem analisa, aprova e define as condições do crédito é a financeira parceira: eu não decido nada, só te ajudo com o pedido. Se preferir falar com uma pessoa do time, é só pedir.\"] : []), 'Tive um probleminha aqui para te responder agora. Já avisei o time da Credaz e alguém fala com você assim que possível, no horário de atendimento.'];\nreturn partes.map((resposta) => ({ json: { telefone: ctx.telefone, nome: ctx.nome, dealId: ctx.dealId, estagio: 'chamar_humano', humano: true, falha: true, aviso: ctx.primeiroContato === true, resposta } }));"
       }
     },
     {
-      "id": "73-estadoapósoagente",
+      "id": "74-estadoapósoagente",
       "name": "Estado após o agente",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "position": [
-        17520,
+        17760,
         0
       ],
       "parameters": {
@@ -8556,12 +8580,12 @@
       "executeOnce": true
     },
     {
-      "id": "74-resultado",
+      "id": "75-resultado",
       "name": "Resultado",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        17760,
+        18000,
         0
       ],
       "parameters": {
@@ -8570,12 +8594,12 @@
       }
     },
     {
-      "id": "75-respondernowhatsapp",
+      "id": "76-respondernowhatsapp",
       "name": "Responder no WhatsApp",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        18000,
+        18240,
         0
       ],
       "parameters": {
@@ -8607,12 +8631,12 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "76-auditarresposta",
+      "id": "77-auditarresposta",
       "name": "Auditar resposta",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "position": [
-        18240,
+        18480,
         0
       ],
       "parameters": {
@@ -8631,12 +8655,12 @@
       "executeOnce": true
     },
     {
-      "id": "77-chamarhumano",
+      "id": "78-chamarhumano",
       "name": "Chamar humano?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        18480,
+        18720,
         0
       ],
       "parameters": {
@@ -8649,7 +8673,7 @@
           },
           "conditions": [
             {
-              "id": "c77",
+              "id": "c78",
               "leftValue": "={{ $(\"Resultado\").first().json.humano === true }}",
               "rightValue": true,
               "operator": {
@@ -8665,12 +8689,12 @@
       "executeOnce": true
     },
     {
-      "id": "78-tarefaparaotime",
+      "id": "79-tarefaparaotime",
       "name": "Tarefa para o time",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        18720,
+        18960,
         0
       ],
       "parameters": {
@@ -8680,12 +8704,12 @@
       "executeOnce": true
     },
     {
-      "id": "79-temnegociaçãoparaatarefa",
+      "id": "80-temnegociaçãoparaatarefa",
       "name": "Tem negociação para a tarefa?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        18960,
+        19200,
         0
       ],
       "parameters": {
@@ -8698,7 +8722,7 @@
           },
           "conditions": [
             {
-              "id": "c79",
+              "id": "c80",
               "leftValue": "={{ $json.criar === true }}",
               "rightValue": true,
               "operator": {
@@ -8714,12 +8738,12 @@
       "executeOnce": true
     },
     {
-      "id": "80-rdcriartarefa",
+      "id": "81-rdcriartarefa",
       "name": "RD · criar tarefa",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        19200,
+        19440,
         0
       ],
       "parameters": {
@@ -8744,12 +8768,12 @@
       "executeOnce": true
     },
     {
-      "id": "81-pausarnocrm",
+      "id": "82-pausarnocrm",
       "name": "Pausar no CRM?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        19440,
+        19680,
         0
       ],
       "parameters": {
@@ -8762,7 +8786,7 @@
           },
           "conditions": [
             {
-              "id": "c81",
+              "id": "c82",
               "leftValue": "={{ $(\"Contexto\").first().json.pausarNoCrm === true }}",
               "rightValue": true,
               "operator": {
@@ -8778,12 +8802,12 @@
       "executeOnce": true
     },
     {
-      "id": "82-rdrelernegociação",
+      "id": "83-rdrelernegociação",
       "name": "RD · reler negociação",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        19680,
+        19920,
         0
       ],
       "parameters": {
@@ -8808,12 +8832,12 @@
       "executeOnce": true
     },
     {
-      "id": "83-corpodapausa",
+      "id": "84-corpodapausa",
       "name": "Corpo da pausa",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        19920,
+        20160,
         0
       ],
       "parameters": {
@@ -8823,12 +8847,12 @@
       "executeOnce": true
     },
     {
-      "id": "84-rdpausaragente",
+      "id": "85-rdpausaragente",
       "name": "RD · pausar agente",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        20160,
+        20400,
         0
       ],
       "parameters": {
@@ -8856,42 +8880,8 @@
       "executeOnce": true
     },
     {
-      "id": "85-releuanegociação",
+      "id": "86-releuanegociação",
       "name": "Releu a negociação?",
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.2,
-      "position": [
-        20400,
-        0
-      ],
-      "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": true,
-            "leftValue": "",
-            "typeValidation": "loose",
-            "version": 2
-          },
-          "conditions": [
-            {
-              "id": "c85",
-              "leftValue": "={{ !$json.error && Boolean($json._id || $json.id) && Array.isArray($json.deal_custom_fields) }}",
-              "rightValue": true,
-              "operator": {
-                "type": "boolean",
-                "operation": "equals"
-              }
-            }
-          ],
-          "combinator": "and"
-        },
-        "options": {}
-      },
-      "executeOnce": true
-    },
-    {
-      "id": "86-pausounocrm",
-      "name": "Pausou no CRM?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
@@ -8909,6 +8899,40 @@
           "conditions": [
             {
               "id": "c86",
+              "leftValue": "={{ !$json.error && Boolean($json._id || $json.id) && Array.isArray($json.deal_custom_fields) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "87-pausounocrm",
+      "name": "Pausou no CRM?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        20880,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c87",
               "leftValue": "={{ !$json.error && Boolean($json._id || $json.id) }}",
               "rightValue": true,
               "operator": {
@@ -8924,12 +8948,12 @@
       "executeOnce": true
     },
     {
-      "id": "87-copiarpausade24h",
+      "id": "88-copiarpausade24h",
       "name": "Copiar pausa de 24h",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "position": [
-        20880,
+        21120,
         0
       ],
       "parameters": {
@@ -8948,12 +8972,12 @@
       "executeOnce": true
     },
     {
-      "id": "88-pausarparaotime",
+      "id": "89-pausarparaotime",
       "name": "Pausar para o time",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "position": [
-        21120,
+        21360,
         0
       ],
       "parameters": {
@@ -8972,12 +8996,12 @@
       "executeOnce": true
     },
     {
-      "id": "89-guardarrespostaenviada",
+      "id": "90-guardarrespostaenviada",
       "name": "Guardar resposta enviada",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "position": [
-        21360,
+        21600,
         0
       ],
       "parameters": {
@@ -8996,12 +9020,12 @@
       "executeOnce": true
     },
     {
-      "id": "90-marcaravisodeoferta",
+      "id": "91-marcaravisodeoferta",
       "name": "Marcar aviso de oferta",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "position": [
-        21600,
+        21840,
         0
       ],
       "parameters": {
@@ -9594,6 +9618,17 @@
       ]
     },
     "Contexto": {
+      "main": [
+        [
+          {
+            "node": "Pedido do arquivo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pedido do arquivo": {
       "main": [
         [
           {

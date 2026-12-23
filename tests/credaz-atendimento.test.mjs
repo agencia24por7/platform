@@ -239,6 +239,7 @@ function decidir({ estado, etapa, situacao, evento, acao = '' }) {
     'Localizar proposta': { deal_id: DEAL._id, telefone: '5581999990000', proposta_id: '1028865151', acao },
     'CFZ · proposta': { body: { data: { proposta: { situacao: { nome: situacao, motivo: [] } } } } },
     'RD · negociação': deal, 'IDs dos campos': IDS, 'Estado salvo': { estado: JSON.stringify(estado) },
+    'Conversa em outro pedido': { ativo: DEAL._id, ocupado: false },
   }
   if (evento) nos['CFZ · processamento'] = { body: { data: { evento } } }
   return rodar(fluxos.retorno, 'Decidir', nos)[0].json
@@ -414,7 +415,8 @@ test('fiação: o agente só roda depois de alinhar com o CRM e conferir a pausa
   const a = fluxos.atendimento
   assert.ok(!a.nodes.some((n) => n.name === 'Agente pausado?'))
   assert.equal(a.connections['Agente ativo?'].main[0][0].node, 'Agente Credaz')
-  assert.equal(a.connections['Contexto'].main[0][0].node, 'Guardar histórico em cache')
+  assert.equal(a.connections['Contexto'].main[0][0].node, 'Pedido do arquivo')
+  assert.equal(a.connections['Pedido do arquivo'].main[0][0].node, 'Guardar histórico em cache')
   assert.equal(a.connections['Guardar histórico em cache'].main[0][0].node, 'Guardar cópia da pausa')
   assert.equal(a.connections['Guardar cópia da pausa'].main[0][0].node, 'Atualizar o CRM?')
   assert.ok(no(a, 'Agente Credaz').parameters.text.includes('$("Contexto")'))
@@ -1351,7 +1353,8 @@ test('nome da financeira: sai trocado por "financeira parceira", salvo quando o 
   assert.ok(pendente.mensagem.includes('ajuste'))
   const nos = { 'Localizar proposta': { deal_id: DEAL._id, telefone: TEL, proposta_id: '1028865151', acao: '' },
     'CFZ · proposta': { body: { data: { proposta: { situacao: { nome: 'Proposta Pendente', motivo: [{ nome: 'Documento ilegível na Crefaz' }] } } } } },
-    'RD · negociação': { ...DEAL, deal_stage: { _id: ETAPA.coleta } }, 'IDs dos campos': IDS, 'Estado salvo': { estado: JSON.stringify({ ...BASE, sit: 'Aguard. Cadastro' }) } }
+    'RD · negociação': { ...DEAL, deal_stage: { _id: ETAPA.coleta } }, 'IDs dos campos': IDS, 'Estado salvo': { estado: JSON.stringify({ ...BASE, sit: 'Aguard. Cadastro' }) },
+    'Conversa em outro pedido': { ativo: DEAL._id, ocupado: false } }
   const motivo = rodar(fluxos.retorno, 'Decidir', nos)[0].json
   assert.ok(motivo.mensagem.includes('Documento ilegível na financeira parceira'), motivo.mensagem)
   assert.ok(!/crefaz/i.test(motivo.mensagem))
@@ -1383,6 +1386,14 @@ test('retorno de outro pedido: não troca o pedido ativo se o lead está convers
   assert.ok(final.mensagem.startsWith('Sobre o pedido de Joana: '))
   const jaAtivo = rodar(fluxos.retorno, 'Decidir', nos({ ativo: DEAL._id, ocupado: true }))[0].json
   assert.ok(!jaAtivo.mensagem.startsWith('Sobre'))
+  assert.equal(jaAtivo.tornarAtivo, false)
+  const semLinha = rodar(fluxos.retorno, 'Decidir', nos({ ativo: '', ocupado: false }))[0].json
+  assert.equal(semLinha.tornarAtivo, true, 'sem pedido ativo gravado e sem conversa em outro: ativa o do retorno')
+  const semLinhaOcupado = rodar(fluxos.retorno, 'Decidir', nos({ ativo: '', ocupado: true }))[0].json
+  assert.equal(semLinhaOcupado.tornarAtivo, false)
+  assert.ok(semLinhaOcupado.mensagem.startsWith('Sobre o pedido de Joana: '), 'sem linha é desconhecido, não é o ativo')
+  const semLinhaFinal = rodar(fluxos.retorno, 'Decidir', nos({ ativo: '', ocupado: false }, 'Negada'))[0].json
+  assert.ok(semLinhaFinal.mensagem.startsWith('Sobre o pedido de Joana: '))
   assert.match(no(fluxos.retorno, 'Conversa em outro pedido').parameters.query, /interval '30 minutes'/)
   assert.match(no(fluxos.retorno, 'Tornar o pedido ativo').parameters.options.queryReplacement, /tornarAtivo === true/)
   const abertas = [{ id: DEAL._id, titular: 'Pedro Lima', atual: true }, { id: id24('7'), titular: 'Joana Souza', atual: false }]
@@ -1392,13 +1403,26 @@ test('retorno de outro pedido: não troca o pedido ativo se o lead está convers
 })
 
 test('documento que chegou em outro pedido: enviar_documento recusa e pede para confirmar o titular', () => {
-  assert.match(no(fluxos.atendimento, 'Guardar arquivo').parameters.query, /select deal_id from credaz\.wa_pedido_ativo/)
-  assert.match(no(fluxos.ferramentas, 'Arquivo desta mensagem').parameters.query, /deal_id/)
+  const a = fluxos.atendimento
+  assert.equal(a.connections['Contexto'].main[0][0].node, 'Pedido do arquivo', 'o arquivo guarda o pedido resolvido para a conversa')
+  assert.match(no(a, 'Pedido do arquivo').parameters.query, /update credaz\.wa_midias set deal_id = \$2/)
+  assert.match(no(a, 'Pedido do arquivo').parameters.options.queryReplacement, /Contexto"\)\.first\(\)\.json\.dealId/)
+  const consulta = no(fluxos.ferramentas, 'Arquivo desta mensagem').parameters
+  assert.match(consulta.query, /as antes_do_ativo/)
+  assert.match(consulta.options.queryReplacement, /Estado"\)\.first\(\)\.json\.dealId/)
+  assert.match(no(a, 'Garantir tabelas').parameters.query, /versao = 5/)
   const estado = { ...BASE, sel: { v: 1800, pz: 20, parc: 279.4, ok: true }, docsReq: [{ id: 1, nome: 'DOCUMENTO DE IDENTIFICAÇÃO', obrig: true }] }
   const arquivo = (deal) => ({ 'Arquivo em base64': { ok: true, mime: 'image/jpeg', base64: 'AAAA', message_id: 'M1' }, 'Arquivo desta mensagem': { message_id: 'M1', url: 'x', mime: 'image/jpeg', deal_id: deal } })
   const outro = planejar('enviar_documento', { tipo_documento: 'identificacao' }, estado, { nos: arquivo(id24('7')) })
   assert.equal(outro.ok, false)
   assert.ok(outro.mensagem.includes('de qual titular é o documento'))
   assert.equal(planejar('enviar_documento', { tipo_documento: 'identificacao' }, estado, { nos: arquivo(DEAL._id) }).chamar, true)
-  assert.equal(planejar('enviar_documento', { tipo_documento: 'identificacao' }, estado, { nos: arquivo('') }).chamar, true)
+  assert.equal(planejar('enviar_documento', { tipo_documento: 'identificacao' }, estado, { nos: arquivo('') }).chamar, true, 'um pedido só: arquivo sem pedido vale')
+  const antes = planejar('enviar_documento', { tipo_documento: 'identificacao' }, estado, { nos: { ...arquivo(DEAL._id), 'Arquivo desta mensagem': { message_id: 'M1', deal_id: DEAL._id, antes_do_ativo: true } } })
+  assert.equal(antes.ok, false, 'arquivo de antes do pedido virar ativo')
+  const doisPedidos = rodar(fluxos.ferramentas, 'Planejar', { 'Pedido do agente': { acao: 'enviar_documento', telefone: TEL, tipo_documento: 'identificacao' },
+    Estado: { ok: true, dealId: DEAL._id, deal: DEAL, ids: IDS, estado, telefone: TEL, abertas: [{ id: DEAL._id }, { id: id24('7') }] }, Config: { urlRetorno: 'x' },
+    'CFZ · situação atual': { statusCode: 200, body: { success: true, data: { proposta: { situacao: { nome: 'Aguard. Cadastro' } } } } }, ...arquivo('') })[0].json
+  assert.equal(doisPedidos.ok, false, 'arquivo sem pedido com mais de um aberto: falha fechado')
+  assert.ok(doisPedidos.mensagem.includes('de qual titular é o documento'))
 })

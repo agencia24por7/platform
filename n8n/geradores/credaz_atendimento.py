@@ -57,7 +57,7 @@ PRODUTO_ENERGIA = '6afe1e2214058c001fa1b07c'
 
 MODELO = 'models/gemini-3.1-flash-lite'
 RETENCAO_AUDITORIA = '5 years'
-VERSAO_ESQUEMA = 4
+VERSAO_ESQUEMA = 5
 JS_MASCARAR = r"""const mascararTexto = (t) => String(t == null ? '' : t)
   .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '[e-mail]')
   .replace(/\b\d{1,2}[\/.-]\d{1,2}[\/.-](19\d{2}|200\d|201\d)\b/g, '[data]')
@@ -970,7 +970,7 @@ def gerar_atendimento():
     A.ligar(nova_q, aud_in, 0)
     A.ligar(aud_in, pegar)
     arquivo_q = A.se('Veio arquivo?', 'Boolean($("Normalizar").first().json.arquivo)')
-    guardar = A.sql('Guardar arquivo', 'insert into credaz.wa_midias (message_id, telefone, url, mime, deal_id) values ($1, $2, $3, $4, (select deal_id from credaz.wa_pedido_ativo where telefone = $2)) on conflict (message_id) do nothing',
+    guardar = A.sql('Guardar arquivo', 'insert into credaz.wa_midias (message_id, telefone, url, mime) values ($1, $2, $3, $4) on conflict (message_id) do nothing',
                     '[' + MSG + ', ' + TEL + ', $("Normalizar").first().json.arquivo.url, $("Normalizar").first().json.arquivo.mime]')
     A.ligar(peguei_q, arquivo_q, 0)
     A.ligar(arquivo_q, guardar, 0)
@@ -1048,7 +1048,9 @@ def gerar_atendimento():
                             '[$("Contexto").first().json.telefone, String($("Contexto").first().json.gravarPausa), String(!$("RD · atualizar negociação").first().json.error)]')
     ativo_q = A.se('Agente ativo?', '$("Contexto").first().json.pausado !== true && $("Contexto").first().json.ignorarTurno !== true')
     liberar = liberar_vez(A, 'Liberar a vez', TEL, DONO)
-    A.cadeia(ctx, guardar_hist, copia, sync_q)
+    pedido_do_arquivo = A.sql('Pedido do arquivo', "update credaz.wa_midias set deal_id = $2 where message_id = $1 and $2 ~ '^[a-f0-9]{24}$'",
+                              '[' + MSG + ', $("Contexto").first().json.dealId || ""]', executeOnce=True)
+    A.cadeia(ctx, pedido_do_arquivo, guardar_hist, copia, sync_q)
     A.ligar(sync_q, sync, 0)
     A.cadeia(sync, sync_estado, apagar_pendente, ativo_q)
     A.ligar(sync_q, ativo_q, 1)
@@ -1498,8 +1500,11 @@ switch (e.acao) {
     if (semProposta) return semProposta;
     if (!est.sel || est.sel.ok !== true) return recusa('Os documentos entram depois que a financeira confirmar a oferta escolhida.');
     if (!arquivo || arquivo.ok !== true) return recusa('Não achei o arquivo desta mensagem do lead (ou ele passa de 5 MB). Peça para mandar a foto ou o PDF aqui na conversa, um documento por vez.');
-    const dealDoArquivo = $('Arquivo desta mensagem').isExecuted ? String(($('Arquivo desta mensagem').first().json || {}).deal_id || '') : '';
-    if (dealDoArquivo && dealDoArquivo !== String(s.dealId)) return recusa('Este arquivo chegou quando a conversa estava em outro pedido. Confirme com o lead de qual titular é o documento: se for do outro pedido, use trocar_pedido; se for deste, peça para ele mandar o arquivo de novo.');
+    const doArquivo = $('Arquivo desta mensagem').isExecuted ? $('Arquivo desta mensagem').first().json || {} : {};
+    const dealDoArquivo = String(doArquivo.deal_id || '');
+    const variosPedidos = Array.isArray(s.abertas) && s.abertas.length > 1;
+    const antesDoAtivo = doArquivo.antes_do_ativo === true || doArquivo.antes_do_ativo === 't' || doArquivo.antes_do_ativo === 'true';
+    if ((dealDoArquivo && dealDoArquivo !== String(s.dealId)) || (!dealDoArquivo && variosPedidos) || antesDoAtivo) return recusa('Este arquivo chegou quando a conversa estava em outro pedido. Confirme com o lead de qual titular é o documento: se for do outro pedido, use trocar_pedido; se for deste, peça para ele mandar o arquivo de novo.');
     const tipo = normalizar(e.tipo_documento);
     const lista = Array.isArray(est.docsReq) ? est.docsReq : [];
     const procurar = (re, padrao) => (lista.find((d) => re.test(normalizar(d.nome))) || { id: padrao }).id;
@@ -1909,11 +1914,13 @@ def gerar_ferramentas():
 
     doc_q = B.se('Precisa de arquivo?', '$("Pedido do agente").first().json.acao === "enviar_documento"')
     ultimo = B.sql('Arquivo desta mensagem',
-                   "select message_id, url, mime, coalesce(deal_id, '') as deal_id from credaz.wa_midias where telefone = $1 and enviada_em is null and (message_id = $2 or ("
+                   "select message_id, url, mime, coalesce(deal_id, '') as deal_id, "
+                   "recebido_em < coalesce((select atualizado_em from credaz.wa_pedido_ativo where telefone = $1 and deal_id = $3), '-infinity'::timestamptz) as antes_do_ativo "
+                   "from credaz.wa_midias where telefone = $1 and enviada_em is null and (message_id = $2 or ("
                    "not exists (select 1 from credaz.wa_midias where message_id = $2) and recebido_em > now() - interval '30 minutes' "
                    "and (select count(*) from credaz.wa_midias where telefone = $1 and enviada_em is null and recebido_em > now() - interval '30 minutes') = 1)) "
                    "order by recebido_em desc limit 1",
-                   '[' + TEL + ', $("Pedido do agente").first().json.mensagem_id || ""]', alwaysOutputData=True)
+                   '[' + TEL + ', $("Pedido do agente").first().json.mensagem_id || "", $("Estado").first().json.dealId || ""]', alwaysOutputData=True)
     tem_arq_q = B.se('Tem arquivo?', RE_URL_MIDIA + '.test(String($json.url || ""))')
     baixar = B.no('Baixar arquivo', 'n8n-nodes-base.httpRequest', 4.2, {
         'url': '={{ $json.url }}', 'options': {'timeout': 30000, 'redirect': {'redirect': {'followRedirects': False}}, 'response': {'response': {'responseFormat': 'file'}}}},
@@ -2236,7 +2243,7 @@ if (nota) est.nt = [...est.nt, chaveEvento].slice(-30);
 mensagem = String(mensagem || '').replace(/\bcrefaz\b/gi, 'financeira parceira');
 const outroPedido = $('Conversa em outro pedido').isExecuted ? $('Conversa em outro pedido').first().json || {} : {};
 const ativoAgora = String(outroPedido.ativo || '');
-const ehOAtivo = !ativoAgora || ativoAgora === String(deal._id || deal.id);
+const ehOAtivo = Boolean(ativoAgora) && ativoAgora === String(deal._id || deal.id);
 const leadEmOutro = outroPedido.ocupado === true || outroPedido.ocupado === 't' || outroPedido.ocupado === 'true';
 const tornarAtivo = !ehOAtivo && !final && !leadEmOutro;
 if (mensagem && !ehOAtivo && !tornarAtivo) mensagem = 'Sobre o pedido de ' + (String(est.nome || '').trim().split(' ')[0] || 'outro titular') + ': ' + mensagem;
