@@ -17,7 +17,8 @@ Este repositório contém só o n8n (ADR 0089): compose, proxy, Terraform no GCP
 - Nunca apagar backups do Postgres. Nunca imprimir valores de segredo. Sem dado pessoal em coletores.
 - n8n: fluxos com tag `credaz` ou `agencia` são de terceiros: o agente nunca os usa, edita no n8n nem lista conteúdo; o deploy os aplica a partir de `n8n/workflows/clientes/` e `n8n/workflows/agencia/` e mudar esses arquivos é PR do humano (ADR 0053). Todo workflow da plataforma leva a tag `platform`.
 - Aceites legais e logins em contas de terceiros são inalcançáveis ao agente: ele diz o que falta.
-- Nunca push direto em `main` (PR e `gh pr merge`), nunca ler arquivo de credencial nem imprimir segredo. Desativar versão de chave KMS pede confirmação.
+- Nunca push direto em `main` (PR e `gh pr merge`) nem imprimir segredo. Desativar versão de chave KMS pede confirmação.
+- Arquivo de credencial (`.env` e afins) só se lê com autorização explícita do humano na sessão, nomeando o arquivo e o propósito; vale também em auto mode. Autorizado, a leitura é segura: um script carrega os valores e os usa sem imprimi-los (nada de `cat`, `Read`, `echo` ou `env` no arquivo), toda saída mascara segredo, token e CPF, o valor não vai para arquivo, commit, log, PR nem mensagem, e ao final se relata qual arquivo foi lido e para quê. Sem autorização, não se lê.
 - A VM de produção fica sempre ligada: ela atende o endpoint de leads dos clientes (ADR 0087). `scripts/vm-desligar.sh` só roda com confirmação nomeada do humano e `CONFIRMO_DERRUBAR_PRODUCAO=1`.
 - Nunca recriar o contêiner `n8n-postgres` nem apagar volume do n8n.
 - Release: nunca mergear `dev` em `main` sem seguir `docs/release/` (ADR 0034).
@@ -51,7 +52,7 @@ Este repositório contém só o n8n (ADR 0089): compose, proxy, Terraform no GCP
 ## Modelo e esforço
 - Busca e resumo de log: `explorer` (Haiku, esforço low). Implementação padrão: Sonnet, esforço medium.
 - Arquitetura, segurança, revisão adversarial, produção e causa-raiz: Opus. O modelo se escolhe no início da sessão (`scripts/start.sh` decide pela tarefa) e não muda no meio.
-- O hook de pré-uso (`.claude/hooks/`) é uma guarda de melhor esforço: nega ler segredo, apagar backup, push direto em `main`, `--admin`, `curl | sh` e `rm -rf` de raiz, e pede confirmação em ação irreversível (ADR 0069). Mensagem longa de commit ou de PR vai por arquivo (`-F`, `--body-file`).
+- O hook de pré-uso (`.claude/hooks/`) é uma guarda de melhor esforço: nega ler segredo direto pelo comando (a leitura autorizada passa pelo script descrito em Regras permanentes), apagar backup, push direto em `main`, `--admin`, `curl | sh` e `rm -rf` de raiz, e pede confirmação em ação irreversível (ADR 0069). Mensagem longa de commit ou de PR vai por arquivo (`-F`, `--body-file`).
 
 ## Identidade visual
 - Marca e tipografia: `docs/marca/LEIA-ME.md`.
