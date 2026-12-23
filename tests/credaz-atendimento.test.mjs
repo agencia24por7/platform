@@ -45,7 +45,7 @@ const CONV = { prod: 6, id: 1, nome: 'NEOENERGIA PE', tab: 549, dados: [{ id: 12
 const BASE = { p: '1028865151', conv: CONV, renda: 2114.57, venc: '2026-12-18', lim: { max: 2500, parc: 381.89, min: 58.19 } }
 
 function planejar(acao, args, estado, extras = {}) {
-  const estadoNo = { ok: true, dealId: DEAL._id, deal: DEAL, ids: IDS, nome: estado.nome || '', contatoNome: 'Maria', contatoId: 'c'.repeat(24), telefone: '5581999990000', etapa: extras.etapa || ETAPA.condicoes, estado, titular: extras.titular || 'Sim', ocupacao: 'CLT' }
+  const estadoNo = { ok: true, dealId: DEAL._id, deal: DEAL, ids: IDS, nome: estado.nome || '', contatoNome: 'Maria', contatoId: 'c'.repeat(24), telefone: extras.telefone || '5581999990000', etapa: extras.etapa || ETAPA.condicoes, estado, titular: extras.titular || 'Sim', ocupacao: 'CLT' }
   const situacao = extras.situacao === undefined ? { statusCode: 200, body: { success: true, data: { proposta: { situacao: { nome: 'Aguard. Cadastro' } } } } } : extras.situacao
   const oferta = estado.sel || {}
   const valorMostrado = oferta.v || (estado.sim || {}).v || 0
@@ -138,6 +138,9 @@ test('pré-análise: valida CPF, exige titularidade e nome completo confirmados 
   assert.equal(r.corpo.profissional.ocupacaoId, 1)
   assert.equal(r.corpo.endereco.cidadeId, 1606)
   assert.equal(r.corpo.operacao.urlNotificacao, 'https://x/webhook/r')
+  assert.equal(r.corpo.contato.telefone, '81999990000')
+  assert.equal(planejar('criar_pre_analise', ok, {}, { nos: cidade, telefone: '558188887777' }).corpo.contato.telefone, '81988887777')
+  assert.equal(planejar('criar_pre_analise', ok, {}, { nos: cidade, telefone: '558132221234' }).corpo.contato.telefone, '8132221234')
   assert.equal(planejar('criar_pre_analise', { cpf: '52998224725' }, { p: '1' }).ok, false)
 })
 
