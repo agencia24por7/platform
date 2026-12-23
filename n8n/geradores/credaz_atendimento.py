@@ -131,6 +131,13 @@ select 1 as pronto;""".replace('@@VERSAO@@', str(VERSAO_ESQUEMA)).replace('@@RET
     '@@ANTIGAS@@', ', '.join("'" + t + "'" for t in TABELAS_ANTIGAS))
 
 JS_COMUM = JS_MASCARAR + r"""const ETAPAS = @@ETAPAS@@;
+const corpoDaResposta = (r) => {
+  if (!r || typeof r !== 'object') return null;
+  if (r.body && typeof r.body === 'object') return r.body;
+  const texto = typeof r.body === 'string' && r.body ? r.body : typeof r.data === 'string' ? r.data : '';
+  if (!texto) return null;
+  try { const j = JSON.parse(texto); return j && typeof j === 'object' ? j : texto; } catch (erro) { return texto; }
+};
 const ORDEM = [ETAPAS.novo, ETAPAS.produto, ETAPAS.analise, ETAPAS.condicoes, ETAPAS.coleta, ETAPAS.banco, ETAPAS.aprovado];
 const normalizar = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 const SITUACOES = [
@@ -1491,10 +1498,12 @@ const plano = $('Planejar').first().json;
 const s = $('Estado').first().json;
 const e = $('Pedido do agente').first().json;
 const r = $json || {};
-const corpo = r.body && typeof r.body === 'object' ? r.body : {};
+const lido = corpoDaResposta(r);
+const corpo = lido && typeof lido === 'object' ? lido : {};
 const status = Number(r.statusCode || 0);
 const dados = corpo.data || {};
-const erros = Array.isArray(corpo.errors) ? corpo.errors.filter(Boolean).join('; ') : '';
+const listaDeErros = Array.isArray(corpo.errors) ? corpo.errors : corpo.errors && typeof corpo.errors === 'object' ? Object.values(corpo.errors).flat() : [];
+const erros = listaDeErros.filter((x) => typeof x === 'string' && x).join('; ') || (status >= 400 && typeof corpo.title === 'string' ? corpo.title : '');
 const est = plano.estado;
 const agora = new Date().toISOString();
 let etapa = plano.etapa || '';
@@ -1565,7 +1574,8 @@ switch (e.acao) {
     break;
   }
   case 'simular_oferta': {
-    const pv = Array.isArray((dados.proposta || {}).prazoValor) ? dados.proposta.prazoValor : [];
+    const simulada = dados.proposta || {};
+    const pv = [(simulada.operacao || {}).prazoValor, simulada.prazoValor].find((x) => Array.isArray(x) && x.length) || [];
     const opcoes = pv.map((x) => [Number(x.prazo), Number(x.valorParcela)]).filter(([pz, v]) => pz > 0 && v > 0 && (!est.lim || !est.lim.parc || v <= est.lim.parc)).sort((a, b) => b[0] - a[0]);
     if (!opcoes.length) return [{ json: { ok: false, gravar: false, situacaoOperacao: 'concluida', mensagem: 'Nenhum prazo cabe no limite de parcela para esse valor. Sugira um valor menor.' } }];
     const anterior = est.sel;
@@ -1632,7 +1642,7 @@ const e = $('Pedido do agente').first().json;
 const r = $('Resposta').first().json;
 const p = $('Planejar').isExecuted ? $('Planejar').first().json : {};
 const i = $('Interpretar').isExecuted ? $('Interpretar').first().json : null;
-const chamada = $('CFZ · chamada').isExecuted ? $('CFZ · chamada').first().json : null;
+const chamada = $('CFZ · chamada').isExecuted ? $('CFZ · chamada').first().json : $('CFZ · consulta').isExecuted ? $('CFZ · consulta').first().json : null;
 const s = $('Estado').isExecuted ? $('Estado').first().json : {};
 const ABERTOS = ['mensagem_id', 'titular', 'ocupacao', 'valor', 'prazo', 'unidade_consumidora', 'data_leitura', 'tipo_documento', 'atualizar', 'uf', 'cidade',
   'sexo', 'estado_civil', 'escolaridade', 'pep', 'ref1_tipo', 'ref2_tipo', 'banco', 'tipo_conta', 'tempo_conta', 'conta_do_titular', 'profissao', 'tempo_emprego', 'rg_emissor', 'rg_uf'];
@@ -1640,24 +1650,28 @@ const pedido = {};
 for (const [k, v] of Object.entries(e)) if (v !== '' && v != null && !['telefone', 'acao'].includes(k)) pedido[k] = ABERTOS.includes(k) ? mascararTexto(v) : '***' + String(v).slice(-2);
 const estado = (i && i.estado) || p.estado || s.estado || {};
 const oferta = estado.sel ? { valor: estado.sel.v, prazo: estado.sel.pz, parcela: estado.sel.parc, texto: textoDaOferta(estado) } : null;
-function erroDaFinanceira(c, estado) {
-  if (!c || Number(c.statusCode || 0) < 400) return null;
-  const b = c.body;
-  if (!b || typeof b !== 'object') return b ? 'resposta sem JSON' : null;
-  const lista = (v) => (Array.isArray(v) ? v : v && typeof v === 'object' ? Object.entries(v).map(([k, x]) => k + ': ' + [].concat(x).join(', ')) : v ? [v] : []);
-  const partes = ['errors', 'erros', 'erro', 'title', 'detail', 'message', 'mensagem', 'mensagens'].flatMap((k) => lista(b[k])).filter((x) => x != null && x !== '').map((x) => (typeof x === 'object' ? '[objeto]' : String(x)));
-  const tipo = (v) => (v === null ? 'null' : Array.isArray(v) ? 'lista' : typeof v);
-  let texto = partes.length ? partes.join(' | ') : 'formato desconhecido: ' + Object.entries(b).map(([k, v]) => k + '=' + tipo(v)).join(', ');
+function ocultarSigilosos(texto, estado) {
   const ACENTOS = { a: '[aáàâãä]', e: '[eéèêë]', i: '[iíìîï]', o: '[oóòôõö]', u: '[uúùûü]', c: '[cç]', n: '[nñ]' };
   const padrao = (v) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().split(/\s+/)
     .map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[aeiouncç]/g, (l) => ACENTOS[l] || l)).join('\\s+');
   const sigilosos = [...Object.entries(e).filter(([k]) => !ABERTOS.includes(k) && k !== 'acao').map(([, v]) => v), estado && estado.nome]
     .map((v) => String(v == null ? '' : v).trim()).filter((v) => v.length >= 3).sort((x, y) => y.length - x.length);
-  for (const v of sigilosos) texto = texto.replace(new RegExp(padrao(v), 'gi'), '***');
-  return mascararTexto(texto).slice(0, 500) || null;
+  let resultado = String(texto == null ? '' : texto);
+  for (const v of sigilosos) resultado = resultado.replace(new RegExp(padrao(v), 'gi'), '***');
+  return mascararTexto(resultado);
+}
+function erroDaFinanceira(c, estado) {
+  if (!c || Number(c.statusCode || 0) < 400) return null;
+  const b = corpoDaResposta(c);
+  if (!b || typeof b !== 'object') return b ? 'resposta sem JSON' : 'resposta vazia';
+  const lista = (v) => (Array.isArray(v) ? v : v && typeof v === 'object' ? Object.entries(v).map(([k, x]) => k + ': ' + [].concat(x).join(', ')) : v ? [v] : []);
+  const partes = ['errors', 'erros', 'erro', 'title', 'detail', 'message', 'mensagem', 'mensagens'].flatMap((k) => lista(b[k])).filter((x) => x != null && x !== '').map((x) => (typeof x === 'object' ? '[objeto]' : String(x)));
+  const tipo = (v) => (v === null ? 'null' : Array.isArray(v) ? 'lista' : typeof v);
+  const texto = partes.length ? partes.join(' | ') : 'formato desconhecido: ' + Object.entries(b).map(([k, v]) => k + '=' + tipo(v)).join(', ');
+  return ocultarSigilosos(texto, estado).slice(0, 500) || null;
 }
 const conteudo = { acao: e.acao, pedido, chamou_financeira: Boolean(chamada), http: chamada ? Number(chamada.statusCode || 0) : null, metodo: p.metodo || '', caminho: p.caminho || '',
-  ok: r.ok === true, resposta_ao_agente: r.mensagem, erro_financeira: erroDaFinanceira(chamada, estado), processo: i ? i.processo || '' : '', situacao_operacao: i ? i.situacaoOperacao || '' : '' };
+  ok: r.ok === true, resposta_ao_agente: ocultarSigilosos(r.mensagem, estado).slice(0, 1000), erro_financeira: erroDaFinanceira(chamada, estado), processo: i ? i.processo || '' : '', situacao_operacao: i ? i.situacaoOperacao || '' : '' };
 const aceite = ['selecionar_oferta', 'finalizar_proposta'].includes(e.acao) && Boolean(chamada) && i && i.ok === true && p.confirmacao
   ? { acao: e.acao, oferta, mensagem_do_lead_id: e.mensagem_id || '', ...p.confirmacao } : null;
 return [{ json: { conteudo, aceite, proposta: String(estado.p || ''), dealId: String(s.dealId || '') } }];"""
@@ -1764,17 +1778,20 @@ def gerar_ferramentas():
     repetida = B.no('Operação repetida', 'n8n-nodes-base.set', 3.4, {'mode': 'manual', 'assignments': {'assignments': [
         {'id': 'a', 'name': 'ok', 'value': '={{ false }}', 'type': 'boolean'},
         {'id': 'b', 'name': 'mensagem', 'value': 'Esse mesmo pedido já foi enviado à financeira. Não repita: aguarde a mensagem automática ou use consultar_proposta.', 'type': 'string'}]}, 'options': {}})
+    corpo_q = B.se('Leva corpo?', '$("Planejar").first().json.metodo !== "GET"')
     chamada = B.cfz('CFZ · chamada', '={{ $("Planejar").first().json.metodo }}', '$("Planejar").first().json.caminho',
                     '$("Planejar").first().json.corpo ? JSON.stringify($("Planejar").first().json.corpo) : "{}"')
-    sem_corpo = B.nos[-1]
-    sem_corpo['parameters']['sendBody'] = '={{ $("Planejar").first().json.metodo !== "GET" }}'
+    consulta = B.cfz('CFZ · consulta', 'GET', '$("Planejar").first().json.caminho')
     interpretar = B.codigo('Interpretar', JS_INTERPRETAR)
     B.ligar(planejar, chamar_q)
     B.ligar(chamar_q, reserva_q, 0)
     B.ligar(reserva_q, reservar, 0)
-    B.ligar(reserva_q, chamada, 1)
+    B.ligar(reserva_q, corpo_q, 1)
+    B.ligar(corpo_q, chamada, 0)
+    B.ligar(corpo_q, consulta, 1)
+    B.cadeia(consulta, interpretar)
     B.cadeia(reservar, reservou_q)
-    B.ligar(reservou_q, chamada, 0)
+    B.ligar(reservou_q, corpo_q, 0)
     B.cadeia(chamada, interpretar)
 
     operacao = B.sql('Registrar operação',
