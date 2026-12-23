@@ -28,7 +28,7 @@ Decisões: ADR 0100, 0101, 0102 e 0103. Três fluxos em `n8n/workflows/clientes/
 | enviar_documento | PUT propostas/{id}/documento | documento enviado, etapa Coleta de dados |
 | finalizar_proposta | PUT propostas/{id}/proposta-credito (assíncrona) | etapa Proposta no banco; exige profissão da tabela da Crefaz e conta no nome do lead |
 | consultar_proposta | GET propostas/{id}/proposta-credito | só lê; lê o CRM antes, a API no máximo a cada 10 min; se a situação mudou, aciona o retorno |
-| novo_pedido | só RD | negociação nova para outro titular, ligada ao contato do WhatsApp e marcada como pedido ativo; só depois que o pedido atual foi para a financeira |
+| novo_pedido | só RD | negociação nova ("Novo pedido · …") para outro titular, ligada ao contato do WhatsApp e marcada como pedido ativo; se o pedido atual ainda está vazio, reaproveita ele |
 | trocar_pedido | só RD | muda o pedido ativo do WhatsApp entre as negociações abertas |
 
 Cada marco vira uma anotação "Agente IA:" no histórico da negociação, sem CPF (ADR 0103).
@@ -65,7 +65,9 @@ Antes de responder, o agente confere todos os contatos do RD com aquele WhatsApp
 
 ## Quem pede e quem é o titular (ADR 0103)
 
-- Quem conversa pode ser o titular ou alguém pedindo por ele. O agente pergunta de quem é a conta de luz antes da pré-análise.
+- Quem conversa pode ser o titular ou alguém pedindo por ele. O agente confirma de quem é a conta de luz antes da pré-análise: pergunta se o CRM não diz, ou só confirma o que o formulário diz.
+- Para outra pessoa, o celular do titular precisa ser diferente deste WhatsApp, e a ocupação é a do titular, não a do formulário. A finalização manda o celular do titular à financeira.
+- Se a mensagem chega do celular do titular, o agente fala com ele como titular.
 - O contato do WhatsApp é o solicitante e nunca é renomeado com dados de outra pessoa. O titular vira contato próprio, com o celular dele, ligado à negociação.
 - A negociação leva o nome do titular. O campo `Titular da conta de luz` diz se quem pede é o titular (`Sim`) ou não (`Não`), e a primeira anotação diz quem pediu e o vínculo.
 - O agente fala do titular pelo primeiro nome e avisa que documentos, conta para receber e assinatura são dele.
@@ -73,7 +75,8 @@ Antes de responder, o agente confere todos os contatos do RD com aquele WhatsApp
 ## Linguagem com o lead
 
 - O agente chama a financeira de "financeira parceira" e só diz o nome (Crefaz) se o lead perguntar. A financeira manda o contrato por e-mail.
-- O aviso "quem analisa, aprova e define valor, prazo e parcela é a financeira parceira" sai uma vez por conversa, junto com os primeiros valores.
+- O aviso "quem analisa, aprova e define valor, prazo e parcela é a financeira parceira" sai uma vez por negociação, junto com os primeiros valores.
+- Se a resposta do agente ou um aviso do retorno citar "Crefaz", o fluxo troca por "financeira parceira". A exceção é a resposta do agente quando o lead perguntou qual é a financeira.
 - Quando o lead pede uma pessoa, o fluxo cria uma tarefa no RD e pausa o agente por 24 horas.
 - Cancelar proposta fica com o time, no portal da Crefaz. O agente só cancela a proposta anterior quando refaz uma pré-análise que falhou por erro técnico da financeira.
 - Se a financeira não responder a uma escrita, a operação fica parada. Depois de 30 minutos, nasce uma tarefa "Conferir na Crefaz…" no card, e a operação é liberada em 48 horas.

@@ -1023,7 +1023,7 @@ test('ferramenta devolve exigeHumano quando a mensagem manda chamar o time', () 
 
 const CIDADE_GRAVATA = { 'Cidades necessárias': [{ papel: 'endereco', nomeCidade: 'Gravatá', uf: 'PE' }], 'CFZ · cidades': [{ body: { data: { endereco: [{ cidadeId: 1606, uf: 'PE', ufId: 17 }] } } }] }
 const PARA_OUTRA = { cpf: '529.982.247-25', nascimento: '10/07/1980', cidade: 'Gravatá', uf: 'PE', titular: 'sim', nome_completo: 'Joana Souza', pedido_para: 'outra_pessoa',
-  vinculo: 'mãe', telefone_titular: '(81) 8877-6655', autorizacao_titular: 'sim' }
+  vinculo: 'mãe', telefone_titular: '(81) 8877-6655', autorizacao_titular: 'sim', ocupacao: 'aposentado' }
 
 test('pedido para outra pessoa: exige vínculo, celular e autorização do titular, e a proposta leva o celular do titular', () => {
   for (const [campo, trecho] of [['vinculo', 'vinculo'], ['telefone_titular', 'celular do titular'], ['autorizacao_titular', 'autoriza']]) {
@@ -1035,10 +1035,10 @@ test('pedido para outra pessoa: exige vínculo, celular e autorização do titul
   assert.equal(r.chamar, true)
   assert.equal(r.corpo.contato.telefone, '81988776655')
   assert.equal(r.nomeContato, '', 'o contato do WhatsApp não é renomeado')
-  assert.deepEqual(r.titularContato, { nome: 'Joana Souza', telefone: '+5581988776655', mesmoWhatsApp: false })
+  assert.deepEqual(r.titularContato, { nome: 'Joana Souza', telefone: '+5581988776655' })
   assert.equal(r.nomeNegociacao, 'Joana Souza · Crédito na conta de energia (Celpe) · WhatsApp')
   assert.equal(r.titularDaConta, 'Não')
-  assert.deepEqual(r.estado.ped, { para: 'outra_pessoa', vinc: 'mãe', solic: 'Maria' })
+  assert.deepEqual(r.estado.ped, { para: 'outra_pessoa', vinc: 'mãe', solic: 'Maria', solicId: 'c'.repeat(24), tel: '81988776655' })
   const proprioComFormularioNao = planejar('criar_pre_analise', { ...PARA_OUTRA, pedido_para: 'proprio' }, {}, { nos: CIDADE_GRAVATA, titular: 'Não' })
   assert.equal(proprioComFormularioNao.ok, false)
   assert.ok(proprioComFormularioNao.mensagem.includes('pedido_para=outra_pessoa'))
@@ -1057,30 +1057,42 @@ test('pedido para outra pessoa: a negociação ganha o nome do titular, o campo 
   assert.equal(r.corpoRd.deal.name, 'Joana Souza · Crédito na conta de energia (Celpe) · WhatsApp')
   assert.equal(r.corpoRd.deal.deal_custom_fields.find((c) => c.custom_field_id === 'f14').value, 'Não')
   assert.ok(r.nota.startsWith('Agente IA: pré-análise enviada'))
-  assert.ok(r.nota.includes('Pedido feito por Maria (mãe do titular)'))
+  assert.ok(r.nota.includes('Pedido feito por Maria pelo WhatsApp; titular Joana é mãe de Maria. Maria confirmou'), r.nota)
   assert.ok(!/529|98224725/.test(r.nota))
 })
 
-test('contato do titular no RD: vincula o que já existe com o mesmo nome e celular, senão cria ligado à negociação', () => {
+test('contato do titular no RD: casa pelo celular em todas as variantes, nunca usa o solicitante e não cria se a busca falhar', () => {
   const plano = { titularContato: { nome: 'Joana Souza', telefone: '+5581988776655' } }
-  const estado = { dealId: DEAL._id, contatoId: 'c'.repeat(24) }
-  const existente = { _id: 'e'.repeat(24), name: 'Joana  Souza', phones: [{ phone: '81988776655' }], deals: [{ _id: 'b'.repeat(24) }] }
-  const vincular = rodar(fluxos.ferramentas, 'Titular no RD', { Planejar: plano, Estado: estado, 'RD · buscar titular': { contacts: [existente] } })[0].json
-  assert.equal(vincular.criar, false)
+  const estado = { dealId: DEAL._id, contatoId: 'c'.repeat(24), idsDoNumero: ['c'.repeat(24), 'd'.repeat(24)] }
+  const variantes = [{ phone: '+5581988776655' }, { phone: '81988776655' }, { phone: '+558188776655' }]
+  const titular = (respostas) => rodar(fluxos.ferramentas, 'Titular no RD', { Planejar: plano, Estado: estado, 'Variantes do titular': variantes, 'RD · buscar titular': respostas })[0].json
+  const existente = { _id: 'e'.repeat(24), name: 'Joana  Souza', phones: [{ phone: '8188776655' }], deals: [{ _id: 'b'.repeat(24) }] }
+  const vincular = titular([{ contacts: [] }, { contacts: [] }, { contacts: [existente] }])
+  assert.equal(vincular.acao, 'vincular')
   assert.equal(vincular.id, 'e'.repeat(24))
   assert.deepEqual(vincular.corpo.contact.deal_ids, ['b'.repeat(24), DEAL._id])
-  const solicitante = { ...existente, _id: 'c'.repeat(24) }
-  const outroNome = { ...existente, name: 'Pedro Souza' }
-  for (const lista of [[solicitante], [outroNome], []]) {
-    const criar = rodar(fluxos.ferramentas, 'Titular no RD', { Planejar: plano, Estado: estado, 'RD · buscar titular': { contacts: lista } })[0].json
-    assert.equal(criar.criar, true)
+  assert.ok(!vincular.nota.includes('confira'))
+  const outroNome = titular([{ contacts: [{ ...existente, name: 'Joana S. Lima' }] }])
+  assert.equal(outroNome.acao, 'vincular', 'o celular manda, não o nome')
+  assert.ok(outroNome.nota.includes('"Joana S. Lima"'))
+  for (const lista of [[{ ...existente, _id: 'c'.repeat(24) }], [{ ...existente, _id: 'd'.repeat(24) }], [{ ...existente, phones: [{ phone: '81911112222' }] }], []]) {
+    const criar = titular([{ contacts: lista }])
+    assert.equal(criar.acao, 'criar')
     assert.deepEqual(criar.corpo.contact, { name: 'Joana Souza', phones: [{ phone: '+5581988776655', type: 'cellphone' }], deal_ids: [DEAL._id] })
   }
+  const falhou = titular([{ contacts: [] }, { error: { message: 'timeout' } }])
+  assert.equal(falhou.acao, 'nada')
+  assert.equal(falhou.criar, false)
+  assert.ok(falhou.nota.includes('manualmente'))
   const f = fluxos.ferramentas
+  assert.equal(no(f, 'RD · buscar titular').executeOnce, undefined, 'busca cada variante do celular')
   assert.equal(no(f, 'RD · criar titular').parameters.method, 'POST')
   assert.equal(no(f, 'RD · vincular titular').parameters.method, 'PUT')
-  assert.equal(f.connections['Contato do titular?'].main[0][0].node, 'RD · buscar titular')
+  assert.equal(f.connections['Contato do titular?'].main[0][0].node, 'Variantes do titular')
   assert.equal(f.connections['Contato do titular?'].main[1][0].node, 'Marcar arquivo enviado')
+  assert.equal(f.connections['Vincular titular?'].main[1][0].node, 'Marcar arquivo enviado')
+  const nota = rodar(f, 'Texto da nota', { Interpretar: { nota: 'Agente IA: pré-análise enviada.' }, 'Titular no RD': vincular, 'RD · vincular titular': { error: { message: 'x' } } })[0].json.texto
+  assert.ok(nota.startsWith('Agente IA: pré-análise enviada. Não consegui gravar o contato do titular'))
 })
 
 test('simulação: todas as opções vão numeradas ao agente e o lead pode responder com o prazo depois da lista', () => {
@@ -1115,7 +1127,7 @@ test('vários pedidos no mesmo WhatsApp: o pedido ativo manda, o contexto lista 
   assert.deepEqual(comAtivo.historico, [])
   const ctx = contexto({ contato: { conhecido: true, contatos: 1, historico: [], abertas: comAtivo.abertas } })
   assert.ok(ctx.entrada.includes('Pedidos abertos deste WhatsApp'))
-  assert.ok(ctx.entrada.includes('2) Joana Souza (é o pedido desta conversa agora)'))
+  assert.ok(ctx.entrada.includes('2) Joana Souza, aberto em 01/12/2026 (é o pedido desta conversa agora)'))
   assert.equal(ctx.transbordoDeSistema, false)
   assert.match(no(fluxos.atendimento, 'Garantir tabelas').parameters.query, /credaz\.wa_pedido_ativo/)
 })
@@ -1137,11 +1149,19 @@ test('trocar_pedido e novo_pedido: escolhem pelo nome ou número e só abrem ped
   assert.equal(planejarCrm('trocar_pedido', { pedido: 'joana' }, {}).ativar, id24('1'))
   assert.equal(planejarCrm('trocar_pedido', { pedido: '2' }, {}).ativar, id24('1'))
   assert.equal(planejarCrm('trocar_pedido', { pedido: 'carlos' }, {}).ok, false)
-  assert.equal(planejarCrm('novo_pedido', {}, {}).ok, false)
-  const novo = planejarCrm('novo_pedido', {}, { p: '1028876128' })
+  const vazio = planejarCrm('novo_pedido', {}, {})
+  assert.equal(vazio.dados.reaproveitado, true, 'pedido atual vazio é reaproveitado, e o agente sabe disso')
+  assert.equal(vazio.novoPedido, undefined)
+  const semProposta = planejarCrm('novo_pedido', {}, { ped: { para: 'proprio' }, nome: 'Pedro Lima' })
+  assert.ok(semProposta.novoPedido, 'pedido com titular definido, mesmo sem proposta, ganha um pedido novo')
+  const novo = planejarCrm('novo_pedido', {}, { p: '1028876128', nome: 'Pedro Lima' })
   assert.equal(novo.ok, true)
   assert.equal(novo.reserva, 'novo-pedido:' + TEL + ':M9')
   assert.deepEqual(novo.novoPedido.negociacoes, [id24('1'), id24('2')])
+  assert.equal(novo.novoPedido.nome, 'Novo pedido · Lucas Ferreira · Crédito na conta de energia (Celpe) · WhatsApp')
+  assert.ok(novo.notaCrm.includes('WhatsApp +' + TEL + ' (Lucas Ferreira)'))
+  assert.ok(novo.mensagem.includes('Não use outra ferramenta nesta resposta'))
+  assert.ok(planejarCrm('trocar_pedido', { pedido: 'joana' }, {}).notaCrm.includes('passou para este pedido'))
   const f = fluxos.ferramentas
   assert.equal(f.connections['Só no CRM?'].main[0][0].node, 'Planejar')
   assert.equal(f.connections['Só no CRM?'].main[1][0].node, 'CFZ · login')
@@ -1149,15 +1169,21 @@ test('trocar_pedido e novo_pedido: escolhem pelo nome ou número e só abrem ped
   assert.match(no(f, 'Ativar pedido').parameters.query, /on conflict \(telefone\) do update/)
 })
 
-test('aviso de que a financeira decide: uma vez por conversa e sem o nome da financeira', () => {
-  const comAviso = rodar(fluxos.atendimento, 'Preparar resposta', { Contexto: { telefone: TEL, nome: 'Maria', dealId: 'd1', primeiroContato: false, avisoOfertaDado: true, entrada: '<mensagem_do_lead>2000</mensagem_do_lead>' },
+test('aviso de que a financeira decide: uma vez por negociação e sem o nome da financeira', () => {
+  const aviso = 'Importante: quem analisa, aprova e define valor, prazo e parcela é a financeira parceira.'
+  const semAviso = rodar(fluxos.atendimento, 'Preparar resposta', { Contexto: { telefone: TEL, nome: 'Maria', dealId: 'd1', primeiroContato: false, entrada: '<mensagem_do_lead>2000</mensagem_do_lead>' },
+    'Agente Credaz': { output: { resposta: 'Para R$ 2.000,00: 12x de R$ 230,50.', estagio: 'conversando' }, intermediateSteps: [{ action: { tool: 'simular_oferta' } }] } },
+    { estado: { ...BASE, pre: true, avo: true, sim: { v: 2000, pz: [[12, 230.5]] } }, deal_id: id24('9') }).map((i) => i.json)
+  assert.equal(semAviso.length, 1, 'o aviso é por negociação: avo no estado do pedido')
+  assert.equal(semAviso[0].dealId, id24('9'), 'a resposta fica com a negociação ativa ao fim do turno')
+  const primeiro = rodar(fluxos.atendimento, 'Preparar resposta', { Contexto: { telefone: TEL, nome: 'Maria', dealId: 'd1', primeiroContato: false, entrada: '<mensagem_do_lead>2000</mensagem_do_lead>' },
     'Agente Credaz': { output: { resposta: 'Para R$ 2.000,00: 12x de R$ 230,50.', estagio: 'conversando' }, intermediateSteps: [{ action: { tool: 'simular_oferta' } }] } },
     { estado: { ...BASE, pre: true, sim: { v: 2000, pz: [[12, 230.5]] } } }).map((i) => i.json)
-  assert.equal(comAviso.length, 1)
-  const aviso = 'Importante: quem analisa, aprova e define valor, prazo e parcela é a financeira parceira.'
-  const ctx = contexto({ conversa: { conversa: JSON.stringify([{ tipo: 'saida', partes: ['Limite de R$ 1.500,00', aviso], message_id: '' }]), ultima_entrada: 'M1', avisado: true } })
-  assert.equal(ctx.avisoOfertaDado, true)
-  assert.equal(contexto().avisoOfertaDado, false)
+  assert.ok(primeiro[1].resposta.startsWith(aviso))
+  assert.equal(primeiro[0].avisoOferta, true)
+  const marcar = no(fluxos.atendimento, 'Marcar aviso de oferta').parameters
+  assert.match(marcar.query, /"avo": true/)
+  assert.equal(fluxos.atendimento.connections['Guardar resposta enviada'].main[0][0].node, 'Marcar aviso de oferta')
   for (const [fluxo, nome] of [[fluxos.atendimento, 'Preparar resposta'], [fluxos.atendimento, 'Resposta de contingência'], [fluxos.retorno, 'Decidir']]) {
     assert.ok(!no(fluxo, nome).parameters.jsCode.includes('Crefaz'), nome)
   }
@@ -1179,4 +1205,149 @@ test('retorno para pedido de outra pessoa: fala do titular pelo nome, com quem c
   assert.equal(c['RD · gravar'].main[0][0].node, 'Anotar no CRM?')
   assert.match(no(fluxos.retorno, 'RD · anotar').parameters.jsonBody, /activity: \{ deal_id/)
   assert.match(no(fluxos.ferramentas, 'RD · anotar').parameters.url, /activities$/)
+})
+
+const DADOS_FINALIZAR = { rg: '1234567', rg_emissor: 'sds', rg_uf: 'PE', rg_emissao: '10/11/2013', sexo: 'Feminino', estado_civil: 'solteira', naturalidade_cidade: 'Caruaru', naturalidade_uf: 'PE',
+  escolaridade: 'médio completo', nome_mae: 'Ana Silva', pep: 'não', cep: '55642-210', logradouro: 'Av. Agamenon', numero: '280', bairro: 'Prado', cidade: 'Gravatá', uf: 'PE',
+  ref1_nome: 'João', ref1_telefone: '(81) 98888-7777', ref1_tipo: 'parente', ref2_nome: 'Rita', ref2_telefone: '81977776666', ref2_tipo: 'vizinha',
+  banco: 'Caixa', agencia: '1234', agencia_digito: '', conta: '00012345-6', tipo_conta: 'poupança', tempo_conta: '4', empresa: 'INSS', tempo_emprego: '120',
+  profissao: 'aposentada', conta_do_titular: 'sim' }
+const CIDADES_FINALIZAR = { 'Cidades necessárias': [{ papel: 'endereco', nomeCidade: 'Gravatá', uf: 'PE' }, { papel: 'naturalidade', nomeCidade: 'Caruaru', uf: 'PE' }],
+  'CFZ · cidades': [{ body: { data: { endereco: [{ cidadeId: 1606, uf: 'PE', ufId: 17 }] } } }, { body: { data: { endereco: [{ cidadeId: 1500, uf: 'PE', ufId: 17 }] } } }] }
+
+test('pedido para outra pessoa: a finalização leva o celular do titular, nunca o WhatsApp de quem conversa', () => {
+  const pronto = { ...BASE, nome: 'Joana Souza', ocup: 3, sim: { v: 1800, pz: [[20, 279.4]] }, sel: { v: 1800, pz: 20, parc: 279.4, ok: true }, docs: [{ id: 1 }, { id: 30 }] }
+  const outra = planejar('finalizar_proposta', DADOS_FINALIZAR, { ...pronto, ped: { para: 'outra_pessoa', vinc: 'mãe', solic: 'Lucas', tel: '81988776655' } }, { nos: CIDADES_FINALIZAR })
+  assert.equal(outra.chamar, true, outra.mensagem)
+  assert.equal(outra.corpo.proposta.contatos.contato.telefone, '81988776655')
+  const semCelular = planejar('finalizar_proposta', DADOS_FINALIZAR, { ...pronto, ped: { para: 'outra_pessoa', vinc: 'mãe', solic: 'Lucas' } }, { nos: CIDADES_FINALIZAR })
+  assert.equal(semCelular.ok, false)
+  assert.ok(semCelular.mensagem.includes('celular do titular'))
+  const proprio = planejar('finalizar_proposta', DADOS_FINALIZAR, { ...pronto, ped: { para: 'proprio' } }, { nos: CIDADES_FINALIZAR })
+  assert.equal(proprio.corpo.proposta.contatos.contato.telefone, '81999990000')
+})
+
+test('pedido para outra pessoa: recusa o celular do titular igual a este WhatsApp e exige a ocupação do titular', () => {
+  const mesmo = planejar('criar_pre_analise', { ...PARA_OUTRA, telefone_titular: '81 99999-0000' }, {}, { nos: CIDADE_GRAVATA })
+  assert.equal(mesmo.ok, false)
+  assert.ok(mesmo.mensagem.includes('não pode ser este mesmo WhatsApp'))
+  const semOcupacao = planejar('criar_pre_analise', { ...PARA_OUTRA, ocupacao: '' }, {}, { nos: CIDADE_GRAVATA })
+  assert.equal(semOcupacao.ok, false, 'a ocupação do formulário (CLT) é de quem conversa')
+  assert.ok(semOcupacao.mensagem.includes('ocupação do titular'))
+  const proprio = planejar('criar_pre_analise', { ...PARA_OUTRA, pedido_para: 'proprio', ocupacao: '' }, {}, { nos: CIDADE_GRAVATA })
+  assert.equal(proprio.chamar, true, 'para o próprio lead a ocupação do formulário vale')
+  const prompt = no(fluxos.atendimento, 'Agente Credaz').parameters.options.systemMessage
+  assert.ok(prompt.includes('o formulário é de quem conversa'))
+  assert.ok(prompt.includes('Se o formulário já disser, só confirme numa frase'))
+  const ctx = contexto({ estado: { nome: 'Joana Souza', ped: { para: 'outra_pessoa', vinc: 'mãe', solic: 'Lucas', tel: '81988776655' } } })
+  assert.ok(ctx.entrada.includes('preenchido por quem conversa, não pelo titular'))
+})
+
+test('o solicitante guardado no pedido é o contato usado no CRM, com as negociações dele', () => {
+  const contato = { contatoId: 't'.repeat(24), contatoNome: 'Joana Souza', negociacoesDoContato: [DEAL._id], abertas: [],
+    contatosDoNumero: [{ id: 't'.repeat(24), nome: 'Joana Souza', negociacoes: [DEAL._id] }, { id: 'c'.repeat(24), nome: 'Lucas Ferreira', negociacoes: [DEAL._id, id24('1')] }] }
+  const estado = (ped) => rodar(fluxos.ferramentas, 'Estado', { 'Pedido do agente': { telefone: TEL }, 'RD · negociação': DEAL, 'IDs dos campos': IDS, 'RD · contato': contato,
+    'Estado salvo': { estado: JSON.stringify({ nome: 'Joana Souza', ped }) } })[0].json
+  const comSolicitante = estado({ para: 'outra_pessoa', solicId: 'c'.repeat(24) })
+  assert.equal(comSolicitante.contatoId, 'c'.repeat(24))
+  assert.equal(comSolicitante.contatoNome, 'Lucas Ferreira')
+  assert.deepEqual(comSolicitante.negociacoesDoContato, [DEAL._id, id24('1')])
+  assert.deepEqual(comSolicitante.idsDoNumero, ['t'.repeat(24), 'c'.repeat(24)])
+  assert.equal(estado({ para: 'outra_pessoa', solicId: 'z'.repeat(24) }).contatoId, 't'.repeat(24), 'solicitante de outro número não vale aqui')
+})
+
+test('quem escreve do celular do titular é tratado como o titular', () => {
+  const ped = { para: 'outra_pessoa', vinc: 'mãe', solic: 'Lucas', tel: '81999990000' }
+  const ctx = contexto({ estado: { nome: 'Joana Souza', ped } })
+  assert.ok(ctx.entrada.includes('Quem conversa agora é o próprio titular da conta de luz (Joana), não quem fez o pedido (Lucas)'))
+  assert.ok(!ctx.entrada.includes('Este pedido é para outra pessoa'))
+  const outro = contexto({ estado: { nome: 'Joana Souza', ped: { ...ped, tel: '81988776655' } } })
+  assert.ok(outro.entrada.includes('Este pedido é para outra pessoa: titular Joana Souza (mãe de quem conversa)'))
+})
+
+test('pedido novo: nasce com nome provisório, aparece como sem titular e só vira ativo depois de ligado ao solicitante', () => {
+  const contatos = { contacts: [{ _id: 'c1', name: 'Lucas', phones: [{ phone: '+' + TEL }], deals: [
+    { _id: id24('1'), name: 'Joana Souza · Crédito na conta de energia (Celpe) · WhatsApp', created_at: '2026-12-01' },
+    { _id: id24('2'), name: 'Novo pedido · Lucas · Crédito na conta de energia (Celpe) · WhatsApp', created_at: '2026-12-20' }] }] }
+  const contato = rodar(fluxos.atendimento, 'RD · contato', { 'RD · variantes': [{ phone: '+' + TEL }] }, contatos)[0].json
+  assert.equal(contato.abertas[0].titular, '')
+  const ctx = contexto({ contato: { conhecido: true, contatos: 1, historico: [], abertas: contato.abertas } })
+  assert.ok(ctx.entrada.includes('1) pedido novo sem titular, aberto em 20/12/2026 (é o pedido desta conversa agora)'))
+  const f = fluxos.ferramentas
+  const c = f.connections
+  assert.equal(c['Primeiro pedido novo?'].main[0][0].node, 'Pedido já criado?')
+  assert.equal(c['Pedido já criado?'].main[0][0].node, 'RD · ligar solicitante', 'repetição retoma o pedido já criado')
+  assert.equal(c['Pedido já criado?'].main[1][0].node, 'RD · criar pedido')
+  assert.equal(c['Guardar pedido criado'].main[0][0].node, 'RD · ligar solicitante')
+  assert.equal(c['Ligou o solicitante?'].main[0][0].node, 'Ativar pedido')
+  assert.equal(c['Ligou o solicitante?'].main[1][0].node, 'Resposta')
+  assert.equal(c['Ativou o pedido?'].main[0][0].node, 'Concluir pedido novo')
+  assert.equal(c['Ativou o pedido?'].main[1][0].node, 'Resposta')
+  assert.equal(c['Anotar a troca no CRM?'].main[0][0].node, 'RD · anotar pedido')
+  const reserva = no(f, 'Reservar pedido novo').parameters.query
+  assert.match(reserva, /situacao <> 'concluida'/)
+  assert.match(reserva, /situacao = 'criado'/)
+  const resposta = (nos) => rodar(f, 'Resposta', { Planejar: { chamar: false, ok: true, novoPedido: { nome: 'x' }, mensagem: 'Pedido novo aberto' }, ...nos })[0].json
+  const semLigar = resposta({ 'RD · criar pedido': { _id: id24('3') }, 'RD · ligar solicitante': { error: { message: 'x' } } })
+  assert.equal(semLigar.ok, false)
+  assert.ok(semLigar.mensagem.includes('não consegui ligar a este WhatsApp'))
+  const semAtivar = resposta({ 'RD · criar pedido': { _id: id24('3') }, 'RD · ligar solicitante': { _id: 'c1' }, 'Ativar pedido': { error: { message: 'x' } } })
+  assert.equal(semAtivar.ok, false)
+  assert.ok(semAtivar.mensagem.includes('Tente novo_pedido de novo'))
+  const tudoCerto = resposta({ 'RD · criar pedido': { _id: id24('3') }, 'RD · ligar solicitante': { _id: 'c1' }, 'Ativar pedido': { deal_id: id24('3') } })
+  assert.equal(tudoCerto.ok, true)
+  const estadoPos = no(fluxos.atendimento, 'Estado após o agente').parameters
+  assert.match(estadoPos.query, /credaz\.wa_pedido_ativo/)
+  assert.match(estadoPos.options.queryReplacement, /recebido_em/)
+})
+
+test('retorno de um pedido que não é o ativo: o aviso ao lead torna esse pedido o ativo', () => {
+  const r = fluxos.retorno
+  assert.equal(r.connections['Auditar aviso ao lead'].main[0][0].node, 'Tornar o pedido ativo')
+  assert.equal(r.connections['Tornar o pedido ativo'].main[0][0].node, 'Estado final')
+  const p = no(r, 'Tornar o pedido ativo').parameters
+  assert.match(p.query, /insert into credaz\.wa_pedido_ativo/)
+  assert.match(p.query, /on conflict \(telefone\) do update set deal_id = excluded\.deal_id/)
+  assert.match(p.options.queryReplacement, /Decidir"\)\.first\(\)\.json\.dealId/)
+  assert.match(p.options.queryReplacement, /Avisar no WhatsApp/)
+})
+
+test('notas no CRM sem repetição: limite igual não anota e o retorno anota uma vez por evento', () => {
+  const estado = { ...BASE, pre: true }
+  const plano = planejar('consultar_limite', {}, estado)
+  const resposta = { statusCode: 200, body: { success: true, data: { valorLimite: { valorMaximoSolicitado: 2500, valorMaximoParcela: 381.89, valorMinimoParcela: 58.19 } } } }
+  assert.equal(interpretar('consultar_limite', plano, resposta, ETAPA.condicoes).nota, '')
+  const mudou = interpretar('consultar_limite', planejar('consultar_limite', {}, { ...estado, lim: { max: 1500, parc: 200, min: 50 } }), resposta, ETAPA.condicoes)
+  assert.ok(mudou.nota.includes('limite informado'))
+  const ev = { id: 9, status: 'sucesso', detalhes: { proposta: { aprovado: true } } }
+  const primeira = decidir({ estado: { ...BASE, proc: { acao: 'criar_pre_analise', id: '9' } }, etapa: ETAPA.analise, situacao: 'Seleção Oferta', acao: 'criar_pre_analise', evento: ev })
+  assert.ok(primeira.nota)
+  assert.equal(primeira.chaveNota, primeira.chaveEvento)
+  const repetida = decidir({ estado: { ...BASE, nt: [primeira.chaveEvento], proc: { acao: 'criar_pre_analise', id: '9' } }, etapa: ETAPA.analise, situacao: 'Seleção Oferta', acao: 'criar_pre_analise', evento: ev })
+  assert.equal(repetida.nota, '')
+  const final = rodar(fluxos.retorno, 'Estado final', { Decidir: { estado: { nt: ['k1'] }, chaveNota: 'k1', sitAnterior: 'x' }, 'RD · anotar': { error: { message: 'x' } } })[0].json
+  assert.deepEqual(final.estado.nt, [])
+  assert.ok(final.falhas.includes('anotar no CRM'))
+})
+
+test('nome da financeira: sai trocado por "financeira parceira", salvo quando o lead pergunta qual é', () => {
+  const [trocado] = responder('A Crefaz analisa o seu pedido.', {}, 'e agora?', 'conversando', [])
+  assert.equal(trocado.resposta, 'A financeira parceira analisa o seu pedido.')
+  const [perguntou] = responder('É a Crefaz.', {}, 'qual é a financeira?', 'conversando', [])
+  assert.equal(perguntou.resposta, 'É a Crefaz.')
+  const pendente = decidir({ estado: { ...BASE, sit: 'Aguard. Cadastro' }, etapa: ETAPA.coleta, situacao: 'Proposta Pendente' })
+  assert.ok(pendente.mensagem.includes('ajuste'))
+  const nos = { 'Localizar proposta': { deal_id: DEAL._id, telefone: TEL, proposta_id: '1028865151', acao: '' },
+    'CFZ · proposta': { body: { data: { proposta: { situacao: { nome: 'Proposta Pendente', motivo: [{ nome: 'Documento ilegível na Crefaz' }] } } } } },
+    'RD · negociação': { ...DEAL, deal_stage: { _id: ETAPA.coleta } }, 'IDs dos campos': IDS, 'Estado salvo': { estado: JSON.stringify({ ...BASE, sit: 'Aguard. Cadastro' }) } }
+  const motivo = rodar(fluxos.retorno, 'Decidir', nos)[0].json
+  assert.ok(motivo.mensagem.includes('Documento ilegível na financeira parceira'), motivo.mensagem)
+  assert.ok(!/crefaz/i.test(motivo.mensagem))
+})
+
+test('aviso de assinatura: sem gênero e dizendo que o contrato chega por e-mail', () => {
+  const outra = decidir({ estado: { ...BASE, sit: 'Análise', nome: 'Joana Souza', ped: { para: 'outra_pessoa', solic: 'Lucas' } }, etapa: ETAPA.banco, situacao: 'Aguard. Assinatura' })
+  assert.equal(outra.mensagem, 'A proposta de Joana foi aprovada na análise! A financeira vai mandar por e-mail o contrato para Joana assinar digitalmente. É só conferir os valores e assinar pelo link que chegar. Qualquer dúvida, me chama aqui.')
+  const proprio = decidir({ estado: { ...BASE, sit: 'Análise' }, etapa: ETAPA.banco, situacao: 'Aguard. Assinatura' })
+  assert.ok(proprio.mensagem.includes('por e-mail'))
 })
