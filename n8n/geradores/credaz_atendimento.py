@@ -1632,7 +1632,7 @@ const e = $('Pedido do agente').first().json;
 const r = $('Resposta').first().json;
 const p = $('Planejar').isExecuted ? $('Planejar').first().json : {};
 const i = $('Interpretar').isExecuted ? $('Interpretar').first().json : null;
-const chamada = $('CFZ · chamada').isExecuted ? $('CFZ · chamada').first().json : null;
+const chamada = $('CFZ · chamada').isExecuted ? $('CFZ · chamada').first().json : $('CFZ · consulta').isExecuted ? $('CFZ · consulta').first().json : null;
 const s = $('Estado').isExecuted ? $('Estado').first().json : {};
 const ABERTOS = ['mensagem_id', 'titular', 'ocupacao', 'valor', 'prazo', 'unidade_consumidora', 'data_leitura', 'tipo_documento', 'atualizar', 'uf', 'cidade',
   'sexo', 'estado_civil', 'escolaridade', 'pep', 'ref1_tipo', 'ref2_tipo', 'banco', 'tipo_conta', 'tempo_conta', 'conta_do_titular', 'profissao', 'tempo_emprego', 'rg_emissor', 'rg_uf'];
@@ -1643,7 +1643,7 @@ const oferta = estado.sel ? { valor: estado.sel.v, prazo: estado.sel.pz, parcela
 function erroDaFinanceira(c, estado) {
   if (!c || Number(c.statusCode || 0) < 400) return null;
   const b = c.body;
-  if (!b || typeof b !== 'object') return b ? 'resposta sem JSON' : null;
+  if (!b || typeof b !== 'object') return b ? 'resposta sem JSON' : 'resposta vazia';
   const lista = (v) => (Array.isArray(v) ? v : v && typeof v === 'object' ? Object.entries(v).map(([k, x]) => k + ': ' + [].concat(x).join(', ')) : v ? [v] : []);
   const partes = ['errors', 'erros', 'erro', 'title', 'detail', 'message', 'mensagem', 'mensagens'].flatMap((k) => lista(b[k])).filter((x) => x != null && x !== '').map((x) => (typeof x === 'object' ? '[objeto]' : String(x)));
   const tipo = (v) => (v === null ? 'null' : Array.isArray(v) ? 'lista' : typeof v);
@@ -1764,17 +1764,20 @@ def gerar_ferramentas():
     repetida = B.no('Operação repetida', 'n8n-nodes-base.set', 3.4, {'mode': 'manual', 'assignments': {'assignments': [
         {'id': 'a', 'name': 'ok', 'value': '={{ false }}', 'type': 'boolean'},
         {'id': 'b', 'name': 'mensagem', 'value': 'Esse mesmo pedido já foi enviado à financeira. Não repita: aguarde a mensagem automática ou use consultar_proposta.', 'type': 'string'}]}, 'options': {}})
+    corpo_q = B.se('Leva corpo?', '$("Planejar").first().json.metodo !== "GET"')
     chamada = B.cfz('CFZ · chamada', '={{ $("Planejar").first().json.metodo }}', '$("Planejar").first().json.caminho',
                     '$("Planejar").first().json.corpo ? JSON.stringify($("Planejar").first().json.corpo) : "{}"')
-    sem_corpo = B.nos[-1]
-    sem_corpo['parameters']['sendBody'] = '={{ $("Planejar").first().json.metodo !== "GET" }}'
+    consulta = B.cfz('CFZ · consulta', 'GET', '$("Planejar").first().json.caminho')
     interpretar = B.codigo('Interpretar', JS_INTERPRETAR)
     B.ligar(planejar, chamar_q)
     B.ligar(chamar_q, reserva_q, 0)
     B.ligar(reserva_q, reservar, 0)
-    B.ligar(reserva_q, chamada, 1)
+    B.ligar(reserva_q, corpo_q, 1)
+    B.ligar(corpo_q, chamada, 0)
+    B.ligar(corpo_q, consulta, 1)
+    B.cadeia(consulta, interpretar)
     B.cadeia(reservar, reservou_q)
-    B.ligar(reservou_q, chamada, 0)
+    B.ligar(reservou_q, corpo_q, 0)
     B.cadeia(chamada, interpretar)
 
     operacao = B.sql('Registrar operação',

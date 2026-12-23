@@ -877,6 +877,30 @@ test('transbordo: só quando o lead pede uma pessoa; tarefa diz o motivo e ningu
   assert.ok(codigo.includes('falha técnica') && codigo.includes('o lead pediu uma pessoa'))
 })
 
+test('CFZ: o corpo da chamada sai sempre, com sendBody literal, e GET vai por um nó sem corpo', () => {
+  for (const n of fluxos.ferramentas.nodes.filter((x) => x.type === 'n8n-nodes-base.httpRequest')) {
+    assert.ok(typeof n.parameters.sendBody !== 'string', n.name + ': sendBody em expressão faz o n8n descartar o jsonBody')
+  }
+  const chamada = no(fluxos.ferramentas, 'CFZ · chamada').parameters
+  assert.equal(chamada.sendBody, true)
+  assert.match(chamada.jsonBody, /JSON\.stringify\(\$\("Planejar"\)\.first\(\)\.json\.corpo\)/)
+  const consulta = no(fluxos.ferramentas, 'CFZ · consulta').parameters
+  assert.equal(consulta.method, 'GET')
+  assert.ok(!consulta.sendBody)
+  const ligacoes = fluxos.ferramentas.connections['Leva corpo?'].main
+  assert.deepEqual(ligacoes.map((saida) => saida.map((l) => l.node)), [['CFZ · chamada'], ['CFZ · consulta']])
+  for (const origem of ['CFZ · chamada', 'CFZ · consulta']) assert.equal(fluxos.ferramentas.connections[origem].main[0][0].node, 'Interpretar')
+  for (const origem of ['Precisa de reserva?', 'Primeira vez?']) {
+    assert.ok(fluxos.ferramentas.connections[origem].main.flat().some((l) => l.node === 'Leva corpo?'), origem)
+    assert.ok(!fluxos.ferramentas.connections[origem].main.flat().some((l) => l.node === 'CFZ · chamada'), origem)
+  }
+  const registro = rodar(fluxos.ferramentas, 'Registro da ferramenta', { 'Pedido do agente': { acao: 'listar_ofertas', telefone: TEL },
+    Resposta: { ok: false, mensagem: 'x' }, Planejar: { metodo: 'GET', caminho: 'propostas/1/produtos-ofertados' },
+    Interpretar: { ok: false, estado: {} }, 'CFZ · consulta': { statusCode: 400, body: '' }, Estado: {} })[0].json.conteudo
+  assert.equal(registro.http, 400)
+  assert.equal(registro.erro_financeira, 'resposta vazia')
+})
+
 test('CFZ: chamada com corpo manda Content-Type JSON explícito e o erro da financeira vai mascarado para a auditoria', () => {
   for (const nome of ['CFZ · chamada', 'CFZ · cidades']) {
     const cabecalhos = no(fluxos.ferramentas, nome).parameters.headerParameters.parameters
