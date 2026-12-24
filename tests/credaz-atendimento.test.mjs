@@ -529,6 +529,36 @@ test('valores da tabela da financeira: o pedido é ajustado para o valor permiti
   assert.ok(bloqueado.mensagem.includes('bloqueio'))
 })
 
+test('listar_ofertas: registra no CRM todos os produtos liberados e negados e só oferece a conta de luz', () => {
+  const plano = planejar('listar_ofertas', {}, { p: '1028876128', pre: true })
+  const energia = { id: 6, nome: 'Energia', convenio: [{ id: 12, nome: 'CELPE', convenioDados: [{ convenioDadosId: 12, nome: 'Código Débito em Conta', tipo: 1, ordem: 1 }], tabelaJuros: [{ id: 613, tabelaJurosValores: [{ valor: 1500 }] }] }] }
+  const varios = interpretar('listar_ofertas', plano, { statusCode: 200, body: { success: true, data: {
+    produtos: [energia, { id: 24038, nome: 'CP Veículo' }],
+    produtosNegados: [{ id: 24039, nome: 'Crédito do Trabalhador', motivoNegativa: ['Perfil não compatível'] }],
+    proposta: { valorRendaPresumida: 3000 }, bloqueio: null } } }, ETAPA.analise)
+  assert.equal(varios.ok, true)
+  assert.deepEqual(varios.estado.prods, { lib: ['Energia (CELPE)', 'CP Veículo'], neg: ['Crédito do Trabalhador (Perfil não compatível)'] })
+  assert.equal(varios.nota, 'Agente IA: resultado da pré-análise por produto (proposta nº 1028876128). Liberados pela financeira: Energia (CELPE); CP Veículo. Não liberados: Crédito do Trabalhador (Perfil não compatível).')
+  assert.ok(varios.mensagem.includes('também liberou: CP Veículo') && varios.mensagem.includes('Não ofereça nem simule'))
+  assert.ok(!/chamar_humano|chame o time/i.test(varios.mensagem))
+  const repetido = interpretar('listar_ofertas', { ...planejar('listar_ofertas', {}, { p: '1028876128', pre: true }), estadoAntes: { prods: varios.estado.prods } }, { statusCode: 200, body: { success: true, data: {
+    produtos: [energia, { id: 24038, nome: 'CP Veículo' }],
+    produtosNegados: [{ id: 24039, nome: 'Crédito do Trabalhador', motivoNegativa: ['Perfil não compatível'] }],
+    proposta: { valorRendaPresumida: 3000 } } } }, ETAPA.analise)
+  assert.equal(repetido.nota, '')
+  const semLuz = interpretar('listar_ofertas', planejar('listar_ofertas', {}, { p: '1028876128', pre: true }), { statusCode: 200, body: { success: true, data: {
+    produtos: [{ id: 24038, nome: 'CP Veículo' }], produtosNegados: [{ id: 6, nome: 'Energia', motivoNegativa: ['Unidade consumidora com restrição'] }], proposta: { valorRendaPresumida: 3000 } } } }, ETAPA.analise)
+  assert.equal(semLuz.gravar, true)
+  assert.equal(semLuz.estado.conv, undefined)
+  assert.ok(semLuz.mensagem.includes('não liberou o crédito na conta de luz para este cliente (motivo: Unidade consumidora com restrição)'))
+  assert.ok(semLuz.mensagem.includes('outras modalidades: CP Veículo') && semLuz.mensagem.includes('chamar_humano'))
+  assert.ok(semLuz.nota.includes('Não liberados: Energia (Unidade consumidora com restrição)'))
+  const ctx = contexto({ estado: { p: '1028876128', pre: true, prods: semLuz.estado.prods } })
+  assert.ok(ctx.entrada.includes('Produtos liberados na pré-análise: CP Veículo (o crédito na conta de luz NÃO foi liberado)'))
+  const ctxLuz = contexto({ estado: { p: '1028876128', pre: true, prods: varios.estado.prods, conv: varios.estado.conv } })
+  assert.ok(ctxLuz.entrada.includes('Produtos liberados na pré-análise: Energia (CELPE); CP Veículo.'))
+})
+
 test('finalizar: profissão da tabela da Crefaz, conta no nome do lead e tempos obrigatórios', () => {
   const pronto = { ...OFERTA, nome: 'Maria Silva', ocup: 1, sel: { v: 1800, pz: 20, parc: 279.4, ok: true }, docs: [{ id: 1 }, { id: 30 }] }
   const r = planejar('finalizar_proposta', { profissao: 'analista', conta_do_titular: 'nao', tempo_conta: '', tempo_emprego: '' }, pronto)
@@ -1199,11 +1229,11 @@ test('retorno para pedido de outra pessoa: fala do titular pelo nome, com quem c
   const estado = { ...BASE, p: '1028876128', nome: 'Joana Souza', ped: { para: 'outra_pessoa', vinc: 'mãe', solic: 'Lucas' }, proc: { acao: 'criar_pre_analise', id: '9' } }
   delete estado.lim
   const r = decidir({ estado, etapa: ETAPA.analise, situacao: 'Seleção Oferta', acao: 'criar_pre_analise', evento: { id: 9, status: 'sucesso', detalhes: { proposta: { aprovado: true } } } })
-  assert.equal(r.mensagem, 'Boa notícia, Lucas, a pré-análise de Joana foi aprovada! Posso ver agora até quanto dá para pegar?')
+  assert.equal(r.mensagem, 'Boa notícia, Lucas, a pré-análise de Joana foi aprovada! Agora vou consultar as condições que a financeira parceira calculou. Posso seguir?')
   assert.ok(!r.mensagem.includes('seu nome'))
   assert.ok(r.nota.startsWith('Agente IA: retorno da financeira (proposta nº 1028865151): pré-análise aprovada'))
   const proprio = decidir({ estado: { ...estado, ped: { para: 'proprio' } }, etapa: ETAPA.analise, situacao: 'Seleção Oferta', acao: 'criar_pre_analise', evento: { id: 9, status: 'sucesso', detalhes: { proposta: { aprovado: true } } } })
-  assert.equal(proprio.mensagem, 'Boa notícia, Maria, sua pré-análise foi aprovada! Posso ver agora até quanto dá para pegar?')
+  assert.equal(proprio.mensagem, 'Boa notícia, Maria, sua pré-análise foi aprovada! Agora vou consultar as condições que a financeira parceira calculou. Posso seguir?')
   const c = fluxos.retorno.connections
   assert.equal(c['RD · gravar'].main[0][0].node, 'Anotar no CRM?')
   assert.match(no(fluxos.retorno, 'RD · anotar').parameters.jsonBody, /activity: \{ deal_id/)

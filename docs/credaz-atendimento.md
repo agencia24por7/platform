@@ -19,7 +19,7 @@ Decisões: ADR 0100, 0101, 0102 e 0103. Três fluxos em `n8n/workflows/clientes/
 | Ferramenta | Rota da API | Grava |
 |---|---|---|
 | criar_pre_analise | POST propostas/pre-analise (assíncrona) | nº da proposta no RD na hora, etapa Análise de crédito, nome do titular na negociação e campo `Titular da conta de luz`; exige nome completo, `titular=sim` e `pedido_para`. Pedido próprio: grava o nome no contato. Pedido para outra pessoa: exige vínculo, celular e autorização do titular, cria ou vincula o contato do titular e manda o celular dele à financeira (ADR 0103) |
-| listar_ofertas | GET propostas/{id}/produtos-ofertados | convênio, tabela e renda presumida (estado) |
+| listar_ofertas | GET propostas/{id}/produtos-ofertados | convênio, tabela e renda presumida (estado); todos os produtos liberados e negados, com motivo, numa anotação do RD e no CONTEXTO |
 | calcular_vencimento | POST propostas/{id}/calculo-vencimento | vencimento |
 | consultar_limite | POST propostas/{id}/limite-credito | limite |
 | simular_oferta | POST propostas/{id}/simulacao-credito | simulação com o valor ajustado à tabela da financeira; o agente mostra todas as opções numeradas; valor diferente invalida a oferta e volta para Condições comerciais |
@@ -148,6 +148,6 @@ A última consulta confere o encadeamento: o resultado deve ser 0. A retenção 
 
 ## Fora da v1
 
-- Crédito do Trabalhador, CP Veículo e CDC Energia (rotas próprias na API).
+- Crédito do Trabalhador, CP Veículo e CDC Energia (rotas próprias na API). O agente não oferece nem simula esses produtos. Quando a pré-análise os libera, eles vão numa anotação do RD para o time apresentar. Se a conta de luz não for liberada e houver outro produto, o agente conta ao lead e passa para o time.
 - Primeira mensagem ativa para o lead do formulário: na v1, quem abre a conversa é o lead, pelo botão.
 - Áudio: o agente pede que o lead escreva.

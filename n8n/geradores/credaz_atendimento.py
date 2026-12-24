@@ -606,6 +606,7 @@ const linhas = [
   e.pre === true ? 'Pré-análise: aprovada.' : e.pre === false ? 'Pré-análise: não aprovada.' : e.preErro ? 'Pré-análise: a financeira teve falha técnica; pode tentar criar_pre_analise de novo.' : '',
   e.proc ? `Aguardando retorno da financeira sobre: ${e.proc.acao}` : '',
   e.conv ? `Distribuidora: ${e.conv.nome}. Dados da fatura pedidos: ${(e.conv.dados || []).map((d) => d.nome).join(', ')}` : '',
+  e.prods && Array.isArray(e.prods.lib) ? `Produtos liberados na pré-análise: ${e.prods.lib.map((n) => limparTexto(n, 80)).join('; ') || 'nenhum'}${e.conv ? '' : ' (o crédito na conta de luz NÃO foi liberado)'}. Você só atende a conta de luz; as outras modalidades o time da Credaz apresenta, se o lead quiser.` : '',
   e.venc ? `Primeiro vencimento: ${e.venc}` : '',
   e.lim ? `Limite: até ${reais(e.lim.max)}, parcela até ${reais(e.lim.parc)}` : '',
   e.sim ? `Simulação vigente para ${reais(e.sim.v)}: ${e.sim.pz.map(([p, v]) => p + 'x de ' + reais(v)).join(', ')}` : '',
@@ -644,7 +645,7 @@ QUEM PEDE E QUEM É O TITULAR
 PASSO A PASSO (siga a ordem; cada passo usa uma ferramenta e só segue se ela responder ok)
 1. Antes de qualquer ferramenta, confirme de quem é a conta de luz da Neoenergia Pernambuco. Se o CONTEXTO não disser, pergunte de forma direta se é do próprio lead ou de outra pessoa. Se o formulário já disser, só confirme numa frase (ex.: "Vi aqui que a conta de luz está no seu nome, certo?"), sem refazer a pergunta.
 2. Peça o nome completo do titular como está no documento, o CPF, a data de nascimento, a cidade e, se o pedido for para outra pessoa, a ocupação do titular (só o que faltar) e use criar_pre_analise com titular=sim e pedido_para=proprio, ou pedido_para=outra_pessoa com vinculo, telefone_titular e autorizacao_titular=sim. O resultado chega por uma mensagem automática; diga que vai avisar assim que a financeira responder.
-3. Só quando o CONTEXTO disser que a pré-análise foi aprovada: listar_ofertas, depois calcular_vencimento e consultar_limite. Diga até quanto dá para pegar.
+3. Só quando o CONTEXTO disser que a pré-análise foi aprovada: listar_ofertas, depois calcular_vencimento e consultar_limite. Informe o valor máximo e a parcela máxima que a financeira calculou (ex.: "A financeira calculou até R$ 1.500,00, com parcela de até R$ 306,38") e pergunte quanto o lead quer.
 4. Pergunte quanto quer (até o limite) e use simular_oferta. Mostre TODAS as opções que a ferramenta devolver, numeradas, uma por linha, exatamente como ela mandou (ex.: "1) 24x de R$ 181,07"), e peça para responder com o número da opção. Sem inventar números. A financeira trabalha com valores fixos (de 100 em 100, por exemplo): se a ferramenta ajustar o valor, explique.
 5. Quando o lead escolher (pelo número da opção ou pelo prazo), peça o número da unidade consumidora (também chamado de número da instalação ou do cliente) e a data da leitura, que aparecem na conta de luz. Antes de usar selecionar_oferta, repita só a opção escolhida, com valor e parcela escritos com R$ (ex.: "R$ 1.000,00 em 24x de R$ 181,07"), e peça um sim claro.
 6. Se o valor mudar em qualquer momento, use simular_oferta de novo com o valor novo e depois selecionar_oferta outra vez: a oferta anterior deixa de valer e a proposta volta para a etapa de condições.
@@ -1659,9 +1660,26 @@ switch (e.acao) {
   case 'listar_ofertas': {
     if (dados.bloqueio) return [{ json: { ok: false, gravar: false, situacaoOperacao: 'concluida', mensagem: 'A financeira sinalizou um bloqueio para este cliente (' + (typeof dados.bloqueio === 'string' ? dados.bloqueio : JSON.stringify(dados.bloqueio)).slice(0, 200) + '). Não siga: explique com gentileza que o time vai verificar e use estagio chamar_humano.' } }];
     const produtos = Array.isArray(dados.produtos) ? dados.produtos : [];
-    const negado = (Array.isArray(dados.produtosNegados) ? dados.produtosNegados : []).find((x) => /energia/i.test(String(x.nome || '')) && !/cdc/i.test(String(x.nome || '')));
-    const energia = produtos.find((x) => /^energia$/i.test(String(x.nome || '').trim())) || produtos.find((x) => /energia/i.test(String(x.nome || '')) && !/cdc/i.test(String(x.nome || '')));
-    if (!energia) return [{ json: { ok: false, gravar: false, situacaoOperacao: 'concluida', mensagem: 'A financeira não ofereceu o crédito na conta de luz para este cliente' + (negado && Array.isArray(negado.motivoNegativa) && negado.motivoNegativa.length ? ' (motivo: ' + negado.motivoNegativa.join(', ') + ')' : '') + '. Explique com gentileza, sem prometer nada, e chame o time.' } }];
+    const negados = Array.isArray(dados.produtosNegados) ? dados.produtosNegados : [];
+    const curto = (v, max) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+    const ehEnergia = (x) => /energia/i.test(String(x.nome || '')) && !/cdc/i.test(String(x.nome || ''));
+    const motivosDe = (x) => (Array.isArray(x.motivoNegativa) ? x.motivoNegativa : []).map((m) => curto(m, 80)).filter(Boolean);
+    const liberados = produtos.map((x) => curto(x.nome, 60) + (ehEnergia(x) && Array.isArray(x.convenio) && x.convenio.length ? ' (' + x.convenio.map((c) => curto(c.nome, 40)).filter(Boolean).join(', ') + ')' : '')).filter((n) => n && !/^\(/.test(n));
+    const naoLiberados = negados.map((x) => curto(x.nome, 60) + (motivosDe(x).length ? ' (' + motivosDe(x).join(', ') + ')' : '')).filter((n) => n && !/^\(/.test(n));
+    est.prods = { lib: liberados, neg: naoLiberados };
+    if (JSON.stringify((plano.estadoAntes || {}).prods || null) !== JSON.stringify(est.prods)) {
+      nota = 'Agente IA: resultado da pré-análise por produto (proposta nº ' + (est.p || '') + '). Liberados pela financeira: ' + (liberados.join('; ') || 'nenhum') + '. Não liberados: ' + (naoLiberados.join('; ') || 'nenhum') + '.';
+    }
+    const outros = produtos.filter((x) => !ehEnergia(x)).map((x) => curto(x.nome, 60)).filter(Boolean);
+    const negado = negados.find(ehEnergia);
+    const energia = produtos.find((x) => /^energia$/i.test(String(x.nome || '').trim())) || produtos.find(ehEnergia);
+    if (!energia) {
+      mensagem = 'A financeira não liberou o crédito na conta de luz para este cliente' + (negado && motivosDe(negado).length ? ' (motivo: ' + motivosDe(negado).join(', ') + ')' : '') + '.'
+        + (outros.length
+          ? ' Ela liberou outras modalidades: ' + outros.join(', ') + '. Conte isso ao lead com palavras simples, sem valores e sem prometer aprovação, diga que o time da Credaz vai apresentar essas opções e use chamar_humano.'
+          : ' Explique com gentileza, sem prometer nada, e chame o time.');
+      break;
+    }
     const convenios = Array.isArray(energia.convenio) ? energia.convenio : [];
     const conv = convenios.find((c) => /neoenergia|celpe|pernambuco|\bpe\b/i.test(String(c.nome || ''))) || convenios[0];
     if (!conv) return [{ json: { ok: false, gravar: false, situacaoOperacao: 'concluida', mensagem: 'Não há distribuidora disponível para este cliente. Chame o time.' } }];
@@ -1675,7 +1693,8 @@ switch (e.acao) {
     est.dia = dia ? Number(dia.id) : -5;
     if (!est.conv.tab || !est.renda) return [{ json: { ok: false, gravar: false, situacaoOperacao: 'concluida', mensagem: 'A financeira não devolveu tabela ou renda para seguir. Chame o time.' } }];
     etapa = ETAPAS.condicoes;
-    mensagem = `Distribuidora ${est.conv.nome}. Dados da conta de luz que vão ser pedidos: ${est.conv.dados.map((d) => d.nome).join(', ')}. Próximo passo: calcular_vencimento.`;
+    mensagem = `Distribuidora ${est.conv.nome}. Dados da conta de luz que vão ser pedidos: ${est.conv.dados.map((d) => d.nome).join(', ')}. Próximo passo: calcular_vencimento.`
+      + (outros.length ? ` A financeira também liberou: ${outros.join(', ')}. Não ofereça nem simule essas modalidades: siga com a conta de luz. Se o lead pedir outra opção ou mais valor, conte que existem outras modalidades e pergunte se ele quer falar com o time da Credaz sobre elas.` : '');
     break;
   }
   case 'calcular_vencimento': {
@@ -2179,7 +2198,7 @@ if (evento && String(evento.status || '').toLowerCase()) {
     avisar('instabilidade:' + evento.id, 'A financeira está com instabilidade agora. Assim que normalizar eu sigo com a sua proposta por aqui.');
   } else if (acao === 'criar_pre_analise') {
     est.pre = det.aprovado === true;
-    if (est.pre) { avisar('pre-aprovada', 'Boa notícia, ' + ola + sua('pré-análise') + ' foi aprovada! Posso ver agora até quanto dá para pegar?'); etapa = ETAPAS.condicoes; }
+    if (est.pre) { avisar('pre-aprovada', 'Boa notícia, ' + ola + sua('pré-análise') + ' foi aprovada! Agora vou consultar as condições que a financeira parceira calculou. Posso seguir?'); etapa = ETAPAS.condicoes; }
     else avisar('negada', ola + 'infelizmente a financeira não aprovou ' + (paraOutra ? 'a pré-análise de ' + tit : 'a pré-análise') + ' agora. Obrigado por confiar na Credaz; se quiser, o Sergio pode ver outras opções com você.');
     notas.push('pré-análise ' + (est.pre ? 'aprovada' : 'não aprovada'));
   } else if (acao === 'selecionar_oferta') {
