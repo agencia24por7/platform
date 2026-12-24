@@ -1,6 +1,6 @@
 # Agente de atendimento da Credaz (crédito na conta de luz)
 
-Decisões: ADR 0100, 0101 e 0102. Três fluxos em `n8n/workflows/clientes/credaz/`, gerados por `n8n/geradores/credaz_atendimento.py` (não edite o JSON à mão). A base do agente é `n8n/conhecimento/credaz.md`.
+Decisões: ADR 0100, 0101, 0102 e 0103. Três fluxos em `n8n/workflows/clientes/credaz/`, gerados por `n8n/geradores/credaz_atendimento.py` (não edite o JSON à mão). A base do agente é `n8n/conhecimento/credaz.md`.
 
 ## Ponta a ponta
 
@@ -18,16 +18,20 @@ Decisões: ADR 0100, 0101 e 0102. Três fluxos em `n8n/workflows/clientes/credaz
 
 | Ferramenta | Rota da API | Grava |
 |---|---|---|
-| criar_pre_analise | POST propostas/pre-analise (assíncrona) | nº da proposta no RD na hora, etapa Análise de crédito; exige nome completo e `titular=sim`; grava o nome no contato |
-| listar_ofertas | GET propostas/{id}/produtos-ofertados | convênio, tabela e renda presumida (estado) |
+| criar_pre_analise | POST propostas/pre-analise (assíncrona) | nº da proposta no RD na hora, etapa Análise de crédito, nome do titular na negociação e campo `Titular da conta de luz`; exige nome completo, `titular=sim` e `pedido_para`. Pedido próprio: grava o nome no contato. Pedido para outra pessoa: exige vínculo, celular e autorização do titular, cria ou vincula o contato do titular e manda o celular dele à financeira (ADR 0103) |
+| listar_ofertas | GET propostas/{id}/produtos-ofertados | convênio, tabela e renda presumida (estado); todos os produtos liberados e negados, com motivo, numa anotação do RD e no CONTEXTO |
 | calcular_vencimento | POST propostas/{id}/calculo-vencimento | vencimento |
 | consultar_limite | POST propostas/{id}/limite-credito | limite |
-| simular_oferta | POST propostas/{id}/simulacao-credito | simulação com o valor ajustado à tabela da financeira; valor diferente invalida a oferta e volta para Condições comerciais |
+| simular_oferta | POST propostas/{id}/simulacao-credito | simulação com o valor ajustado à tabela da financeira; o agente mostra todas as opções numeradas; valor diferente invalida a oferta e volta para Condições comerciais |
 | selecionar_oferta | PUT propostas/{id}/produtos-ofertados/{produto} (assíncrona) | oferta, unidade consumidora e "Valor" no RD; registra o aceite do lead |
 | listar_documentos | POST Propostas/tipos-documentos | lista de documentos |
 | enviar_documento | PUT propostas/{id}/documento | documento enviado, etapa Coleta de dados |
 | finalizar_proposta | PUT propostas/{id}/proposta-credito (assíncrona) | etapa Proposta no banco; exige profissão da tabela da Crefaz e conta no nome do lead |
 | consultar_proposta | GET propostas/{id}/proposta-credito | só lê; lê o CRM antes, a API no máximo a cada 10 min; se a situação mudou, aciona o retorno |
+| novo_pedido | só RD | negociação nova ("Novo pedido · …") para outro titular, ligada ao contato do WhatsApp e marcada como pedido ativo; se o pedido atual ainda está vazio, reaproveita ele |
+| trocar_pedido | só RD | muda o pedido ativo do WhatsApp entre as negociações abertas |
+
+Cada marco vira uma anotação "Agente IA:" no histórico da negociação, sem CPF (ADR 0103).
 
 Antes de selecionar, enviar documento ou finalizar, a ferramenta relê a situação na Crefaz e recusa fora da fase permitida (ADR 0102).
 
@@ -57,7 +61,24 @@ Antes de selecionar, enviar documento ou finalizar, a ferramenta relê a situaç
 | `Agente IA - pausado até` | time | pausa ou religa o agente |
 | `CFZ - Proposta`, `CFZ - Situação`, `CFZ - Oferta`, `CFZ - Unidade consumidora`, `CFZ - Pré-análise`, `CFZ - Limite (R$)`, `CFZ - Vencimento`, `CFZ - Prazo (meses)`, `CFZ - Parcela (R$)`, `CFZ - Documentos` | Crefaz (espelho) | nada; o fluxo regrava o valor certo no passo seguinte |
 
-Antes de responder, o agente confere todos os contatos do RD com aquele WhatsApp e lê até 5 outras negociações do número (ganhas, perdidas e abertas).
+Antes de responder, o agente confere todos os contatos do RD com aquele WhatsApp, lista os pedidos abertos do número (um por titular) e lê até 3 negociações encerradas (ganhas e perdidas). A conversa usa o pedido ativo (`credaz.wa_pedido_ativo`) ou, sem ele, o aberto mais recente.
+
+## Quem pede e quem é o titular (ADR 0103)
+
+- Quem conversa pode ser o titular ou alguém pedindo por ele. O agente confirma de quem é a conta de luz antes da pré-análise: pergunta se o CRM não diz, ou só confirma o que o formulário diz.
+- Para outra pessoa, a ocupação é a do titular, não a do formulário, e a finalização manda o celular do titular à financeira. Se o titular usa o mesmo WhatsApp, o pedido fica marcado como `fone_compartilhado` e não ganha um segundo contato com o mesmo número.
+- O contato do titular só é reaproveitado se o celular e o nome casarem. Se só o celular casar, nasce um contato novo e a anotação pede para conferir.
+- Um retorno da financeira sobre outro pedido só vira o pedido ativo se o lead não estiver conversando sobre outro nos últimos 30 minutos e a situação não for final. Se não virar, o aviso diz de qual titular é. Um documento que chegou em outro pedido é recusado até o lead confirmar de qual titular é.
+- Se a mensagem chega do celular do titular, o agente fala com ele como titular.
+- O contato do WhatsApp é o solicitante e nunca é renomeado com dados de outra pessoa. O titular vira contato próprio, com o celular dele, ligado à negociação.
+- A negociação leva o nome do titular. O campo `Titular da conta de luz` diz se quem pede é o titular (`Sim`) ou não (`Não`), e a primeira anotação diz quem pediu e o vínculo.
+- O agente fala do titular pelo primeiro nome e avisa que documentos, conta para receber e assinatura são dele.
+
+## Linguagem com o lead
+
+- O agente chama a financeira de "financeira parceira" e só diz o nome (Crefaz) se o lead perguntar. A financeira manda o contrato por e-mail.
+- O aviso "quem analisa, aprova e define valor, prazo e parcela é a financeira parceira" sai uma vez por negociação, junto com os primeiros valores.
+- Se a resposta do agente ou um aviso do retorno citar "Crefaz", o fluxo troca por "financeira parceira". A exceção é a resposta do agente quando o lead perguntou qual é a financeira.
 - Quando o lead pede uma pessoa, o fluxo cria uma tarefa no RD e pausa o agente por 24 horas.
 - Cancelar proposta fica com o time, no portal da Crefaz. O agente só cancela a proposta anterior quando refaz uma pré-análise que falhou por erro técnico da financeira.
 - Se a financeira não responder a uma escrita, a operação fica parada. Depois de 30 minutos, nasce uma tarefa "Conferir na Crefaz…" no card, e a operação é liberada em 48 horas.
@@ -107,7 +128,9 @@ A última consulta confere o encadeamento: o resultado deve ser 0. A retenção 
 
 | Área | Prática | Onde |
 |---|---|---|
-| RD | Um contato por pessoa: o telefone é procurado antes de criar, e o contato existente é reaproveitado | `RD · contato`, `RD · plano`, Lead Meta → RD |
+| RD | Um contato por pessoa: o telefone é procurado antes de criar (com e sem o nono dígito), e o contato existente é reaproveitado | `RD · contato`, `RD · plano`, Lead Meta → RD |
+| RD | Contato é pessoa, negociação é pedido: solicitante e titular são contatos separados na mesma negociação | `Titular no RD`, ADR 0103 |
+| RD | Histórico da negociação com anotação a cada marco, sem dado sensível | `RD · anotar` (ferramentas e retorno) |
 | RD | O card é a fonte da verdade; os campos da Crefaz são espelho | ADR 0101 |
 | RD | Tarefa só quando uma pessoa precisa agir, com prazo em dia útil; nenhuma tarefa enquanto o agente conduz | Tarefas por etapa, `Tarefa para o time` |
 | RD | Formulário repetido vira nota na negociação aberta, não negociação nova | Lead Meta → RD |
@@ -125,6 +148,6 @@ A última consulta confere o encadeamento: o resultado deve ser 0. A retenção 
 
 ## Fora da v1
 
-- Crédito do Trabalhador, CP Veículo e CDC Energia (rotas próprias na API).
+- Crédito do Trabalhador, CP Veículo e CDC Energia (rotas próprias na API). O agente não simula nem dá valores desses produtos. Quando a pré-análise os libera, eles vão numa anotação do RD. O agente conta ao lead uma vez, junto com o limite da conta de luz, com o link da página de cada um no site (www.credaz.com.br/produtos.html), e o time apresenta. O CDC Energia (compra em loja parceira) fica só no RD. Se a conta de luz não for liberada, o agente conta os outros produtos com os links e passa para o time. O catálogo do site está no prompt do agente; se o site ganhar ou perder produto, atualize o gerador.
 - Primeira mensagem ativa para o lead do formulário: na v1, quem abre a conversa é o lead, pelo botão.
 - Áudio: o agente pede que o lead escreva.
