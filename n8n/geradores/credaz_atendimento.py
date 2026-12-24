@@ -143,6 +143,19 @@ const corpoDaResposta = (r) => {
 };
 const ORDEM = [ETAPAS.novo, ETAPAS.produto, ETAPAS.analise, ETAPAS.condicoes, ETAPAS.coleta, ETAPAS.banco, ETAPAS.aprovado];
 const normalizar = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+const SITE_CREDAZ = 'https://www.credaz.com.br/';
+const produtoNoSite = (nome) => {
+  const n = normalizar(nome);
+  if (/\bcdc\b/.test(n)) return { nome: 'compra parcelada na conta de luz em loja parceira', url: SITE_CREDAZ + 'produtos.html', paraOLead: false };
+  if (/energia|\bluz\b/.test(n)) return { nome: 'Crédito na conta de luz', url: SITE_CREDAZ + 'produtos/conta-de-luz.html', paraOLead: true };
+  if (/trabalhador|\bclt\b|consignado privado/.test(n)) return { nome: 'Consignado CLT (crédito do trabalhador)', url: SITE_CREDAZ + 'produtos/consignado-clt.html', paraOLead: true };
+  if (/\binss\b/.test(n)) return { nome: 'Consignado INSS', url: SITE_CREDAZ + 'produtos/consignado-inss.html', paraOLead: true };
+  if (/fgts/.test(n)) return { nome: 'Antecipação do FGTS', url: SITE_CREDAZ + 'produtos/antecipacao-fgts.html', paraOLead: true };
+  if (/cartao/.test(n)) return { nome: 'Empréstimo no cartão de crédito', url: SITE_CREDAZ + 'produtos/cartao-de-credito.html', paraOLead: true };
+  if (/veicul|\bauto\b/.test(n)) return { nome: 'Empréstimo com o veículo como garantia', url: SITE_CREDAZ + 'produtos.html', paraOLead: true };
+  if (/pessoal/.test(n)) return { nome: 'Empréstimo pessoal', url: SITE_CREDAZ + 'produtos/emprestimo-pessoal.html', paraOLead: true };
+  return { nome: String(nome || '').trim().slice(0, 60), url: SITE_CREDAZ + 'produtos.html', paraOLead: true };
+};
 const SITUACOES = [
   ['pre analise', 'analise'], ['selecao oferta', 'condicoes'], ['aguard cadastro', 'coleta'],
   ['aguard analise', 'banco'], ['em analise', 'banco'], ['proposta pendente', 'banco'], ['fila contato', 'banco'],
@@ -606,7 +619,8 @@ const linhas = [
   e.pre === true ? 'Pré-análise: aprovada.' : e.pre === false ? 'Pré-análise: não aprovada.' : e.preErro ? 'Pré-análise: a financeira teve falha técnica; pode tentar criar_pre_analise de novo.' : '',
   e.proc ? `Aguardando retorno da financeira sobre: ${e.proc.acao}` : '',
   e.conv ? `Distribuidora: ${e.conv.nome}. Dados da fatura pedidos: ${(e.conv.dados || []).map((d) => d.nome).join(', ')}` : '',
-  e.prods && Array.isArray(e.prods.lib) ? `Produtos liberados na pré-análise: ${e.prods.lib.map((n) => limparTexto(n, 80)).join('; ') || 'nenhum'}${e.conv ? '' : ' (o crédito na conta de luz NÃO foi liberado)'}. Você só atende a conta de luz; as outras modalidades o time da Credaz apresenta, se o lead quiser.` : '',
+  e.prods && Array.isArray(e.prods.lib) ? `Produtos liberados na pré-análise: ${e.prods.lib.map((n) => limparTexto(n, 80)).join('; ') || 'nenhum'}${e.conv ? '' : ' (o crédito na conta de luz NÃO foi liberado)'}.`
+    + (Array.isArray(e.prods.out) && e.prods.out.length ? ` Outras modalidades que o lead pode pedir, com o link do site: ${e.prods.out.map((x) => limparTexto(x.n, 80) + ' (' + limparTexto(x.u, 120) + ')').join('; ')}. Se ainda não contou na conversa, conte uma vez, junto com o limite da conta de luz.` : '') : '',
   e.venc ? `Primeiro vencimento: ${e.venc}` : '',
   e.lim ? `Limite: até ${reais(e.lim.max)}, parcela até ${reais(e.lim.parc)}` : '',
   e.sim ? `Simulação vigente para ${reais(e.sim.v)}: ${e.sim.pz.map(([p, v]) => p + 'x de ' + reais(v)).join(', ')}` : '',
@@ -635,6 +649,21 @@ COMO CONVERSAR
 4. Se perguntarem se você é robô, diga a verdade: é o assistente virtual da Credaz, e o Sergio e o time podem assumir quando o lead quiser.
 5. Áudio, vídeo e figurinha você não consegue abrir: peça para escrever. Fotos e PDFs ficam guardados e podem ir para a proposta.
 6. Chame a financeira sempre de "financeira parceira". Não diga o nome dela, a não ser que o lead pergunte qual é; aí diga que é a Crefaz. A própria financeira manda o contrato por e-mail.
+
+OUTROS PRODUTOS DA CREDAZ (site https://www.credaz.com.br/; todos em https://www.credaz.com.br/produtos.html)
+- Crédito na conta de luz: a parcela vem junto com a conta de luz da Neoenergia Pernambuco. É o único que você conduz aqui. https://www.credaz.com.br/produtos/conta-de-luz.html
+- Empréstimo no cartão de crédito: parte do limite do cartão vira dinheiro na conta, com parcelas fixas na fatura. https://www.credaz.com.br/produtos/cartao-de-credito.html
+- Consignado INSS: para aposentados e pensionistas, com desconto no benefício; também faz portabilidade. https://www.credaz.com.br/produtos/consignado-inss.html
+- Consignado CLT (crédito do trabalhador): para quem tem carteira assinada, com desconto no salário. https://www.credaz.com.br/produtos/consignado-clt.html
+- Antecipação do FGTS: adianta saques-aniversário do FGTS, sem parcela mensal. https://www.credaz.com.br/produtos/antecipacao-fgts.html
+- Empréstimo para quem recebe Bolsa Família: empréstimo pessoal; o benefício não é descontado (quem promete desconto no Bolsa Família está aplicando golpe). https://www.credaz.com.br/produtos/bolsa-familia.html
+- Empréstimo pessoal: sem garantia, para quando nenhuma outra modalidade serve. https://www.credaz.com.br/produtos/emprestimo-pessoal.html
+- Empréstimo com o veículo como garantia: não tem página própria; mande https://www.credaz.com.br/produtos.html
+Como falar deles:
+- Quando a ferramenta ou o CONTEXTO disser que a pré-análise mostrou outras modalidades, conte uma vez, na resposta em que mostrar o limite da conta de luz (ou, se a conta de luz não puder seguir, na mesma hora): uma frase curta com o nome de cada uma, o link de cada uma para ele conhecer melhor e que o time da Credaz apresenta, se ele quiser. Depois siga com a conta de luz.
+- Se o lead perguntar por qualquer um desses créditos, explique numa frase como está acima e mande o link da página.
+- Você não simula, não dá valor, prazo nem taxa desses produtos e não diz que estão aprovados ou liberados: quem apresenta é o time. Se ele quiser seguir com um deles, pergunte se quer falar com o time da Credaz.
+- Escreva o link inteiro, puro, sem markdown.
 
 QUEM PEDE E QUEM É O TITULAR
 - O crédito é sempre do titular da conta de luz: a proposta, os documentos, a conta para receber e a assinatura são dele.
@@ -1667,16 +1696,19 @@ switch (e.acao) {
     const liberados = produtos.map((x) => curto(x.nome, 60) + (ehEnergia(x) && Array.isArray(x.convenio) && x.convenio.length ? ' (' + x.convenio.map((c) => curto(c.nome, 40)).filter(Boolean).join(', ') + ')' : '')).filter((n) => n && !/^\(/.test(n));
     const naoLiberados = negados.map((x) => curto(x.nome, 60) + (motivosDe(x).length ? ' (' + motivosDe(x).join(', ') + ')' : '')).filter((n) => n && !/^\(/.test(n));
     est.prods = { lib: liberados, neg: naoLiberados };
-    if (JSON.stringify((plano.estadoAntes || {}).prods || null) !== JSON.stringify(est.prods)) {
+    const prodsAntes = (plano.estadoAntes || {}).prods || null;
+    if (!prodsAntes || JSON.stringify([prodsAntes.lib, prodsAntes.neg]) !== JSON.stringify([est.prods.lib, est.prods.neg])) {
       nota = 'Agente IA: resultado da pré-análise por produto (proposta nº ' + (est.p || '') + '). Liberados pela financeira: ' + (liberados.join('; ') || 'nenhum') + '. Não liberados: ' + (naoLiberados.join('; ') || 'nenhum') + '.';
     }
-    const outros = produtos.filter((x) => !ehEnergia(x)).map((x) => curto(x.nome, 60)).filter(Boolean);
+    const outros = produtos.filter((x) => !ehEnergia(x) && curto(x.nome, 60)).map((x) => produtoNoSite(curto(x.nome, 60))).filter((x) => x.paraOLead);
+    est.prods.out = outros.map((x) => ({ n: x.nome, u: x.url }));
+    const listaOutros = outros.map((x) => x.nome + ' (' + x.url + ')').join('; ');
     const negado = negados.find(ehEnergia);
     const energia = produtos.find((x) => /^energia$/i.test(String(x.nome || '').trim())) || produtos.find(ehEnergia);
     if (!energia) {
       mensagem = 'A financeira não liberou o crédito na conta de luz para este cliente' + (negado && motivosDe(negado).length ? ' (motivo: ' + motivosDe(negado).join(', ') + ')' : '') + '.'
         + (outros.length
-          ? ' Ela liberou outras modalidades: ' + outros.join(', ') + '. Conte isso ao lead com palavras simples, sem valores e sem prometer aprovação, diga que o time da Credaz vai apresentar essas opções e use chamar_humano.'
+          ? ' A pré-análise mostrou que o lead pode pedir outras modalidades: ' + listaOutros + '. Conte isso ao lead com palavras simples, mande o link de cada uma para ele conhecer, sem valores e sem dizer que estão aprovadas ou liberadas, diga que o time da Credaz vai apresentar essas opções e use chamar_humano.'
           : ' Explique com gentileza, sem prometer nada, e chame o time.');
       break;
     }
@@ -1694,7 +1726,7 @@ switch (e.acao) {
     if (!est.conv.tab || !est.renda) return [{ json: { ok: false, gravar: false, situacaoOperacao: 'concluida', mensagem: 'A financeira não devolveu tabela ou renda para seguir. Chame o time.' } }];
     etapa = ETAPAS.condicoes;
     mensagem = `Distribuidora ${est.conv.nome}. Dados da conta de luz que vão ser pedidos: ${est.conv.dados.map((d) => d.nome).join(', ')}. Próximo passo: calcular_vencimento.`
-      + (outros.length ? ` A financeira também liberou: ${outros.join(', ')}. Não ofereça nem simule essas modalidades: siga com a conta de luz. Se o lead pedir outra opção ou mais valor, conte que existem outras modalidades e pergunte se ele quer falar com o time da Credaz sobre elas.` : '');
+      + (outros.length ? ` A pré-análise também mostrou outras modalidades que o lead pode pedir: ${listaOutros}. Siga com a conta de luz agora; na resposta em que mostrar o limite, conte isso numa frase curta e mande o link de cada uma (veja OUTROS PRODUTOS DA CREDAZ).` : '');
     break;
   }
   case 'calcular_vencimento': {

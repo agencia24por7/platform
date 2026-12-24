@@ -148,6 +148,6 @@ A última consulta confere o encadeamento: o resultado deve ser 0. A retenção 
 
 ## Fora da v1
 
-- Crédito do Trabalhador, CP Veículo e CDC Energia (rotas próprias na API). O agente não oferece nem simula esses produtos. Quando a pré-análise os libera, eles vão numa anotação do RD para o time apresentar. Se a conta de luz não for liberada e houver outro produto, o agente conta ao lead e passa para o time.
+- Crédito do Trabalhador, CP Veículo e CDC Energia (rotas próprias na API). O agente não simula nem dá valores desses produtos. Quando a pré-análise os libera, eles vão numa anotação do RD. O agente conta ao lead uma vez, junto com o limite da conta de luz, com o link da página de cada um no site (www.credaz.com.br/produtos.html), e o time apresenta. O CDC Energia (compra em loja parceira) fica só no RD. Se a conta de luz não for liberada, o agente conta os outros produtos com os links e passa para o time. O catálogo do site está no prompt do agente; se o site ganhar ou perder produto, atualize o gerador.
 - Primeira mensagem ativa para o lead do formulário: na v1, quem abre a conversa é o lead, pelo botão.
 - Áudio: o agente pede que o lead escreva.

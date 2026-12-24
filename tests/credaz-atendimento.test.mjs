@@ -529,34 +529,44 @@ test('valores da tabela da financeira: o pedido é ajustado para o valor permiti
   assert.ok(bloqueado.mensagem.includes('bloqueio'))
 })
 
-test('listar_ofertas: registra no CRM todos os produtos liberados e negados e só oferece a conta de luz', () => {
-  const plano = planejar('listar_ofertas', {}, { p: '1028876128', pre: true })
+test('listar_ofertas: registra no CRM todos os produtos, conta ao lead os outros com o link do site e só conduz a conta de luz', () => {
+  const novoPlano = () => planejar('listar_ofertas', {}, { p: '1028876128', pre: true })
   const energia = { id: 6, nome: 'Energia', convenio: [{ id: 12, nome: 'CELPE', convenioDados: [{ convenioDadosId: 12, nome: 'Código Débito em Conta', tipo: 1, ordem: 1 }], tabelaJuros: [{ id: 613, tabelaJurosValores: [{ valor: 1500 }] }] }] }
-  const varios = interpretar('listar_ofertas', plano, { statusCode: 200, body: { success: true, data: {
-    produtos: [energia, { id: 24038, nome: 'CP Veículo' }],
-    produtosNegados: [{ id: 24039, nome: 'Crédito do Trabalhador', motivoNegativa: ['Perfil não compatível'] }],
-    proposta: { valorRendaPresumida: 3000 }, bloqueio: null } } }, ETAPA.analise)
+  const resposta = (produtos, produtosNegados = []) => ({ statusCode: 200, body: { success: true, data: { produtos, produtosNegados, proposta: { valorRendaPresumida: 3000 }, bloqueio: null } } })
+  const varios = interpretar('listar_ofertas', novoPlano(), resposta([energia, { id: 24038, nome: 'CP Veículo' }, { id: 24040, nome: 'Crédito do Trabalhador' }, { id: 24041, nome: 'CDC Energia' }],
+    [{ id: 24039, nome: 'Crédito do Trabalhador', motivoNegativa: ['Perfil não compatível'] }]), ETAPA.analise)
   assert.equal(varios.ok, true)
-  assert.deepEqual(varios.estado.prods, { lib: ['Energia (CELPE)', 'CP Veículo'], neg: ['Crédito do Trabalhador (Perfil não compatível)'] })
-  assert.equal(varios.nota, 'Agente IA: resultado da pré-análise por produto (proposta nº 1028876128). Liberados pela financeira: Energia (CELPE); CP Veículo. Não liberados: Crédito do Trabalhador (Perfil não compatível).')
-  assert.ok(varios.mensagem.includes('também liberou: CP Veículo') && varios.mensagem.includes('Não ofereça nem simule'))
-  assert.ok(!/chamar_humano|chame o time/i.test(varios.mensagem))
-  const repetido = interpretar('listar_ofertas', { ...planejar('listar_ofertas', {}, { p: '1028876128', pre: true }), estadoAntes: { prods: varios.estado.prods } }, { statusCode: 200, body: { success: true, data: {
-    produtos: [energia, { id: 24038, nome: 'CP Veículo' }],
-    produtosNegados: [{ id: 24039, nome: 'Crédito do Trabalhador', motivoNegativa: ['Perfil não compatível'] }],
-    proposta: { valorRendaPresumida: 3000 } } } }, ETAPA.analise)
+  assert.deepEqual(varios.estado.prods.lib, ['Energia (CELPE)', 'CP Veículo', 'Crédito do Trabalhador', 'CDC Energia'])
+  assert.deepEqual(varios.estado.prods.out, [
+    { n: 'Empréstimo com o veículo como garantia', u: 'https://www.credaz.com.br/produtos.html' },
+    { n: 'Consignado CLT (crédito do trabalhador)', u: 'https://www.credaz.com.br/produtos/consignado-clt.html' }])
+  assert.equal(varios.nota, 'Agente IA: resultado da pré-análise por produto (proposta nº 1028876128). Liberados pela financeira: Energia (CELPE); CP Veículo; Crédito do Trabalhador; CDC Energia. Não liberados: Crédito do Trabalhador (Perfil não compatível).')
+  assert.ok(varios.mensagem.includes('Consignado CLT (crédito do trabalhador) (https://www.credaz.com.br/produtos/consignado-clt.html)'))
+  assert.ok(varios.mensagem.includes('Siga com a conta de luz agora') && !/chamar_humano|chame o time/i.test(varios.mensagem))
+  const repetido = interpretar('listar_ofertas', { ...novoPlano(), estadoAntes: { prods: varios.estado.prods } }, resposta([energia, { id: 24038, nome: 'CP Veículo' }, { id: 24040, nome: 'Crédito do Trabalhador' }, { id: 24041, nome: 'CDC Energia' }],
+    [{ id: 24039, nome: 'Crédito do Trabalhador', motivoNegativa: ['Perfil não compatível'] }]), ETAPA.analise)
   assert.equal(repetido.nota, '')
-  const semLuz = interpretar('listar_ofertas', planejar('listar_ofertas', {}, { p: '1028876128', pre: true }), { statusCode: 200, body: { success: true, data: {
-    produtos: [{ id: 24038, nome: 'CP Veículo' }], produtosNegados: [{ id: 6, nome: 'Energia', motivoNegativa: ['Unidade consumidora com restrição'] }], proposta: { valorRendaPresumida: 3000 } } } }, ETAPA.analise)
+  const so = interpretar('listar_ofertas', novoPlano(), resposta([energia]), ETAPA.analise)
+  assert.deepEqual(so.estado.prods.out, [])
+  assert.ok(!so.mensagem.includes('outras modalidades'))
+  const semLuz = interpretar('listar_ofertas', novoPlano(), resposta([{ id: 24038, nome: 'CP Veículo' }], [{ id: 6, nome: 'Energia', motivoNegativa: ['Unidade consumidora com restrição'] }]), ETAPA.analise)
   assert.equal(semLuz.gravar, true)
   assert.equal(semLuz.estado.conv, undefined)
   assert.ok(semLuz.mensagem.includes('não liberou o crédito na conta de luz para este cliente (motivo: Unidade consumidora com restrição)'))
-  assert.ok(semLuz.mensagem.includes('outras modalidades: CP Veículo') && semLuz.mensagem.includes('chamar_humano'))
+  assert.ok(semLuz.mensagem.includes('Empréstimo com o veículo como garantia (https://www.credaz.com.br/produtos.html)') && semLuz.mensagem.includes('chamar_humano'))
   assert.ok(semLuz.nota.includes('Não liberados: Energia (Unidade consumidora com restrição)'))
   const ctx = contexto({ estado: { p: '1028876128', pre: true, prods: semLuz.estado.prods } })
-  assert.ok(ctx.entrada.includes('Produtos liberados na pré-análise: CP Veículo (o crédito na conta de luz NÃO foi liberado)'))
+  assert.ok(ctx.entrada.includes('Produtos liberados na pré-análise: CP Veículo (o crédito na conta de luz NÃO foi liberado).'))
+  assert.ok(ctx.entrada.includes('Outras modalidades que o lead pode pedir, com o link do site: Empréstimo com o veículo como garantia (https://www.credaz.com.br/produtos.html)'))
   const ctxLuz = contexto({ estado: { p: '1028876128', pre: true, prods: varios.estado.prods, conv: varios.estado.conv } })
-  assert.ok(ctxLuz.entrada.includes('Produtos liberados na pré-análise: Energia (CELPE); CP Veículo.'))
+  assert.ok(ctxLuz.entrada.includes('Produtos liberados na pré-análise: Energia (CELPE); CP Veículo; Crédito do Trabalhador; CDC Energia.'))
+  const prompt = no(fluxos.atendimento, 'Agente Credaz').parameters.options.systemMessage
+  for (const pagina of ['produtos.html', 'produtos/conta-de-luz.html', 'produtos/cartao-de-credito.html', 'produtos/consignado-inss.html', 'produtos/consignado-clt.html',
+    'produtos/antecipacao-fgts.html', 'produtos/bolsa-familia.html', 'produtos/emprestimo-pessoal.html']) assert.ok(prompt.includes('https://www.credaz.com.br/' + pagina), pagina)
+  const fala = 'A financeira calculou até R$ 2.500,00, com parcela de até R$ 381,89. Quanto você quer?\n\nA sua pré-análise também mostrou que você pode pedir o Consignado CLT: https://www.credaz.com.br/produtos/consignado-clt.html. Se quiser, o time da Credaz te apresenta.'
+  const partes = responder(fala, { ...BASE, pre: true }, 'sim')
+  assert.ok(partes.every((x) => x.bloqueio === null))
+  assert.ok(partes.some((x) => x.resposta.includes('https://www.credaz.com.br/produtos/consignado-clt.html')))
 })
 
 test('finalizar: profissão da tabela da Crefaz, conta no nome do lead e tempos obrigatórios', () => {
