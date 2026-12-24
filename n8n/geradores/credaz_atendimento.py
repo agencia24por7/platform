@@ -249,11 +249,11 @@ const camposDoEstado = (e) => {
   const c = { 'CFZ - Proposta': e.p ? String(e.p) : '', 'CFZ - Situação': e.sit || '', 'CFZ - Oferta': textoDaOferta(e),
     'CFZ - Unidade consumidora': e.uc || '', 'CFZ - Vencimento': e.venc ? dataBr(e.venc) : '', 'CFZ - Documentos': textoDosDocumentos(e) };
   if (e.pre === true || e.pre === false) c['CFZ - Pré-análise'] = e.pre ? 'Aprovada' : 'Negada';
-  if (e.lim && Number(e.lim.max) > 0) c['CFZ - Limite (R$)'] = Number(e.lim.max);
+  if (e.lim && Number(e.lim.max) >= 1) c['CFZ - Limite (R$)'] = Math.floor(Number(e.lim.max));
   if (e.sel && e.sel.v) {
-    c['Valor'] = e.sel.v;
-    if (Number(e.sel.pz) > 0) c['CFZ - Prazo (meses)'] = Number(e.sel.pz);
-    if (Number(e.sel.parc) > 0) c['CFZ - Parcela (R$)'] = Number(e.sel.parc);
+    if (Number.isInteger(Number(e.sel.v))) c['Valor'] = Number(e.sel.v);
+    if (Number.isInteger(Number(e.sel.pz)) && Number(e.sel.pz) > 0) c['CFZ - Prazo (meses)'] = Number(e.sel.pz);
+    if (Number.isInteger(Number(e.sel.parc)) && Number(e.sel.parc) > 0) c['CFZ - Parcela (R$)'] = Number(e.sel.parc);
   }
   return c;
 };
@@ -1863,7 +1863,8 @@ function erroDaFinanceira(c, estado) {
   return ocultarSigilosos(texto, estado).slice(0, 500) || null;
 }
 const conteudo = { acao: e.acao, pedido, chamou_financeira: Boolean(chamada), http: chamada ? Number(chamada.statusCode || 0) : null, metodo: p.metodo || '', caminho: p.caminho || '',
-  ok: r.ok === true, resposta_ao_agente: ocultarSigilosos(r.mensagem, estado).slice(0, 1000), erro_financeira: erroDaFinanceira(chamada, estado), processo: i ? i.processo || '' : '', situacao_operacao: i ? i.situacaoOperacao || '' : '' };
+  ok: r.ok === true, resposta_ao_agente: ocultarSigilosos(r.mensagem, estado).slice(0, 1000), erro_financeira: erroDaFinanceira(chamada, estado), processo: i ? i.processo || '' : '', situacao_operacao: i ? i.situacaoOperacao || '' : '',
+  erro_crm: (() => { const g = $('RD · gravar').isExecuted ? $('RD · gravar').first().json : null; const er = g && g.error; return er ? mascararTexto(typeof er === 'string' ? er : [er.message, er.description, er.response || er.cause ? JSON.stringify(er.response || er.cause) : ''].filter(Boolean).join(' | ')).slice(0, 500) : ''; })() };
 const aceite = ['selecionar_oferta', 'finalizar_proposta'].includes(e.acao) && Boolean(chamada) && i && i.ok === true && p.confirmacao
   ? { acao: e.acao, oferta, mensagem_do_lead_id: e.mensagem_id || '', ...p.confirmacao } : null;
 return [{ json: { conteudo, aceite, proposta: String(estado.p || ''), dealId: String(s.dealId || '') } }];"""
