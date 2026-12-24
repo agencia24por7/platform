@@ -61,6 +61,8 @@ Antes de selecionar, enviar documento ou finalizar, a ferramenta relê a situaç
 | `Agente IA - pausado até` | time | pausa ou religa o agente |
 | `CFZ - Proposta`, `CFZ - Situação`, `CFZ - Oferta`, `CFZ - Unidade consumidora`, `CFZ - Pré-análise`, `CFZ - Limite (R$)`, `CFZ - Vencimento`, `CFZ - Prazo (meses)`, `CFZ - Parcela (R$)`, `CFZ - Documentos` | Crefaz (espelho) | nada; o fluxo regrava o valor certo no passo seguinte |
 
+`Valor`, `CFZ - Limite (R$)`, `CFZ - Prazo (meses)` e `CFZ - Parcela (R$)` são "Número simples" no RD: só aceitam inteiro, e o tipo não muda depois de criado. Um valor com centavos faz o RD recusar a gravação inteira da negociação, inclusive situação e etapa. Por isso o fluxo só manda inteiros: o limite vai arredondado para baixo, e a parcela com centavos não vai para o campo numérico (o valor exato fica em `CFZ - Oferta`). Se o RD recusar a gravação, o motivo fica em `erro_crm` na auditoria da ferramenta.
+
 Antes de responder, o agente confere todos os contatos do RD com aquele WhatsApp, lista os pedidos abertos do número (um por titular) e lê até 3 negociações encerradas (ganhas e perdidas). A conversa usa o pedido ativo (`credaz.wa_pedido_ativo`) ou, sem ele, o aberto mais recente.
 
 ## Quem pede e quem é o titular (ADR 0103)

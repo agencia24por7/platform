@@ -406,9 +406,25 @@ test('o card do RD espelha pré-análise, limite, vencimento, prazo, parcela e d
   assert.equal(v.f8, 2500)
   assert.equal(v.f9, '18/12/2026')
   assert.equal(v.f10, 20)
-  assert.equal(v.f11, 279.4)
+  assert.equal(v.f11, undefined)
   assert.equal(v.f12, 'Identificação, Conta de luz')
   assert.equal(r.estado.vEscrito, 1800)
+  const inteira = decidir({ estado: { ...estado, lim: { ...BASE.lim, max: 2500.75 }, sel: { v: 1800, pz: 20, parc: 280, ok: true } }, etapa: ETAPA.banco, situacao: 'Aguard. Análise' })
+  const vi = Object.fromEntries(inteira.corpoRd.deal.deal_custom_fields.map((c) => [c.custom_field_id, c.value]))
+  assert.equal(vi.f11, 280)
+  assert.equal(vi.f8, 2500)
+  for (const c of [...r.corpoRd.deal.deal_custom_fields, ...inteira.corpoRd.deal.deal_custom_fields]) if (typeof c.value === 'number') assert.ok(Number.isInteger(c.value), String(c.value))
+})
+
+test('o erro do RD ao gravar a negociação vai para a auditoria da ferramenta', () => {
+  const conteudo = rodar(fluxos.ferramentas, 'Registro da ferramenta', { 'Pedido do agente': { acao: 'selecionar_oferta', telefone: TEL },
+    Resposta: { ok: true, mensagem: 'x' }, Planejar: { metodo: 'PUT', caminho: 'propostas/1/produtos-ofertados/6' },
+    Interpretar: { ok: true, estado: {} }, 'CFZ · chamada': { statusCode: 200, body: { success: true } }, Estado: {},
+    'RD · gravar': { error: { message: '422 - Unprocessable Entity', description: 'deal_custom_fields value is not a valid integer' } } })[0].json.conteudo
+  assert.equal(conteudo.erro_crm, '422 - Unprocessable Entity | deal_custom_fields value is not a valid integer')
+  const semErro = rodar(fluxos.ferramentas, 'Registro da ferramenta', { 'Pedido do agente': { acao: 'listar_ofertas', telefone: TEL },
+    Resposta: { ok: true, mensagem: 'x' }, Planejar: { metodo: 'GET', caminho: 'propostas/1/produtos-ofertados' }, Interpretar: { ok: true, estado: {} }, Estado: {} })[0].json.conteudo
+  assert.equal(semErro.erro_crm, '')
 })
 
 test('fiação: o agente só roda depois de alinhar com o CRM e conferir a pausa', () => {
